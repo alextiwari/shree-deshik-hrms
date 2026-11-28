@@ -28,9 +28,9 @@ if kts.exists():
     if 'isCoreLibraryDesugaringEnabled' not in s:
         s = s.replace('compileOptions {', 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true', 1)
     if 'keystoreProperties' not in s:
-        s = s.replace('android {', '''val keystoreProperties = java.util.Properties()
+        s = s.replace('android {', '''val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
-if (keystorePropertiesFile.exists()) keystoreProperties.load(java.io.FileInputStream(keystorePropertiesFile))
+if (keystorePropertiesFile.exists()) keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 
 android {
     signingConfigs {
@@ -45,6 +45,9 @@ android {
     }''', 1)
         s = re.sub(r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
                    'signingConfig = if (keystorePropertiesFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")', s)
+    # `java` inside the build script means the Java plugin extension, so the classes must be imported at the top
+    if 'import java.util.Properties' not in s:
+        s = 'import java.io.FileInputStream\nimport java.util.Properties\n\n' + s
     if 'desugar_jdk_libs' not in s:
         s += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
     kts.write_text(s)

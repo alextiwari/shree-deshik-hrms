@@ -1,5 +1,5 @@
 name: CI – backend tests, admin web, Docker images
-on: { push: { branches: [main] }, pull_request: {}, workflow_dispatch: {} }
+on: { push: { branches: [main, phase4-this-chat] }, pull_request: {}, workflow_dispatch: {} }
 jobs:
   backend:
     runs-on: ubuntu-latest

@@ -1,5 +1,5 @@
 name: Android – APK + AAB
-on: { push: { branches: [main], paths: ['android-app/**', '.github/workflows/android.yml'] }, workflow_dispatch: {} }
+on: { push: { branches: [main, phase4-this-chat] }, workflow_dispatch: {} }
 jobs:
   build:
     runs-on: ubuntu-latest

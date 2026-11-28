@@ -1,5 +1,5 @@
 name: Windows – installer (NSIS .exe + .msi)
-on: { push: { branches: [main], paths: ['windows-desktop/**', '.github/workflows/windows.yml'] }, workflow_dispatch: {} }
+on: { push: { branches: [main, phase4-this-chat] }, workflow_dispatch: {} }
 jobs:
   build:
     runs-on: windows-latest

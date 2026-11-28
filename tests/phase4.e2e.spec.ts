@@ -91,7 +91,7 @@ describe('Module 5 – GPS only during duty, honest about missing data', () => {
     sock.on('gps', (d) => seen.push(d));
     expect(await sock.emitWithAck('watch', [E.rahul, E.priya])).toEqual({ ok: true, watching: 1 }); // Priya is not in Vikram's team
     const bad = io(`http://127.0.0.1:${port}`, { path: '/api/v1/live', auth: { token: 'nonsense' }, transports: ['websocket'], reconnection: false }); openSockets.push(bad);
-    await new Promise((ok) => bad.on('disconnect', ok)); bad.close();
+    expect((await new Promise<Error>((ok) => bad.on('connect_error', ok))).message).toBe('unauthorised'); bad.close();
   });
   test('points: quality checks, duplicates, time window, distance, site visit', async () => {
     await pg.query(`UPDATE gps_sessions SET started_at = now() - interval '10 minutes' WHERE employee_id=$1`, [E.rahul]); // duty began 10 minutes ago

@@ -7,7 +7,7 @@
  */
 import { Global, Injectable, Logger, Module } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { OnGatewayConnection, SubscribeMessage, WebSocketGateway, WebSocketServer, ConnectedSocket, MessageBody } from '@nestjs/websockets';
+import { OnGatewayConnection, OnGatewayInit, SubscribeMessage, WebSocketGateway, WebSocketServer, ConnectedSocket, MessageBody } from '@nestjs/websockets';
 import type { Server, Socket } from 'socket.io';
 import { DbService } from './db.service';
 import { WorkContextService } from './work-context.service';
@@ -15,23 +15,32 @@ import { can } from '../../../shared/src/permissions';
 
 @Injectable()
 @WebSocketGateway({ path: '/api/v1/live', cors: { origin: process.env.CORS_ORIGINS?.split(',').map((x) => x.trim()).filter(Boolean) || false } })
-export class LiveGateway implements OnGatewayConnection {
+export class LiveGateway implements OnGatewayInit, OnGatewayConnection {
   @WebSocketServer() server?: Server;
   private log = new Logger('Live');
   constructor(private jwt: JwtService, private db: DbService, private ctx: WorkContextService) {}
 
+  /** Authenticate in the handshake, before the connection is accepted – so a client can never send `watch`
+   *  before its user is known (a race that made `watch` fail on slower servers). Bad token → connect_error. */
+  afterInit(server: Server) {
+    server.use(async (client, next) => {
+      try {
+        const token = (client.handshake.auth as any)?.token || '';
+        const p: any = this.jwt.verify(token);
+        if (p.typ !== 'access') throw new Error('wrong token');
+        const u = await this.db.one('SELECT id, role, employee_id, is_active FROM users WHERE id=$1', [p.sub]);
+        if (!u?.is_active) throw new Error('inactive');
+        client.data.user = { id: u.id, role: u.role, employeeId: u.employee_id };
+        next();
+      } catch {
+        next(new Error('unauthorised'));
+      }
+    });
+  }
+
   async handleConnection(client: Socket) {
-    try {
-      const token = (client.handshake.auth as any)?.token || '';
-      const p: any = this.jwt.verify(token);
-      if (p.typ !== 'access') throw new Error('wrong token');
-      const u = await this.db.one('SELECT id, role, employee_id, is_active FROM users WHERE id=$1', [p.sub]);
-      if (!u?.is_active) throw new Error('inactive');
-      client.data.user = { id: u.id, role: u.role, employeeId: u.employee_id };
-      await client.join(`user:${u.id}`);
-    } catch {
-      client.emit('error', { message: 'unauthorised' }); client.disconnect(true);
-    }
+    if (!client.data.user) { client.disconnect(true); return; }
+    await client.join(`user:${client.data.user.id}`);
   }
 
   /** Watch live GPS of employees – only those the viewer is allowed to see */
