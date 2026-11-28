@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Only the bundled setup page; the remote admin web gets no Tauri permissions.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

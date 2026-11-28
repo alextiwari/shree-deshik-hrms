@@ -1,0 +1,21 @@
+# Admin web (Next.js). Build context = repository root (the app imports ../shared).
+FROM node:20-alpine AS build
+WORKDIR /app
+COPY admin-web/package*.json admin-web/
+RUN cd admin-web && npm ci
+COPY admin-web admin-web
+COPY shared shared
+# API address used by the /api/v1 forwarding rule – fixed at build time
+ARG API_INTERNAL_URL=http://api:4000
+ENV API_INTERNAL_URL=$API_INTERNAL_URL NEXT_TELEMETRY_DISABLED=1
+RUN cd admin-web && npm run build && npm prune --omit=dev
+
+FROM node:20-alpine
+WORKDIR /app/admin-web
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+COPY --from=build /app/admin-web /app/admin-web
+COPY --from=build /app/shared /app/shared
+RUN addgroup -S sdi && adduser -S sdi -G sdi
+USER sdi
+EXPOSE 3000
+CMD ["npx", "next", "start", "-p", "3000"]

@@ -1,0 +1,77 @@
+import json, urllib.request, datetime
+from playwright.sync_api import sync_playwright
+B='http://localhost:3000'; A='http://localhost:4000/api/v1'; OUT='/home/claude/shots4'; res=[]; errs=[]
+def check(name, ok, note=''): res.append((name, bool(ok), note)); print(('PASS ' if ok else 'FAIL ')+name, note)
+def call(tok, path, body=None, method=None):
+    req=urllib.request.Request(A+path, data=json.dumps(body).encode() if body is not None else None, method=method or ('POST' if body is not None else 'GET'), headers={'Content-Type':'application/json', **({'Authorization':'Bearer '+tok} if tok else {})})
+    try:
+        with urllib.request.urlopen(req) as r: return json.loads(r.read() or b'{}')
+    except urllib.error.HTTPError as e: return {'error': e.code, 'body': e.read().decode()[:200]}
+tok=lambda u: call(None,'/auth/login',{'login':u,'password':'Demo#Pass2026'})['accessToken']
+# test pings exactly as the phone app sends them (punch-in, then location batches)
+ts, tr = tok('suresh'), tok('rahul')
+print(call(ts,'/attendance/punch-in',{'lat':21.3992,'lng':72.9251,'accuracyM':9}).get('trackingActive'))
+print(call(tr,'/attendance/punch-in',{'lat':21.1703,'lng':72.8312,'accuracyM':7}).get('trackingActive'))
+now=datetime.datetime.now(datetime.timezone.utc)
+pts=[{'recordedAt':(now-datetime.timedelta(seconds=s)).isoformat().replace('+00:00','Z'),'lat':21.3990+0.0003*i,'lng':72.9250,'accuracyM':8,'batteryPct':76} for i,s in enumerate([90,60,30])]
+print(call(ts,'/gps/points',{'points':pts}))
+with sync_playwright() as p:
+    br=p.chromium.launch()
+    def ctx(u):
+        c=br.new_context(viewport={'width':1440,'height':900}, accept_downloads=True); pg=c.new_page()
+        pg.on('pageerror', lambda e: errs.append(f'{u}: {e}'))
+        pg.goto(B+'/login'); pg.fill('#login',u); pg.fill('#pw','Demo#Pass2026'); pg.click('button:has-text("Sign in")'); pg.wait_for_url(lambda x: '/login' not in x, timeout=20000); pg.wait_for_load_state('networkidle'); return c,pg
+    def go(pg, path): pg.goto(B+path); pg.wait_for_load_state('networkidle'); pg.wait_for_timeout(900)
+    def shot(pg, n): pg.screenshot(path=f'{OUT}/{n}.png')
+    def toast_has(pg, t): pg.wait_for_timeout(1000); return t in pg.inner_text('body')
+    def dl(pg, click):
+        with pg.expect_download() as d: click()
+        f=d.value; path=f'{OUT}/{f.suggested_filename}'; f.save_as(path); return open(path,'rb').read(4)
+    c,pg=ctx('owner'); go(pg,'/')
+    b=pg.inner_text('body'); check('Dashboard shows GPS sessions & waiting-for-me', 'GPS sessions on duty' in b and 'Waiting for my decision' in b); shot(pg,'01-dashboard')
+    go(pg,'/branding'); check('Branding page lists themes & logo', 'Shree Deshik' in pg.inner_text('body')); shot(pg,'02-branding')
+    pg.get_by_role('tab', name='Employee Android app').click(); pg.wait_for_timeout(700)
+    pg.locator('tr', has_text='Monsoon').locator('button:has-text("Edit")').click(); pg.wait_for_timeout(800)
+    check('Theme editor shows phone preview + contrast checks', pg.locator('.pv-phone').count()==1 and 'Readability' in pg.inner_text('.modal')); shot(pg,'03-theme-editor-phone')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+    pg.get_by_role('tab', name='Admin web & Windows app').click(); pg.wait_for_timeout(600)
+    pg.click('button:has-text("New theme")'); pg.wait_for_timeout(500)
+    pg.fill('.modal input[name="name"], .modal #name', 'Teal test (DEMO)') if pg.locator('.modal #name').count() else None
+    pg.locator('.modal input[aria-label="Primary (buttons, highlights) hex"]').fill('#0F766E'); pg.wait_for_timeout(300); shot(pg,'04-theme-editor-admin')
+    pg.click('.modal button:has-text("Save draft")'); pg.wait_for_timeout(1200)
+    pg.locator('tr', has_text='New theme').locator('button:has-text("Publish")').first.click(); check('Publish admin theme', toast_has(pg,'Published'))
+    go(pg,'/'); brand=pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()")
+    check('Published theme applied to the web app', brand.upper()=='#0F766E', brand); shot(pg,'05-dashboard-new-theme')
+    go(pg,'/branding'); pg.locator('tr', has_text='Shree Deshik – default').locator('button:has-text("Publish")').first.click(); check('Rollback to previous theme', toast_has(pg,'Published'))
+    c.close()
+    c,pg=ctx('vikram'); go(pg,'/gps'); pg.wait_for_timeout(1500); b=pg.inner_text('body')
+    check('GPS live: Suresh live, Rahul no signal yet', 'Suresh' in b and 'Live' in b and 'No signal yet' in b); shot(pg,'06-gps-live')
+    print(call(ts,'/gps/points',{'points':[{'recordedAt':datetime.datetime.now(datetime.timezone.utc).isoformat().replace('+00:00','Z'),'lat':21.4005,'lng':72.9252,'accuracyM':6}]}))
+    pg.wait_for_timeout(1500)
+    pg.get_by_role('tab', name='Route playback').click(); pg.wait_for_timeout(500)
+    pg.select_option('select[aria-label="Employee"]', label=[o for o in pg.locator('select[aria-label="Employee"] option').all_inner_texts() if 'Rahul' in o][0])
+    yday=(datetime.date.today()-datetime.timedelta(days=1)); 
+    pg.fill('input[aria-label="Date"]', yday.isoformat()); pg.click('button:has-text("Show route")'); pg.wait_for_timeout(1500)
+    b=pg.inner_text('body'); check('Route playback with distance & site visits', 'Distance' in b and 'main gate' in b, ''); shot(pg,'07-gps-route')
+    pg.get_by_role('tab', name='Daily report').click(); pg.wait_for_timeout(800); shot(pg,'08-gps-report')
+    c.close()
+    c,pg=ctx('hr'); go(pg,'/sounds'); b=pg.inner_text('body')
+    check('Reminders list incl. built-in & demo', 'Time to punch in' in b and 'Toolbox safety talk' in b); shot(pg,'09-reminders')
+    pg.locator('tr', has_text='Time to punch in').locator('button:has-text("Log")').click(); pg.wait_for_timeout(800); shot(pg,'10-delivery-log'); pg.keyboard.press('Escape')
+    pg.get_by_role('tab', name='Sound library').click(); pg.wait_for_timeout(600); check('Sound library with licence notes', 'Generated test tone' in pg.inner_text('body')); shot(pg,'11-sound-library')
+    pg.get_by_role('tab', name='Sound for each event').click(); pg.wait_for_timeout(600); shot(pg,'12-sound-events')
+    pg.get_by_role('tab', name='Reminders').click(); pg.wait_for_timeout(400); pg.click('button:has-text("Reminder")'); pg.wait_for_timeout(500); shot(pg,'13-reminder-form'); pg.keyboard.press('Escape')
+    c.close()
+    c,pg=ctx('accounts'); go(pg,'/reports'); check('Report catalogue for accountant', 'Payroll / salary register' in pg.inner_text('body') and 'GPS daily' not in pg.inner_text('body'))
+    pg.click('button:has-text("Payroll / salary register")'); pg.wait_for_timeout(300); pg.click('button:has-text("Show")'); pg.wait_for_timeout(1500)
+    check('Payroll register preview', 'NET PAY' in pg.inner_text('body').upper() and 'row(s)' in pg.inner_text('body')); shot(pg,'14-report-payroll')
+    check('Excel export', dl(pg, lambda: pg.click('button:has-text("Excel")'))==b'PK\x03\x04')
+    check('PDF export', dl(pg, lambda: pg.click('button:has-text("PDF")'))==b'%PDF')
+    c.close()
+    c,pg=ctx('rahul'); go(pg,'/me?tab=sounds'); b=pg.inner_text('body')
+    check('Employee sound choices & personal reminder', 'My alert sounds' in b and 'Call cement supplier' in b); shot(pg,'15-me-sounds')
+    row=pg.locator('tr', has_text='Reminders').first; row.locator('select').select_option(label='★ My voice note (DEMO)'); check('Employee picks own sound', toast_has(pg,'Saved'))
+    nav=pg.inner_text('nav'); check('Employee does not see GPS / reports / branding', all(x not in nav for x in ['GPS Live','Reports & Exports','Branding']))
+    c.close(); br.close()
+json.dump({'results':res,'errors':errs}, open(f'{OUT}/results.json','w'), indent=1)
+print('passed', sum(1 for r in res if r[1]), '/', len(res)); print('page errors:', errs[:5])

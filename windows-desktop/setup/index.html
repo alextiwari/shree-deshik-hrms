@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shree Deshik Infra – HRMS</title>
+<style>
+  body{margin:0;font:15px/1.5 "Segoe UI",system-ui,sans-serif;background:linear-gradient(160deg,#0F172A,#1E293B);color:#0F172A;display:grid;place-items:center;min-height:100vh}
+  .card{background:#fff;border-radius:18px;padding:32px;width:min(440px,90vw);box-shadow:0 20px 60px rgba(0,0,0,.35);text-align:center}
+  img{height:72px}h1{font-size:20px;margin:12px 0 4px}p{color:#64748B;margin:0 0 18px}
+  input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #CBD5E1;border-radius:10px;font:inherit}
+  button{margin-top:14px;width:100%;padding:12px;border:0;border-radius:10px;background:#E06C37;color:#fff;font:600 15px "Segoe UI";cursor:pointer}
+  .err{color:#B91C1C;min-height:22px;margin-top:8px;font-size:13px}.small{font-size:12px;color:#94A3B8;margin-top:14px}
+</style></head>
+<body><div class="card">
+  <img src="logo.png" alt="Shree Deshik Infra">
+  <h1>Shree Deshik Infra – HRMS</h1><p>Enter your company server address once.</p>
+  <form id="f"><input id="u" type="url" placeholder="https://hrms.yourcompany.in" required autofocus><button type="submit">Open</button></form>
+  <div class="err" id="e"></div>
+  <div class="small">Same login, database and approvals as the web and the Android app.<br><a href="#" id="r" style="color:#94A3B8">Change server</a></div>
+</div>
+<script>
+  const KEY = 'sdi_server'; const f = document.getElementById('f'), u = document.getElementById('u'), e = document.getElementById('e');
+  const go = (url) => { location.replace(url.replace(/\/+$/, '') + '/login'); };
+  async function check(url) {
+    // no-cors: the server does not need to allow this start page's origin; we only check that it answers
+    try { await fetch(url.replace(/\/+$/, '') + '/api/v1/health', { cache: 'no-store', mode: 'no-cors' }); return true; }
+    catch (x) { e.textContent = 'Server not reachable: ' + x.message; return false; }
+  }
+  f.onsubmit = async (ev) => { ev.preventDefault(); e.textContent = ''; const url = u.value.trim();
+    if (!/^https:\/\//.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1|192\.168\.|10\.)/.test(url)) { e.textContent = 'Use https:// (plain http only for a test server on the office network)'; return; }
+    if (await check(url)) { try { localStorage.setItem(KEY, url); } catch {} go(url); } };
+  document.getElementById('r').onclick = (ev) => { ev.preventDefault(); try { localStorage.removeItem(KEY); } catch {} u.value = ''; };
+  let saved = null; try { saved = localStorage.getItem(KEY); } catch {}
+  // remembered server: open it after 2 s, so “Change server” can still be clicked on start-up
+  if (saved) { u.value = saved; e.style.color = '#64748B'; e.textContent = 'Opening ' + saved + ' …';
+    const t = setTimeout(() => go(saved), 2000);
+    document.getElementById('r').addEventListener('click', () => { clearTimeout(t); e.textContent = ''; }); }
+</script></body></html>

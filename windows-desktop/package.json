@@ -1,0 +1,8 @@
+{
+  "name": "sdi-hrms-desktop",
+  "private": true,
+  "version": "0.4.0",
+  "description": "Shree Deshik Infra HRMS – Windows desktop app (Tauri). Opens the company's admin web: same database, same login, same approvals.",
+  "scripts": { "tauri": "tauri", "build": "tauri build", "dev": "tauri dev" },
+  "devDependencies": { "@tauri-apps/cli": "^2.1.0" }
+}
