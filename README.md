@@ -1,31 +1,34 @@
-# SHREE DESHIK INFRA – Complete HRMS & Workforce ERP
-**Your Future, Our Foundation**
+# Shree Deshik Infra — HRMS & Workforce ERP
+**YOUR FUTURE, OUR FOUNDATION** · Version 1.0.0-preview (for layout & flow approval)
 
-One integrated repository: one PostgreSQL database, one NestJS API, one payroll engine – used by the Windows desktop admin, the web dashboard and the Android employee app.
+One integrated system: **one PostgreSQL database, one salary engine, one approval system** used by
+- `admin-web/` — Next.js admin dashboard (browser) **and** the UI bundled in the Windows app
+- `windows-desktop/` — Tauri Windows app (Admin, HR, Accountant, Management)
+- `android-app/` — Flutter employee app (calls the same `/api/me/*` endpoints as the mobile web preview at `/m/`)
+- `backend/` — NestJS REST + WebSocket API (all 24 modules)
 
-## Delivered so far (tested)
-- **Phase 1:** Modules 1, 2, 3, 4, 6, 7, 8 and the security base of 24.
-- **Phase 2:** Modules 9, 10, 11, 12, notifications, dashboard, and the production **admin web** (Next.js) on the live API.
-- **Phase 3:** Modules 13–18 (assets, allowances, advances, expenses, bills, payments, ledgers), 22 (tasks, performance, training) and 23 (recruitment, onboarding, documents, warnings, announcements, exit & Full & Final) – API, database and admin web screens.
-- **Phase 4:** Modules 5 (GPS duty tracking, live map, routes), 19–20 (sounds, smart reminders), 21 (branding & theme builder), 24 (report centre, live dashboard, WebSocket notifications) – API, database, admin web. **Android app (Flutter) and Windows desktop (Tauri) source** with GitHub Actions builds for APK / AAB / installer – not compiled in this workspace (tools blocked), see `documentation/TEST_REPORT.md`.
+```
+database/migrations   SQL schema (60+ tables, FKs, indexes, payroll-lock trigger) + base configuration
+payroll-engine/       attendance rules + salary calculation (pure, unit-tested)
+gps-services/         geofence, route distance, freshness, site visits
+notification-engine/  smart reminder scheduling, sound resolution
+theme-builder/        palette validation, contrast, CSS / Flutter colours
+audio-studio/         audio validation, offline-cache manifest
+shared/               roles & permissions
+deployment/           Dockerfile, docker-compose, Nginx HTTPS, nightly backups
+tests/                E2E workflow tests, reports, dev helpers
+documentation/        manuals, API docs, test report, traceability, screenshots
+```
 
-Tests: 137/137 backend tests on a real PostgreSQL database + browser checks of the admin web (Phase 2: 22, Phase 3: 26, Phase 4: 17 – all passed) – `documentation/TEST_REPORT.md`. Screenshots: `documentation/screenshots/phase2-admin-web/`, `phase3-admin-web/`, `phase4-admin-web/`. Status of all 24 modules: `documentation/PHASE_PLAN_AND_STATUS.md`.
+## Quick start (local preview)
+```bash
+npm ci
+npm run build                                   # libraries + API + admin web
+export DATABASE_URL=postgres://hrms:hrms@127.0.0.1:5432/hrms STORAGE_DIR=./storage
+DEMO_PASSWORD='ChooseDemoPass123' node backend/dist/cli/seed-demo.js   # optional demo data (dev only)
+node backend/dist/main.js                       # → http://localhost:4000  (admin)  ·  http://localhost:4000/m/ (employee app)
+npm run test:unit && DEMO_PASSWORD=... npm run test:e2e
+```
+No default admin password exists: on an empty database open `/setup/` (or `node backend/dist/cli/create-admin.js you@company.com "Name"`).
 
-## Folders
-| Folder | Contents |
-|---|---|
-| `backend/` | NestJS + TypeScript API (`src/modules/*`), scripts (migrate, create-admin, seed-demo – demo database only) |
-| `database/migrations/` | PostgreSQL schema (append-only migrations, FKs, indexes, triggers) |
-| `payroll-engine/` | shared attendance & salary engine (pure TypeScript) |
-| `shared/` | role → permission map, approval workflow logic, leave duration rules |
-| `tests/` | engine unit tests, end-to-end API tests, admin-web browser check |
-| `admin-web/` | Next.js admin web (19 screens on the live API + employee self-service); `preview/` = approved clickable design preview |
-| `deployment/` | Docker, Nginx (HTTPS), backup script, env template |
-| `documentation/` | phase plan, API, deployment guide, test reports, preview screenshots |
-| `android-app/` | Flutter employee app (punch + GPS duty tracking, leave, tasks, expenses with bill photos, payslips, assets, reminders & sounds) – `android-app/README.md` |
-| `windows-desktop/` | Tauri 2 Windows app for Admin / HR / Accounts / Management – opens the same admin web |
-| `.github/workflows/` | CI (tests, web build, Docker), Android APK + AAB, Windows .exe + .msi |
-| `gps-services/`, `notification-engine/`, `audio-studio/`, `theme-builder/` | pointers to where each part lives in `backend/` and `admin-web/` |
-
-## Quick start
-See `documentation/DEPLOYMENT.md`. In short: `cd backend && npm ci && npm run migrate && npm run create-admin && npm run start:dev`.
+Read first: `documentation/09_Limitations_and_Pending_Items.md` and `documentation/07_Automated_Test_Report.md`.

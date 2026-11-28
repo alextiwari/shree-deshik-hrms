@@ -1,0 +1,40 @@
+'use client';
+import { useState } from 'react';
+import * as I from 'lucide-react';
+import { AdminPage } from '@/components/AdminPage';
+import { Badge, Modal, PageHead, Tabs, ErrorBox, useLoad, useToast } from '@/components/ui';
+import { post, fmtDT, fmtDate, inr, fileUrl } from '@/lib/api';
+
+const ICON: Record<string, any> = { leave: I.Plane, expense: I.Receipt, attendance_correction: I.CalendarClock, policy_change: I.SlidersHorizontal };
+function Decide({ t, onClose, onDone }: any) {
+  const [comment, setComment] = useState(''); const [amount, setAmount] = useState<any>(t.summary?.approved_amount ?? t.summary?.amount ?? ''); const [err, setErr] = useState<any>(null);
+  const go = async (decision: string) => { try { await post(`/approvals/${t.id}/decide`, { decision, comment: comment || undefined, approved_amount: t.request_type === 'expense' && decision === 'approve' && amount !== '' ? Number(amount) : undefined }); onDone(decision); } catch (e) { setErr(e); } };
+  const s = t.summary ?? {};
+  return <Modal title={t.title} onClose={onClose} size="lg" footer={<><button className="btn danger" onClick={() => go('reject')}><I.X size={15} />Reject</button><button className="btn success" onClick={() => go('approve')}><I.Check size={15} />Approve</button></>}>
+    <ErrorBox e={err} />
+    <div className="row mb"><Badge c="b-navy">{t.request_type.replace('_', ' ')}</Badge><Badge c="plain">Level {t.step_index + 1} · {t.approver_kind.replace('_', ' ')}</Badge><span className="muted small right">Received {fmtDT(t.created_at)}</span></div>
+    <dl className="dl">{Object.entries(s).filter(([k]) => !['attachments', 'rules', 'attachment_file_id'].includes(k)).flatMap(([k, v]) => [<dt key={k + 'k'}>{k.replace(/_/g, ' ')}</dt>, <dd key={k}>{k.includes('amount') ? inr(v) : String(v ?? '—')}</dd>])}</dl>
+    {s.rules && <pre className="mono card card-b mt" style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto' }}>{JSON.stringify(s.rules, null, 2)}</pre>}
+    {s.attachments?.length > 0 && <><h3 className="mt mb">Bills / receipts</h3><div className="row wrap">{s.attachments.map((a: any) => <a key={a.id} href={fileUrl(a.id)} target="_blank" className="card" style={{ padding: 6 }}>{a.mime_type.startsWith('image') ? <img src={fileUrl(a.id)} alt="" style={{ width: 140, height: 180, objectFit: 'cover', borderRadius: 8 }} /> : <div className="empty"><I.FileText />PDF</div>}<div className="small" style={{ padding: 4 }}>{a.original_name}</div></a>)}</div></>}
+    {s.attachment_file_id && <a className="btn sm mt" href={fileUrl(s.attachment_file_id)} target="_blank"><I.Paperclip size={13} />View attachment</a>}
+    {t.request_type === 'expense' && <div className="fld mt"><label>Verified / approved amount (₹)</label><input type="number" value={amount} onChange={e => setAmount(e.target.value)} /><div className="hint">May be lower than the submitted amount; the difference is recorded.</div></div>}
+    <div className="fld mt"><label>Comment {`(required to reject)`}</label><textarea value={comment} onChange={e => setComment(e.target.value)} placeholder="Shared with the employee in their decision notification" /></div>
+    <div className="note mt">Notifications alone never approve anything — only this decision changes the request. The employee is notified automatically.</div>
+  </Modal>;
+}
+function Approvals() {
+  const toast = useToast(); const [status, setStatus] = useState('pending');
+  const { data, reload, loading } = useLoad<any[]>(`/approvals/inbox?status=${status}`, [status]); const [open, setOpen] = useState<any>(null);
+  return <>
+    <PageHead title="My Approvals" sub="One approval system for leave, permissions, expenses, attendance corrections and policy changes — single, multi-level, sequential or parallel" />
+    <Tabs tabs={[['pending', 'Waiting for me'], ['approved', 'Approved by me'], ['rejected', 'Rejected by me']]} value={status} onChange={setStatus} />
+    {loading ? <div className="empty">Loading…</div> : !data?.length ? <div className="card empty"><I.CheckCircle2 size={34} style={{ color: 'var(--c-success)' }} /><div className="mt">Nothing here — you are all caught up.</div></div> :
+      <div className="grid g2">{data.map(t => { const Ico = ICON[t.request_type] ?? I.Inbox; return <div key={t.id} className="card" style={{ cursor: status === 'pending' ? 'pointer' : 'default' }} onClick={() => status === 'pending' && setOpen(t)}>
+        <div className="card-b row" style={{ alignItems: 'flex-start' }}><div className="stat" style={{ padding: 0 }}><div className="ic" style={{ background: 'var(--tint)', color: 'var(--c-primary)' }}><Ico size={19} /></div></div>
+          <div style={{ flex: 1, minWidth: 0 }}><b>{t.title}</b><div className="small muted mt" style={{ marginTop: 4 }}>{t.summary?.reason ?? t.summary?.purpose ?? ''}</div>
+            <div className="row wrap mt" style={{ marginTop: 8 }}><Badge c="b-navy">{t.request_type.replace('_', ' ')}</Badge><Badge c="plain">Level {t.step_index + 1}: {t.approver_kind.replace('_', ' ')}</Badge>{t.summary?.amount && <Badge c="b-orange">{inr(t.summary.amount)}</Badge>}{t.summary?.from && <Badge c="b-blue">{fmtDate(t.summary.from)}{t.summary.to !== t.summary.from ? ` → ${fmtDate(t.summary.to)}` : ''}</Badge>}{status !== 'pending' && <Badge s={t.status} />}</div></div>
+          {status === 'pending' && <button className="btn primary sm">Review</button>}</div></div>; })}</div>}
+    {open && <Decide t={open} onClose={() => setOpen(null)} onDone={(d: string) => { setOpen(null); toast(`Request ${d === 'approve' ? 'approved' : 'rejected'}`); reload(); }} />}
+  </>;
+}
+export default function Page() { return <AdminPage><Approvals /></AdminPage>; }

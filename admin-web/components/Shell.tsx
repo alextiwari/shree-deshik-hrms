@@ -1,83 +1,64 @@
 'use client';
-import React, { useEffect, useState } from 'react';
-import { usePathname } from 'next/navigation';
-import { LayoutDashboard, Users, Network, Building2, Fingerprint, Clock3, SlidersHorizontal, CalendarCheck, Calculator, Bell, ShieldCheck, ScrollText, UserCircle, Menu, Moon, Sun, LogOut, Wallet, Receipt, Package, ListChecks, Briefcase, MapPinned, Music, Palette, FileBarChart } from 'lucide-react';
-import { useBranding } from '@/lib/brand';
-import { live, closeLive } from '@/lib/live';
-import { api, can, logout, session } from '@/lib/api';
-import { Toaster } from './ui';
-import type { Permission } from '../../shared/src/permissions';
+import { ReactNode, useEffect, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import Link from 'next/link';
+import * as I from 'lucide-react';
+import { useApp } from '@/lib/ctx';
+import { get, post, fmtDT, apiBase } from '@/lib/api';
+import { Modal, ErrorBox, useToast } from './ui';
 
-type Item = { href: string; label: string; icon: any; mod: string; perm?: Permission };
+type Item = { href: string; label: string; icon: any; perm?: string[] };
 const NAV: [string, Item[]][] = [
-  ['Overview', [{ href: '/', label: 'Dashboard', icon: LayoutDashboard, mod: '24', perm: 'attendance.team' }, { href: '/me', label: 'My Self-Service', icon: UserCircle, mod: '1' }]],
-  ['People & Organisation', [{ href: '/employees', label: 'Employees', icon: Users, mod: '1', perm: 'employees.read' }, { href: '/organisation', label: 'Departments & Hierarchy', icon: Network, mod: '2', perm: 'org.read' },
-    { href: '/projects', label: 'Projects & Sites', icon: Building2, mod: '3', perm: 'org.read' }]],
-  ['Time & Attendance', [{ href: '/attendance', label: 'Attendance', icon: Fingerprint, mod: '4', perm: 'attendance.team' }, { href: '/gps', label: 'GPS Live & Routes', icon: MapPinned, mod: '5', perm: 'gps.view' }, { href: '/shifts', label: 'Shifts, Roster & Holidays', icon: Clock3, mod: '6', perm: 'attendance.team' },
-    { href: '/rules', label: 'Rules Engine', icon: SlidersHorizontal, mod: '7', perm: 'rules.read' }, { href: '/leave', label: 'Leave & Approvals', icon: CalendarCheck, mod: '10–12' }]],
-  ['Payroll & Money', [{ href: '/payroll', label: 'Payroll & Payslips', icon: Calculator, mod: '8–9', perm: 'payroll.read' },
-    { href: '/allowances', label: 'Allowances & Advances', icon: Wallet, mod: '15', perm: 'allowances.read' },
-    { href: '/expenses', label: 'Expenses & Ledgers', icon: Receipt, mod: '16–18', perm: 'expenses.team' }]],
-  ['Operations', [{ href: '/assets', label: 'Assets & Inventory', icon: Package, mod: '13–14', perm: 'assets.read' },
-    { href: '/tasks', label: 'Tasks & Performance', icon: ListChecks, mod: '22', perm: 'tasks.assign' },
-    { href: '/hr', label: 'HR Lifecycle', icon: Briefcase, mod: '23', perm: 'exits.clear' }]],
-  ['Insights & Studio', [{ href: '/reports', label: 'Reports & Exports', icon: FileBarChart, mod: '24', perm: 'reports.view' },
-    { href: '/sounds', label: 'Sounds & Reminders', icon: Music, mod: '19–20', perm: 'reminders.manage' }, { href: '/branding', label: 'Branding & Themes', icon: Palette, mod: '21', perm: 'branding.write' }]],
-  ['Administration', [{ href: '/notifications', label: 'Notifications', icon: Bell, mod: '24' }, { href: '/users', label: 'Users & Roles', icon: ShieldCheck, mod: '24', perm: 'users.manage' },
-    { href: '/audit', label: 'Audit Logs', icon: ScrollText, mod: '24', perm: 'audit.read' }]],
+  ['Overview', [{ href: '/', label: 'Dashboard', icon: I.LayoutDashboard, perm: ['attendance.read', 'employees.read'] }, { href: '/approvals/', label: 'My Approvals', icon: I.Inbox }]],
+  ['People', [{ href: '/employees/', label: 'Employees', icon: I.Users, perm: ['employees.read'] }, { href: '/departments/', label: 'Departments', icon: I.Network, perm: ['org.manage', 'employees.read'] }, { href: '/designations/', label: 'Designations', icon: I.BadgeCheck, perm: ['org.manage', 'employees.read'] }, { href: '/hr/', label: 'HR Lifecycle', icon: I.UserPlus, perm: ['hr.lifecycle'] }]],
+  ['Projects & Sites', [{ href: '/projects/', label: 'Projects', icon: I.Building2, perm: ['org.manage', 'employees.read'] }, { href: '/sites/', label: 'Sites & Geofences', icon: I.MapPin, perm: ['org.manage', 'employees.read'] }, { href: '/tasks/', label: 'Tasks & Work Logs', icon: I.ClipboardCheck, perm: ['tasks.manage'] }]],
+  ['Time & Attendance', [{ href: '/attendance/', label: 'Attendance', icon: I.CalendarCheck, perm: ['attendance.read'] }, { href: '/gps/', label: 'GPS Live Map', icon: I.Navigation, perm: ['gps.view'] }, { href: '/shifts/', label: 'Shifts & Hours', icon: I.Clock, perm: ['shifts.manage', 'employees.read'] }, { href: '/leave/', label: 'Leave & Holidays', icon: I.Plane, perm: ['leave.manage', 'approvals.act'] }]],
+  ['Payroll & Finance', [{ href: '/salary-rules/', label: 'Salary & Attendance Rules', icon: I.SlidersHorizontal, perm: ['policies.manage', 'policies.approve', 'payroll.run'] }, { href: '/payroll/', label: 'Payroll', icon: I.Calculator, perm: ['payroll.run', 'payroll.approve', 'payroll.lock'] }, { href: '/payslips/', label: 'Salary Slips', icon: I.FileText, perm: ['payroll.run', 'payroll.lock'] }, { href: '/allowances/', label: 'Allowances & Benefits', icon: I.Fuel, perm: ['allowances.manage'] }, { href: '/expenses/', label: 'Expense Claims', icon: I.Receipt, perm: ['expenses.read_all'] }, { href: '/reimbursements/', label: 'Reimbursements', icon: I.Wallet, perm: ['payments.record', 'ledger.read'] }, { href: '/ledger/', label: 'Financial Ledgers', icon: I.BookOpen, perm: ['ledger.read'] }]],
+  ['Operations', [{ href: '/assets/', label: 'Asset Inventory', icon: I.Laptop, perm: ['assets.manage'] }]],
+  ['Experience', [{ href: '/audio/', label: 'Voice & Ringtone Studio', icon: I.Music, perm: ['audio.manage'] }, { href: '/branding/', label: 'Branding & Themes', icon: I.Palette, perm: ['branding.manage'] }]],
+  ['Administration', [{ href: '/reports/', label: 'Reports & Analytics', icon: I.BarChart3, perm: ['reports.read'] }, { href: '/users/', label: 'Users, Roles & Permissions', icon: I.ShieldCheck, perm: ['roles.manage'] }, { href: '/settings/', label: 'System Settings', icon: I.Settings, perm: ['settings.manage', 'workflows.manage'] }, { href: '/audit/', label: 'Audit Logs', icon: I.ScrollText, perm: ['audit.read'] }]],
 ];
-const ROLE: Record<string, string> = { super_admin: 'Super Admin', hr_manager: 'HR Manager', accountant: 'Accountant', site_manager: 'Site Manager', department_head: 'Department Head', employee: 'Employee' };
 
-export default function Shell({ title, children }: { title: string; children: React.ReactNode }) {
-  const path = usePathname();
-  const [ready, setReady] = useState(false);
-  const [side, setSide] = useState(false);
-  const [unread, setUnread] = useState(0);
-  const [dark, setDark] = useState(false);
-  const brand = useBranding();
-  useEffect(() => {
-    // live notifications over WebSocket (the count is also refreshed on every page load)
-    const so = live(); if (!so) return;
-    const onN = (n: any) => { setUnread((x) => x + 1); import('./ui').then((m) => m.toast(`🔔 ${n.title}`)); };
-    so.on('notification', onN); return () => { so.off('notification', onN); };
-  }, []);
-  useEffect(() => {
-    const s = session();
-    if (!s) { window.location.href = '/login'; return; }
-    if (s.mustChangePassword && path !== '/me') { window.location.href = '/me?password=1'; return; }
-    setReady(true);
-    try { const d = localStorage.getItem('sdi_dark') === '1'; setDark(d); document.documentElement.dataset.theme = d ? 'dark' : 'light'; } catch { /* ignore */ }
-    api('/notifications/count').then((r) => setUnread(r.unread)).catch(() => {});
-  }, [path]);
-  if (!ready) return null;
-  const s = session()!;
-  const all = NAV.flatMap(([, items]) => items);
-  const cur = all.find((i) => i.href === path) || all[0];
-  return (
-    <div className="root admin">
-      <div className="shell standalone">
-        <aside className={`side ${side ? 'open' : ''}`}>
-          <div className="brand"><img src={brand?.theme?.logo || '/brand/mark.png'} alt="" /><div><b>{(brand?.company?.name || 'Shree Deshik Infra').toUpperCase()}</b><small>{(brand?.company?.tagline || 'Your Future, Our Foundation').toUpperCase()}</small></div></div>
-          <nav>{NAV.map(([group, items]) => {
-            const visible = items.filter((i) => !i.perm || can(i.perm));
-            if (!visible.length) return null;
-            return <React.Fragment key={group}><div className="nav-group">{group}</div>
-              {visible.map((i) => <a key={i.href} href={i.href} className={`navlink ${path === i.href ? 'on' : ''}`}><i.icon size={17} /><span>{i.label}</span><em>{i.mod}</em></a>)}</React.Fragment>;
-          })}</nav>
-        </aside>
-        <div className="main" onClick={() => side && setSide(false)}>
-          <header className="top">
-            <button className="icon-btn burger" onClick={(e) => { e.stopPropagation(); setSide(!side); }} aria-label="Menu"><Menu size={20} /></button>
-            <b className="top-title">{title}</b><span className="mod-tag">Module {cur.mod}</span><span className="grow" />
-            <a className="icon-btn" href="/notifications" aria-label="Notifications"><Bell size={19} />{unread > 0 && <i className="dotn">{unread}</i>}</a>
-            <button className="icon-btn" aria-label="Dark mode" onClick={() => { const d = !dark; setDark(d); document.documentElement.dataset.theme = d ? 'dark' : 'light'; try { localStorage.setItem('sdi_dark', d ? '1' : '0'); } catch { /* ignore */ } }}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button>
-            <span className="me"><span className="av">{s.user.name.split(' ').map((x) => x[0]).slice(0, 2).join('')}</span><span className="who-t"><b>{s.user.name}</b><small>{ROLE[s.user.role]}</small></span></span>
-            <button className="icon-btn" onClick={() => { closeLive(); logout(); }} aria-label="Log out"><LogOut size={18} /></button>
-          </header>
-          {children}
-        </div>
-      </div>
-      <Toaster />
+export function Shell({ children }: { children: ReactNode }) {
+  const { me, branding, loading, can, logout, mode, setMode } = useApp(); const path = usePathname(); const router = useRouter();
+  const [notes, setNotes] = useState<any[]>([]); const [open, setOpen] = useState(false); const [pending, setPending] = useState(0);
+  useEffect(() => { if (loading) return; if (!me) { router.replace('/login/'); return; } if (!can('employees.read', 'attendance.read', 'payroll.run', 'expenses.read_all', 'assets.manage', 'branding.manage', 'roles.manage', 'leave.manage', 'approvals.act')) router.replace('/m/'); }, [me, loading]);
+  useEffect(() => { if (!me) return; const f = () => { get('/me/notifications').then(setNotes).catch(() => {}); get('/approvals/inbox').then(x => setPending(x.length)).catch(() => {}); }; f(); const t = setInterval(f, 30000); return () => clearInterval(t); }, [me, path]);
+  if (loading || !me) return <div className="empty" style={{ paddingTop: 120 }}>Loading…</div>;
+  const unread = notes.filter(n => !n.is_read).length; const name = me.employee ? `${me.employee.first_name} ${me.employee.last_name ?? ''}` : me.email;
+  return <div className="shell">
+    <aside className="sidebar">
+      <div className="brand"><img src={branding?.logo_url ? apiBase() + branding.logo_url.slice(4) : '/sdi-mark.png'} alt="" onError={e => ((e.target as HTMLImageElement).src = '/sdi-mark.png')} /><div><b>{(branding?.company_name ?? 'SHREE DESHIK INFRA').toUpperCase()}</b><small>{branding?.tagline ?? 'YOUR FUTURE, OUR FOUNDATION'}</small></div></div>
+      <nav className="nav">{NAV.map(([g, items]) => { const vis = items.filter(i => !i.perm || can(...i.perm)); if (!vis.length) return null;
+        return <div key={g}><div className="nav-group">{g}</div>{vis.map(i => { const Ico = i.icon; const act = i.href === '/' ? path === '/' : path.startsWith(i.href);
+          return <Link key={i.href} href={i.href} className={act ? 'active' : ''}><Ico size={16} />{i.label}{i.href === '/approvals/' && pending > 0 && <span className="count">{pending}</span>}</Link>; })}</div>; })}
+        <div className="nav-group">Employee</div><Link href="/m/"><I.Smartphone size={16} />Employee App (preview)</Link>
+      </nav>
+    </aside>
+    <div className="main">
+      <header className="topbar">
+        <div className="search"><I.Search size={15} /><input placeholder="Search employees, claims, assets…" onKeyDown={e => { if (e.key === 'Enter') router.push(`/employees/?q=${encodeURIComponent((e.target as HTMLInputElement).value)}`); }} /></div>
+        <div className="spacer" />
+        <button className="iconbtn" title="Toggle dark mode" onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')}>{mode === 'dark' ? <I.Sun size={16} /> : <I.Moon size={16} />}</button>
+        <div style={{ position: 'relative' }}><button className="iconbtn" onClick={() => setOpen(o => !o)} title="Notifications"><I.Bell size={16} />{unread > 0 && <span className="dot" />}</button>
+          {open && <div className="card" style={{ position: 'absolute', right: 0, top: 44, width: 360, maxHeight: 440, overflowY: 'auto', zIndex: 50, boxShadow: 'var(--shadow-lg)' }}>
+            <div className="card-h"><h3>Notifications</h3><button className="btn sm ghost right" onClick={async () => { await post('/me/notifications/read'); setNotes(n => n.map(x => ({ ...x, is_read: true }))); }}>Mark all read</button></div>
+            {notes.length === 0 ? <div className="empty">No notifications</div> : notes.slice(0, 30).map(n => <div key={n.id} style={{ padding: '10px 16px', borderBottom: '1px solid var(--c-border)', background: n.is_read ? undefined : 'var(--tint)' }}><b style={{ fontSize: 13 }}>{n.title}</b><div className="small muted">{n.body}</div><div className="small muted">{fmtDT(n.created_at)}</div></div>)}
+          </div>}</div>
+        <div className="userchip"><div className="avatar">{name.split(' ').map(s => s[0]).slice(0, 2).join('')}</div><div><b style={{ fontSize: 13 }}>{name}</b><small>{me.role.replace(/_/g, ' ')}</small></div></div>
+        <button className="iconbtn" title="Log out" onClick={logout}><I.LogOut size={16} /></button>
+      </header>
+      <main className="content">{children}</main>
     </div>
-  );
+    {me.must_change_password && <ChangePassword />}
+  </div>;
+}
+
+export function ChangePassword({ onDone }: { onDone?: () => void }) {
+  const [v, setV] = useState({ current_password: '', new_password: '' }); const [err, setErr] = useState<any>(null); const toast = useToast();
+  return <Modal title="Set a new password" onClose={() => onDone?.()} footer={<button className="btn primary" onClick={async () => { try { await post('/auth/change-password', v); toast('Password updated'); location.reload(); } catch (e) { setErr(e); } }}>Update password</button>}>
+    <p className="muted" style={{ marginTop: 0 }}>For security, change the temporary password before continuing.</p><ErrorBox e={err} />
+    <div className="form mt"><div className="fld full"><label>Current / temporary password</label><input type="password" value={v.current_password} onChange={e => setV({ ...v, current_password: e.target.value })} /></div>
+      <div className="fld full"><label>New password</label><input type="password" value={v.new_password} onChange={e => setV({ ...v, new_password: e.target.value })} /><div className="hint">At least 10 characters with letters and numbers.</div></div></div>
+  </Modal>;
 }

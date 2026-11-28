@@ -1,0 +1,298 @@
+// End-to-end API tests against a running backend + PostgreSQL seeded with demo data.
+// Run: API_URL=http://localhost:4000/api DEMO_PASSWORD=... node --test tests/e2e/
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import zlib from 'node:zlib';
+
+const API = process.env.API_URL || 'http://localhost:4000/api';
+const PW = process.env.DEMO_PASSWORD;
+const T = {};
+async function api(who, method, path, body, raw = false) {
+  const headers = {}; if (who) headers.Authorization = `Bearer ${T[who]}`;
+  let payload;
+  if (body instanceof FormData) payload = body; else if (body !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
+  const r = await fetch(API + path, { method, headers, body: payload });
+  if (raw) return { status: r.status, headers: r.headers, buf: Buffer.from(await r.arrayBuffer()) };
+  const txt = await r.text(); let json; try { json = JSON.parse(txt); } catch { json = txt; }
+  return { status: r.status, body: json };
+}
+const ok = (r, msg) => { assert.ok(r.status >= 200 && r.status < 300, `${msg ?? ''} → HTTP ${r.status}: ${JSON.stringify(r.body).slice(0, 400)}`); return r.body; };
+
+function png(w, h, rgb) {
+  const crc = b => { const c = Buffer.alloc(4); c.writeUInt32BE(zlib.crc32(b) >>> 0); return c; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); return Buffer.concat([len, td, crc(td)]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const rows = []; for (let y = 0; y < h; y++) { rows.push(0); for (let x = 0; x < w; x++) { const line = (y % 14 < 2 && x > 10 && x < w - 10) ? 0.55 : 1; rows.push(rgb[0] * line, rgb[1] * line, rgb[2] * line); } }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(Buffer.from(rows))), chunk('IEND', Buffer.alloc(0))]);
+}
+function wav() { const n = 4410, b = Buffer.alloc(44 + n * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVE', 8); b.write('fmt ', 12); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(22050, 24); b.writeUInt32LE(44100, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin(i / 8) * 8000), 44 + i * 2); return b; }
+const form = (fields, file, name, type) => { const f = new FormData(); for (const [k, v] of Object.entries(fields)) f.append(k, String(v)); if (file) f.append('file', new Blob([file], { type }), name); return f; };
+const ids = {};
+
+before(async () => {
+  assert.ok(PW, 'DEMO_PASSWORD env var required');
+  for (const [k, email] of Object.entries({ admin: 'admin@shreedeshik.demo', hr: 'hr@shreedeshik.demo', acc: 'accounts@shreedeshik.demo', site: 'site@shreedeshik.demo', pm: 'pm@shreedeshik.demo', ravi: 'ravi@shreedeshik.demo', anjali: 'anjali@shreedeshik.demo', deepak: 'deepak@shreedeshik.demo', kavita: 'kavita@shreedeshik.demo', mohit: 'mohit@shreedeshik.demo', sunita: 'sunita@shreedeshik.demo' })) {
+    const r = await api(null, 'POST', '/auth/login', { email, password: PW }); T[k] = ok(r, `login ${k}`).token;
+  }
+  const emps = ok(await api('admin', 'GET', '/employees'));
+  for (const e of emps) ids[e.first_name.toLowerCase()] = e.id;
+});
+
+// ---------------------------------------------------------------- Auth & security
+test('login / authentication', async () => {
+  assert.equal((await api(null, 'POST', '/auth/login', { email: 'admin@shreedeshik.demo', password: 'wrong-password-1' })).status, 401);
+  assert.equal((await api(null, 'GET', '/employees')).status, 401);
+  assert.equal((await api(null, 'POST', '/setup/initial-admin', { email: 'x@y.com', password: 'Abcdefgh1234', first_name: 'X' })).status, 403, 'setup must be locked once users exist');
+  const byCode = await api(null, 'POST', '/auth/login', { email: 'SDI-0006', password: PW }); ok(byCode, 'login with employee ID');
+  const me = ok(await api('ravi', 'GET', '/auth/me')); assert.equal(me.role, 'employee'); assert.equal(me.employee.employee_code, 'SDI-0006');
+  assert.equal((await api(null, 'GET', '/employees', undefined).then(() => fetch(API + '/employees', { headers: { Authorization: 'Bearer forged.token.value' } }))).status, 401);
+});
+
+test('role-based permissions', async () => {
+  assert.equal((await api('ravi', 'GET', '/employees')).status, 403, 'employee cannot list employees');
+  assert.equal((await api('ravi', 'PATCH', `/employees/${ids.ravi}`, { monthly_salary: 999999 })).status, 403, 'employee cannot change salary');
+  assert.equal((await api('site', 'GET', '/payroll/runs')).status, 403, 'site manager cannot see payroll');
+  assert.equal((await api('ravi', 'GET', '/gps/live')).status, 403, 'employee cannot view GPS');
+  assert.equal((await api('hr', 'POST', '/payroll/runs/1/lock')).status, 403, 'HR cannot lock payroll');
+  assert.equal((await api('acc', 'PATCH', '/branding', { tagline: 'x' })).status, 403, 'accountant cannot change branding');
+  const scoped = ok(await api('site', 'GET', '/employees'));
+  assert.ok(scoped.length > 0 && scoped.every(e => e.site === 'Ayodhya Villa – Main Site' || e.manager_name?.includes('Suresh')), 'site manager sees only own site');
+  const ravi = ok(await api('hr', 'GET', `/employees/${ids.ravi}`)); assert.ok(ravi.bank_account && !ravi.bank_account.includes('•'), 'HR sees decrypted bank account');
+  const viaSite = ok(await api('site', 'GET', `/employees/${ids.ravi}`)); assert.ok(viaSite.bank_account.includes('•'), 'site manager sees masked bank account'); assert.equal(viaSite.monthly_salary, undefined, 'salary hidden from site manager');
+});
+
+// ---------------------------------------------------------------- Employees
+test('employee creation and editing (auto ID, login, salary authorization, audit)', async () => {
+  const r = ok(await api('hr', 'POST', '/employees', { first_name: 'Test', last_name: 'Joiner', email: 'test.joiner@shreedeshik.demo', joining_date: '2026-11-20', department_id: 1, create_login: true, bank_account: '123456789012' }));
+  assert.match(r.employee_code, /^SDI-\d{4}$/); assert.ok(r.account.temporary_password);
+  ids.joiner = r.id;
+  assert.equal((await api('hr', 'PATCH', `/employees/${r.id}`, { monthly_salary: 21000 })).status, 400, 'salary change needs reason');
+  ok(await api('hr', 'PATCH', `/employees/${r.id}`, { monthly_salary: 21000, salary_change_reason: 'Offer letter' }));
+  const log = ok(await api('admin', 'GET', '/audit-logs?entity=employees')); assert.ok(log.some(l => l.action === 'update.salary' && l.entity_id === String(r.id)));
+  const login = await api(null, 'POST', '/auth/login', { email: 'test.joiner@shreedeshik.demo', password: r.account.temporary_password }); assert.equal(ok(login).must_change_password, true);
+  const dup = await api('hr', 'POST', '/employees', { first_name: 'Dup', email: 'test.joiner@shreedeshik.demo', joining_date: '2026-11-20' }); assert.equal(dup.status, 409);
+  ok(await api('ravi', 'PATCH', '/me/profile', { phone: '9899999999' }));
+  assert.equal((await api('ravi', 'PATCH', '/me/profile', { monthly_salary: 1 })).status, 400, 'self-service cannot touch non-editable fields');
+});
+
+// ---------------------------------------------------------------- Attendance & GPS
+test('GPS consent is required, geofence evaluated, tracking stops after punch-out', async () => {
+  const office = { latitude: 26.7923, longitude: 82.1999, accuracy_m: 9 };
+  assert.equal((await api('kavita', 'POST', '/me/attendance/punch-in', office)).status, 403, 'no consent → location refused');
+  const k = ok(await api('kavita', 'POST', '/me/attendance/punch-in', { duty_type: 'field' })); assert.equal(k.tracking, 'not_consented');
+  const d = ok(await api('deepak', 'POST', '/me/attendance/punch-in', office)); assert.equal(d.geofence.within, true); assert.equal(d.tracking, 'started');
+  assert.equal((await api('deepak', 'POST', '/me/attendance/punch-in', office)).status, 409, 'double punch-in blocked');
+  const now = Date.now();
+  const pts = ok(await api('deepak', 'POST', '/me/gps/points', { points: [{ latitude: 26.7930, longitude: 82.2010, accuracy_m: 10, recorded_at: new Date(now - 60000).toISOString() }, { latitude: 26.8000, longitude: 82.2100, accuracy_m: 12, recorded_at: new Date(now - 30000).toISOString() }, { latitude: 0, longitude: 0, recorded_at: new Date().toISOString() }] }));
+  assert.equal(pts.accepted, 2); assert.equal(pts.rejected, 1);
+  const live = ok(await api('admin', 'GET', '/gps/live')); const dl = live.find(x => x.employee_id === ids.deepak);
+  assert.equal(dl.tracking, 'active'); assert.equal(dl.freshness, 'live');
+  const kl = live.find(x => x.employee_id === ids.kavita); assert.ok(kl.latitude == null && kl.freshness === 'unavailable', 'never fakes a location');
+  const out = ok(await api('deepak', 'POST', '/me/attendance/punch-out', office)); assert.equal(out.tracking, 'stopped');
+  assert.equal((await api('deepak', 'POST', '/me/gps/points', { points: [{ latitude: 26.79, longitude: 82.2, recorded_at: new Date().toISOString() }] })).status, 409, 'no tracking after punch-out');
+  const route = ok(await api('admin', 'GET', `/gps/route?employee_id=${ids.deepak}`)); assert.ok(route.points.length >= 3 && route.distance_m > 0);
+});
+
+test('different working-hour policies per employee (no fixed 8 hours)', async () => {
+  const sunita = ok(await api('admin', 'GET', `/attendance/monthly?period=2026-10&employee_id=${ids.sunita}`)); assert.equal(sunita.required_daily_minutes, 510, 'employee-specific 8.5h');
+  const anjali = ok(await api('admin', 'GET', `/attendance/monthly?period=2026-10&employee_id=${ids.anjali}`)); assert.equal(anjali.required_daily_minutes, 360, '6h field shift');
+  const ravi = ok(await api('admin', 'GET', `/attendance/monthly?period=2026-10&employee_id=${ids.ravi}`)); assert.equal(ravi.required_daily_minutes, 480, '9h site shift minus 1h break');
+  assert.equal(anjali.days.find(d => d.date === '2026-10-03').status, 'weekly_off', 'individual weekly off (Saturday)');
+  assert.equal(ravi.days.find(d => d.date === '2026-10-02').status, 'holiday');
+});
+
+test('attendance correction request → manager approval updates attendance', async () => {
+  const c = ok(await api('mohit', 'POST', '/me/attendance/corrections', { work_date: '2026-11-25', requested_in: '08:00', requested_out: '17:30', reason: 'Phone battery died at site' }));
+  const inbox = ok(await api('pm', 'GET', '/approvals/inbox')); const t = inbox.find(x => x.request_type === 'attendance_correction' && x.request_id === c.id);
+  assert.ok(t, 'reporting manager (Vikram) receives the correction');
+  ok(await api('pm', 'POST', `/approvals/${t.id}/decide`, { decision: 'approve', comment: 'Verified with site log' }));
+  const m = ok(await api('mohit', 'GET', '/me/attendance?period=2026-11')); const day = m.days.find(d => d.date === '2026-11-25');
+  assert.equal(day.status, 'present'); assert.ok(day.worked_minutes >= 500);
+});
+
+// ---------------------------------------------------------------- Leave & approvals
+test('multi-level sequential leave approval, balance, attendance calendar, notifications', async () => {
+  const bal0 = ok(await api('ravi', 'GET', '/me/leave/balances')).find(b => b.code === 'CL');
+  const l = ok(await api('ravi', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal0.leave_type_id, from_date: '2026-12-02', to_date: '2026-12-03', reason: 'Family function' }));
+  assert.equal(l.days, 2); assert.equal(l.workflow.mode, 'sequential');
+  assert.equal((await api('ravi', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal0.leave_type_id, from_date: '2026-12-03', to_date: '2026-12-03', reason: 'x' })).status, 409, 'overlap blocked');
+  assert.ok(!ok(await api('hr', 'GET', '/approvals/inbox')).some(t => t.request_type === 'leave' && t.request_id === l.id), 'HR waits for level 1');
+  const t1 = ok(await api('site', 'GET', '/approvals/inbox')).find(t => t.request_type === 'leave' && t.request_id === l.id);
+  assert.equal((await api('site', 'POST', `/approvals/${t1.id}/decide`, { decision: 'reject' })).status, 400, 'rejection needs comment');
+  assert.equal((await api('hr', 'POST', `/approvals/${t1.id}/decide`, { decision: 'approve' })).status, 403, 'cannot act on someone else\'s task');
+  ok(await api('site', 'POST', `/approvals/${t1.id}/decide`, { decision: 'approve', comment: 'OK from site' }));
+  const t2 = ok(await api('hr', 'GET', '/approvals/inbox')).find(t => t.request_type === 'leave' && t.request_id === l.id); assert.ok(t2, 'HR gets level 2');
+  const res = ok(await api('hr', 'POST', `/approvals/${t2.id}/decide`, { decision: 'approve', comment: 'Approved' })); assert.equal(res.final_status, 'approved');
+  const bal1 = ok(await api('ravi', 'GET', '/me/leave/balances')).find(b => b.code === 'CL'); assert.equal(bal1.used - bal0.used, 2);
+  const cal = ok(await api('ravi', 'GET', '/me/attendance?period=2026-12')); assert.equal(cal.days.find(d => d.date === '2026-12-02').status, 'on_leave', 'approved leave shown on calendar, not absent');
+  const notes = ok(await api('ravi', 'GET', '/me/notifications')); assert.ok(notes.some(n => n.title.includes('APPROVED')));
+});
+
+test('half-day, hourly permission, late-arrival permission, rejection, insufficient balance', async () => {
+  const bal = ok(await api('mohit', 'GET', '/me/leave/balances'));
+  const half = ok(await api('mohit', 'POST', '/me/leave', { request_kind: 'half_day', leave_type_id: bal.find(b => b.code === 'SL').leave_type_id, from_date: '2026-12-07', half_day_session: 'second_half', reason: 'Doctor visit' })); assert.equal(half.days, 0.5);
+  const perm = ok(await api('mohit', 'POST', '/me/leave', { request_kind: 'late_arrival', from_date: '2026-12-08', hours: 2, reason: 'Bank work' })); assert.equal(perm.hours, 2);
+  const hourly = ok(await api('mohit', 'POST', '/me/leave', { request_kind: 'hourly', from_date: '2026-12-09', from_time: '13:00', to_time: '16:00', reason: 'Personal' })); assert.equal(hourly.hours, 3);
+  assert.equal((await api('mohit', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal.find(b => b.code === 'EMG').leave_type_id, from_date: '2026-12-14', to_date: '2026-12-31', reason: 'long' })).status, 400, 'insufficient balance');
+  const t = ok(await api('pm', 'GET', '/approvals/inbox')).find(x => x.request_type === 'leave' && x.request_id === hourly.id);
+  ok(await api('pm', 'POST', `/approvals/${t.id}/decide`, { decision: 'reject', comment: 'Concrete pour scheduled that afternoon' }));
+  const mine = ok(await api('mohit', 'GET', '/me/leave')); assert.equal(mine.find(x => x.id === hourly.id).status, 'rejected');
+  ok(await api('anjali', 'POST', '/me/leave', { request_kind: 'emergency', from_date: '2026-11-30', reason: 'Child unwell – emergency' })); // stays pending for preview
+});
+
+test('parallel approval workflow (configurable)', async () => {
+  const wf = ok(await api('admin', 'POST', '/m/approval_workflows', { request_type: 'leave', name: 'Sales – parallel', scope_department_id: 5, mode: 'parallel', steps: [{ approver: 'reporting_manager' }, { approver: 'hr' }] }));
+  const bal = ok(await api('anjali', 'GET', '/me/leave/balances'));
+  const l = ok(await api('anjali', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal.find(b => b.code === 'EL').leave_type_id, from_date: '2026-12-21', to_date: '2026-12-22', reason: 'Travel' }));
+  assert.equal(l.workflow.mode, 'parallel'); assert.equal(l.workflow.pending_approvers, 2, 'both approvers notified at once');
+  const a = ok(await api('admin', 'GET', '/approvals/inbox')).find(t => t.request_type === 'leave' && t.request_id === l.id);
+  ok(await api('admin', 'POST', `/approvals/${a.id}/decide`, { decision: 'approve', comment: 'ok' }));
+  assert.equal(ok(await api('anjali', 'GET', '/me/leave')).find(x => x.id === l.id).status, 'pending', 'parallel needs all approvals');
+  const h = ok(await api('hr', 'GET', '/approvals/inbox')).find(t => t.request_type === 'leave' && t.request_id === l.id);
+  ok(await api('hr', 'POST', `/approvals/${h.id}/decide`, { decision: 'approve', comment: 'ok' }));
+  assert.equal(ok(await api('anjali', 'GET', '/me/leave')).find(x => x.id === l.id).status, 'approved');
+  ok(await api('admin', 'DELETE', `/m/approval_workflows/${wf.id}`));
+});
+
+// ---------------------------------------------------------------- Expenses & reimbursements
+test('expense: bill upload, multi-level approval with verified amount, payments, duplicate prevention, ledgers, downloads', async () => {
+  const cats = ok(await api('ravi', 'GET', '/m/expense_categories'));
+  const bill = ok(await api('ravi', 'POST', '/me/files?purpose=receipt', form({}, png(240, 320, [250, 248, 240]), 'petrol-bill.png', 'image/png')));
+  assert.equal((await api('ravi', 'POST', '/me/files?purpose=receipt', form({}, Buffer.from('<script>alert(1)</script>'.padEnd(64)), 'x.png', 'image/png'))).status, 400, 'non-image rejected by content sniffing');
+  const x = ok(await api('ravi', 'POST', '/me/expenses', { category_id: cats.find(c => c.code === 'PETROL').id, project_id: 1, site_id: 2, expense_date: '2026-11-26', purpose: 'Site supervision travel', submitted_amount: 1450, attachment_file_ids: [bill.id], submit: true }));
+  assert.equal(x.status, 'submitted');
+  const dup = ok(await api('ravi', 'POST', '/me/expenses', { category_id: cats.find(c => c.code === 'PETROL').id, expense_date: '2026-11-26', purpose: 'Same again', submitted_amount: 1450, attachment_file_ids: [bill.id] }));
+  assert.equal((await api('ravi', 'POST', `/me/expenses/${dup.id}/submit`)).status, 409, 'duplicate claim blocked');
+  const t1 = ok(await api('site', 'GET', '/approvals/inbox')).find(t => t.request_type === 'expense' && t.request_id === x.id);
+  assert.equal(t1.summary.attachments.length, 1);
+  ok(await api('site', 'POST', `/approvals/${t1.id}/decide`, { decision: 'approve', comment: 'Verified km', approved_amount: 1300 }));
+  const t2 = ok(await api('acc', 'GET', '/approvals/inbox')).find(t => t.request_type === 'expense' && t.request_id === x.id);
+  ok(await api('acc', 'POST', `/approvals/${t2.id}/decide`, { decision: 'approve', comment: 'OK' }));
+  const claim = ok(await api('acc', 'GET', `/expenses/${x.id}`)); assert.equal(claim.status, 'approved'); assert.equal(claim.approved_amount, 1300); assert.equal(claim.submitted_amount, 1450);
+  const dl = await api('acc', 'GET', `/files/${bill.id}?download=1`, undefined, true); assert.equal(dl.status, 200); assert.equal(dl.buf.subarray(1, 4).toString(), 'PNG', 'accountant downloads original bill');
+  assert.equal((await api('mohit', 'GET', `/files/${bill.id}`, undefined, true)).status, 403, 'other employees cannot open the bill');
+  ok(await api('acc', 'POST', `/expenses/${x.id}/payments`, { amount: 800, payment_date: '2026-11-28', method: 'upi', reference: 'UPI-TEST-0001' }));
+  assert.equal((await api('acc', 'POST', `/expenses/${x.id}/payments`, { amount: 500, payment_date: '2026-11-28', method: 'upi', reference: 'UPI-TEST-0001' })).status, 409, 'duplicate transaction reference blocked');
+  assert.equal((await api('acc', 'POST', `/expenses/${x.id}/payments`, { amount: 600, payment_date: '2026-11-28', method: 'upi', reference: 'UPI-TEST-0002' })).status, 409, 'over-payment blocked');
+  const fin = ok(await api('acc', 'POST', `/expenses/${x.id}/payments`, { amount: 500, payment_date: '2026-11-28', method: 'bank_transfer', reference: 'NEFT-TEST-0002' })); assert.equal(fin.claim_status, 'paid'); assert.equal(fin.remaining, 0);
+  assert.equal((await api('acc', 'POST', `/expenses/${x.id}/payments`, { amount: 1, payment_date: '2026-11-28', method: 'cash', reference: 'C1' })).status, 400, 'paid claim cannot be paid again');
+  const led = ok(await api('ravi', 'GET', '/me/ledger')); assert.equal(led.totals.expense_approved, 1300); assert.equal(led.totals.reimbursement_paid, 1300); assert.equal(led.totals.outstanding_reimbursement, 0);
+  const pl = ok(await api('acc', 'GET', '/ledger/project/1')); assert.ok(pl.entries.some(e => e.ref_type === 'expense_claim' && e.ref_id === x.id));
+  // a claim reimbursed through payroll (for payroll test) and pending ones for preview
+  const bill2 = ok(await api('mohit', 'POST', '/me/files?purpose=receipt', form({}, png(200, 280, [245, 245, 250]), 'material.png', 'image/png')));
+  ids.payrollClaim = ok(await api('mohit', 'POST', '/me/expenses', { category_id: cats.find(c => c.code === 'MATERIAL').id, project_id: 3, site_id: 4, expense_date: '2026-10-20', purpose: 'Binding wire & PVC', submitted_amount: 2350, pay_via: 'payroll', attachment_file_ids: [bill2.id], submit: true })).id;
+  for (const who of ['pm', 'acc']) { const t = ok(await api(who, 'GET', '/approvals/inbox')).find(t => t.request_type === 'expense' && t.request_id === ids.payrollClaim); ok(await api(who, 'POST', `/approvals/${t.id}/decide`, { decision: 'approve', comment: 'ok' })); }
+  for (const [who, cat, amt, purpose, w] of [['anjali', 'TRAVEL', 640, 'Auto fare – buyer site visit', 210], ['ravi', 'FOOD', 380, 'Labour team lunch – overtime day', 220]]) {
+    const b = ok(await api(who, 'POST', '/me/files?purpose=receipt', form({}, png(w, 260, [250, 250, 245]), 'bill.png', 'image/png')));
+    ok(await api(who, 'POST', '/me/expenses', { category_id: cats.find(c => c.code === cat).id, project_id: 1, expense_date: '2026-11-27', purpose, submitted_amount: amt, attachment_file_ids: [b.id], submit: true }));
+  }
+});
+
+// ---------------------------------------------------------------- Payroll
+test('salary calculation, maker-checker approval, locking, payslip generation & download', async () => {
+  const run = ok(await api('acc', 'POST', '/payroll/runs', { period: '2026-10' }));
+  assert.equal(run.errors.length, 0, JSON.stringify(run.errors)); assert.ok(run.employees >= 13);
+  const detail = ok(await api('acc', 'GET', `/payroll/runs/${run.id}`));
+  for (const i of detail.items) assert.equal(Math.round((i.gross - i.total_deductions) * 100) / 100, i.net, `net = gross − deductions for ${i.employee_code}`);
+  // Verify one salary by hand from its own breakdown
+  const ravi = detail.items.find(i => i.employee_id === ids.ravi); const it = ok(await api('acc', 'GET', `/payroll/items/${ravi.id}`)); const bd = it.breakdown;
+  assert.equal(bd.rates.divisor, 31); assert.equal(bd.rates.day_rate, Math.round(26000 / 31 * 100) / 100);
+  const lop = bd.deductions.find(d => d.code === 'LOP'); const unpaid = bd.days.absent + bd.days.unpaid_leave + bd.days.missed_punch;
+  if (unpaid > 0 && !bd.days.half_day) assert.equal(lop.amount, Math.round(unpaid * 26000 / 31 * 100) / 100);
+  const pf = bd.deductions.find(d => d.code === 'PF'); assert.ok(pf, 'PF applied per policy');
+  const mohit = ok(await api('acc', 'GET', `/payroll/items/${detail.items.find(i => i.employee_id === ids.mohit).id}`));
+  assert.ok(mohit.breakdown.earnings.some(e => e.code === `RMB_${ids.payrollClaim}` && e.amount === 2350), 'payroll reimbursement included');
+  const anj = ok(await api('acc', 'GET', `/payroll/items/${detail.items.find(i => i.employee_id === ids.anjali).id}`));
+  const petrol = anj.breakdown.earnings.find(e => e.code === 'ALW_PETROL'); assert.ok(petrol && petrol.amount <= 3500, 'per-km petrol allowance with monthly cap');
+  const ramesh = ok(await api('acc', 'GET', `/payroll/items/${detail.items.find(i => i.employee_id === ids.ramesh).id}`));
+  assert.equal(ramesh.breakdown.earnings[0].code, 'WAGES', 'daily-wage policy applied');
+  assert.equal((await api('ravi', 'GET', '/me/payslips')).body.length, 0, 'not visible before lock');
+  ok(await api('acc', 'POST', `/payroll/runs/${run.id}/submit`));
+  assert.equal((await api('acc', 'POST', `/payroll/runs/${run.id}/approve`)).status, 403, 'accountant lacks approve permission');
+  const ap = await api('hr', 'POST', `/payroll/runs/${run.id}/approve`, {});
+  if (ap.status === 400) ok(await api('hr', 'POST', `/payroll/runs/${run.id}/approve`, { acknowledge_warnings: true }), 'approve with acknowledged warnings'); else ok(ap);
+  ok(await api('acc', 'POST', `/payroll/runs/${run.id}/lock`));
+  assert.equal((await api('acc', 'POST', `/payroll/runs/${run.id}/recalculate`)).status, 400, 'locked run cannot be recalculated');
+  const slips = ok(await api('ravi', 'GET', '/me/payslips')); assert.equal(slips[0].period, '2026-10');
+  const pdf = await api('ravi', 'GET', `/payslips/${slips[0].id}.pdf`, undefined, true); assert.equal(pdf.status, 200); assert.equal(pdf.buf.subarray(0, 5).toString(), '%PDF-');
+  ids.raviSlip = slips[0].id;
+  assert.equal((await api('mohit', 'GET', `/payslips/${slips[0].id}.pdf`, undefined, true)).status, 403, 'cannot download another employee\'s payslip');
+  const att = ok(await api('admin', 'GET', `/attendance/monthly?period=2026-10&employee_id=${ids.ravi}`)).days.find(d => d.attendance_id);
+  assert.equal((await api('admin', 'PATCH', `/attendance/${att.attendance_id}`, { punch_in_at: '2026-10-05T03:00:00Z', reason: 'test' })).status, 409, 'locked period attendance is frozen');
+  const claim = ok(await api('acc', 'GET', `/expenses/${ids.payrollClaim}`)); assert.equal(claim.status, 'paid'); assert.equal(claim.payments[0].method, 'payroll');
+  const mled = ok(await api('mohit', 'GET', '/me/ledger')); assert.equal(mled.totals.reimbursement_paid, 2350, 'no double counting');
+  const fut = await api('acc', 'POST', '/payroll/runs', { period: '2026-11' }); assert.equal(fut.status, 400, 'payroll only after the period has ended');
+});
+
+test('policy versioning: effective dates, preview, approval, no retroactive change to locked payroll', async () => {
+  const pols = ok(await api('admin', 'GET', '/policies?kind=salary')); const cur = pols.find(p => p.policy_key === 'default' && p.status === 'active');
+  const bad = await api('hr', 'POST', '/policies', { policy_key: 'default', kind: 'salary', name: 'Broken', rules: { ...cur.rules, half_day_pay_fraction: 3 }, effective_from: '2026-12-01', change_reason: 'x' }); assert.equal(bad.status, 400);
+  const v2 = ok(await api('hr', 'POST', '/policies', { policy_key: 'default', kind: 'salary', name: 'Standard Monthly Salary', rules: { ...cur.rules, late: { method: 'fixed_per_instance', amount: 150, free_instances: 3 } }, effective_from: '2026-12-01', change_reason: 'Management decision: flat late fee' }));
+  assert.equal(v2.version, 2);
+  const prev = ok(await api('hr', 'POST', `/policies/${v2.id}/preview`, { employee_id: ids.ravi, period: '2026-11' })); assert.ok('difference' in prev);
+  const retro = ok(await api('hr', 'POST', '/policies', { policy_key: 'default', kind: 'salary', name: 'Retro', rules: cur.rules, effective_from: '2026-10-15', change_reason: 'Back-dated change attempt (blocked: October payroll is locked)' }));
+  assert.equal((await api('hr', 'POST', `/policies/${retro.id}/submit`)).status, 409, 'cannot change finalized payroll retroactively');
+  ok(await api('hr', 'POST', `/policies/${v2.id}/submit`));
+  const t = ok(await api('admin', 'GET', '/approvals/inbox')).find(x => x.request_type === 'policy_change' && x.request_id === v2.id);
+  ok(await api('admin', 'POST', `/approvals/${t.id}/decide`, { decision: 'approve', comment: 'Approved by MD' }));
+  const after = ok(await api('admin', 'GET', '/policies?kind=salary')); assert.equal(after.find(p => p.id === v2.id).status, 'active'); assert.equal(after.find(p => p.id === cur.id).status, 'superseded');
+});
+
+// ---------------------------------------------------------------- Assets
+test('asset assignment, acknowledgement, transfer, return, repair, exit clearance', async () => {
+  const assets = ok(await api('admin', 'GET', '/m/assets')); const lap = assets.find(a => a.asset_code === 'AST-LAP-002'); const tab = assets.find(a => a.asset_code === 'AST-TAB-001');
+  ok(await api('admin', 'POST', `/assets/${lap.id}/assign`, { employee_id: ids.mohit, issue_condition: 'good' }));
+  assert.equal((await api('admin', 'POST', `/assets/${lap.id}/assign`, { employee_id: ids.ravi, issue_condition: 'good' })).status, 409, 'cannot double-assign');
+  const mine = ok(await api('mohit', 'GET', '/me/assets')); const a = mine.find(x => x.asset_code === 'AST-LAP-002');
+  ok(await api('mohit', 'POST', `/me/assets/${a.assignment_id}/acknowledge`));
+  ok(await api('admin', 'POST', `/assets/${lap.id}/transfer`, { to_employee_id: ids.ravi, condition: 'good' }));
+  ok(await api('admin', 'POST', `/assets/${lap.id}/return`, { return_condition: 'fair', notes: 'Keyboard worn' }));
+  ok(await api('admin', 'POST', `/assets/${lap.id}/repair`, { sent_on: '2026-11-28', vendor: 'Dell Service Centre', issue: 'Keyboard replacement' }));
+  ok(await api('admin', 'POST', `/assets/${lap.id}/repair-complete`, { returned_on: '2026-11-28', cost: 2400, condition: 'good' }));
+  const h = ok(await api('admin', 'GET', `/assets/${lap.id}/history`)); assert.equal(h.assignments.length, 2); assert.equal(h.repairs.length, 1);
+  ok(await api('admin', 'POST', `/assets/${tab.id}/assign`, { employee_id: ids.anjali, issue_condition: 'new' })); // pending acknowledgement for preview
+  const ex = ok(await api('hr', 'POST', '/exits', { employee_id: ids.deepak, exit_type: 'resignation', last_working_day: '2026-12-31', reason: 'Relocating' }));
+  const cl = ok(await api('hr', 'GET', `/exits/${ex.id}/clearance`)); assert.equal(cl.can_settle, false); assert.ok(cl.unreturned_assets.some(x => x.asset_code === 'AST-VEH-001'), 'exit flags unreturned vehicle');
+  assert.equal((await api('hr', 'POST', `/exits/${ex.id}/settle`, { settlement: { note: 'x' } })).status, 400);
+});
+
+// ---------------------------------------------------------------- Audio, reminders, themes
+test('ringtone uploads, employee preferences, reminder scheduling', async () => {
+  assert.equal((await api('admin', 'POST', '/audio/clips', form({ title: 'Bad', category: 'custom_ringtone', source: 'licensed_library', license_note: 'x' }, png(4, 4, [0, 0, 0]), 'x.wav', 'audio/wav'))).status, 400, 'non-audio rejected');
+  assert.equal((await api('admin', 'POST', '/audio/clips', form({ title: 'No licence', category: 'custom_ringtone', source: 'licensed_library' }, wav(), 'a.wav', 'audio/wav'))).status, 400, 'licence note required');
+  const clip = ok(await api('admin', 'POST', '/audio/clips', form({ title: 'Site bell', category: 'attendance_reminder', source: 'licensed_library', license_note: 'Licensed – company sound pack #42' }, wav(), 'bell.wav', 'audio/wav')));
+  assert.equal(clip.duration_sec, 0.2);
+  const mine = ok(await api('ravi', 'POST', '/me/audio/clips', form({ title: 'My voice reminder', category: 'attendance_reminder', source: 'employee_recording' }, wav(), 'me.wav', 'audio/wav')));
+  ok(await api('ravi', 'POST', '/me/audio/prefs', { event_key: 'attendance_reminder', clip_id: mine.id }));
+  assert.equal((await api('mohit', 'POST', '/me/audio/prefs', { event_key: 'attendance_reminder', clip_id: mine.id })).status, 400, "cannot use someone else's personal clip");
+  const a = ok(await api('ravi', 'GET', '/me/audio')); assert.equal(a.events.find(e => e.event_key === 'attendance_reminder').clip_id, mine.id);
+  assert.equal(a.events.find(e => e.event_key === 'good_morning').source, 'company');
+  const f = await api('ravi', 'GET', `/files/${a.library.find(l => l.id === mine.id).file_id}`, undefined, true); assert.equal(f.status, 200);
+  const rem = ok(await api('ravi', 'GET', '/me/reminders/today')); assert.equal(rem.guarantee, false); assert.ok(Array.isArray(rem.plan));
+  const remDec = ok(await api('ravi', 'GET', '/me/reminders/today')); assert.ok(remDec.plan.every(p => p.scheduled_for));
+});
+
+test('branding, logo upload and theme changes apply without code changes', async () => {
+  assert.equal((await api('admin', 'POST', '/themes', { name: 'Bad', light: { primary: 'orange' }, dark: {} })).status, 400);
+  const pub0 = ok(await api(null, 'GET', '/public/branding'));
+  const th = ok(await api('admin', 'POST', '/themes', { name: 'Test Emerald', light: { ...pub0.admin_theme.light, primary: '#0F7B5F' }, dark: pub0.admin_theme.dark }));
+  ok(await api('admin', 'POST', `/themes/${th.id}/activate`, { for: 'employee' }));
+  const pub = ok(await api(null, 'GET', '/public/branding')); assert.equal(pub.employee_theme.light.primary, '#0F7B5F'); assert.notEqual(pub.admin_theme.light.primary, '#0F7B5F');
+  ok(await api('admin', 'POST', `/themes/${pub0.admin_theme.id}/activate`, { for: 'both' }));
+  ok(await api('admin', 'DELETE', `/themes/${th.id}`));
+  const logo = ok(await api('admin', 'POST', '/branding/logo', form({}, png(64, 64, [224, 106, 55]), 'logo.png', 'image/png')));
+  ok(await api('admin', 'PATCH', '/branding', { tagline: 'YOUR FUTURE, OUR FOUNDATION' }));
+  const pub2 = ok(await api(null, 'GET', '/public/branding')); assert.equal(pub2.logo_url, logo.url);
+  assert.equal((await fetch(API.replace(/\/api$/, '') + pub2.logo_url)).status, 200, 'logo publicly served');
+});
+
+test('tasks, work logs, dashboard KPIs, reports export', async () => {
+  const t = ok(await api('site', 'POST', '/tasks', { title: 'Curing check – Villa 9', assigned_to: ids.ravi, priority: 'high', due_date: '2026-11-29', project_id: 1 }));
+  ok(await api('ravi', 'POST', `/me/tasks/${t.id}/status`, { status: 'submitted', completion_note: 'Done, photos in log' }));
+  ok(await api('site', 'POST', `/tasks/${t.id}/decide`, { decision: 'complete' }));
+  ok(await api('ravi', 'POST', '/me/worklogs', { log_date: '2026-11-28', activity_type: 'site_visit', title: 'Curing & slab check', project_id: 1, site_id: 2, hours: 6, km_travelled: 8 }));
+  const d = ok(await api('admin', 'GET', '/dashboard')); assert.ok(d.total_employees >= 13); assert.ok(d.currently_working >= 1); assert.ok(d.pending_approvals.total >= 1);
+  const csv = await api('admin', 'GET', '/reports/attendance-monthly?period=2026-10&format=csv', undefined, true); assert.equal(csv.status, 200); assert.match(csv.buf.toString().split('\n')[0], /employee_code/);
+  const xl = await api('admin', 'GET', '/reports/payroll-register?format=xlsx', undefined, true); assert.equal(xl.buf.subarray(0, 2).toString(), 'PK');
+  const ex = await api('hr', 'GET', '/employees-export.xlsx', undefined, true); assert.equal(ex.status, 200);
+});

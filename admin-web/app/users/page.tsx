@@ -1,31 +1,31 @@
 'use client';
-import React, { useState } from 'react';
-import { Plus } from 'lucide-react';
-import Shell from '@/components/Shell';
-import { Page, Card, Table, Modal, Form, Badge, toast } from '@/components/ui';
-import { api, fmtDT } from '@/lib/api';
-import { act, useLoad } from '@/lib/hooks';
-import { PERMISSIONS, ROLES } from '../../../shared/src/permissions';
+import { useState } from 'react';
+import * as I from 'lucide-react';
+import { AdminPage } from '@/components/AdminPage';
+import { DataTable } from '@/components/DataTable';
+import { FormFields } from '@/components/Form';
+import { Badge, Modal, PageHead, Person, Tabs, ErrorBox, useLoad, useToast } from '@/components/ui';
+import { post, patch, fmtDT } from '@/lib/api';
 
-const ROLE: Record<string, string> = { super_admin: 'Super Admin', hr_manager: 'HR Manager', accountant: 'Accountant', site_manager: 'Site Manager', department_head: 'Department Head', employee: 'Employee' };
-export default function Users() {
-  const [users, reload] = useLoad<any[]>('/users'); const [emps] = useLoad<any>('/employees?pageSize=200');
-  const [add, setAdd] = useState<any>(null); const [edit, setEdit] = useState<any>(null);
-  return (
-    <Shell title="Users & Roles">
-      <Page title="Users, Roles & Permissions" sub="Module 24 · argon2id passwords · forced password change on first login · lockout after 5 failed attempts"
-        actions={<button className="btn primary" onClick={() => setAdd({ role: 'employee', initialPassword: '' })}><Plus size={16} />Create login</button>}>
-        <Card><Table rows={users || []} onRow={(u: any) => setEdit({ id: u.id, role: u.role, isActive: u.is_active, login: u.login })} cols={[{ h: 'Login', key: 'login' }, { h: 'Employee', text: (u: any) => `${u.full_name || '—'} (${u.code || ''})` },
-          { h: 'Role', text: (u: any) => ROLE[u.role] }, { h: 'Status', render: (u: any) => <Badge tone={u.is_active ? 'ok' : 'muted'}>{u.is_active ? 'Active' : 'Disabled'}</Badge> }, { h: 'First password changed', text: (u: any) => (u.must_change_password ? 'No' : 'Yes') }, { h: 'Last login', text: (u: any) => fmtDT(u.last_login_at) }]} /></Card>
-        <Card title="Permission matrix"><div className="table-wrap"><table className="t matrix"><thead><tr><th>Permission</th>{ROLES.map((r) => <th key={r}>{ROLE[r]}</th>)}</tr></thead>
-          <tbody>{Object.entries(PERMISSIONS).map(([p, rs]) => <tr key={p}><td>{p}</td>{ROLES.map((r) => <td key={r} className="center">{(rs as readonly string[]).includes(r) ? '✓' : '—'}</td>)}</tr>)}</tbody></table></div>
-          <p className="small muted mt">Employees use the Android app / self-service. Leave approval rights come from approval workflows, not from these roles alone.</p></Card>
-        {add && <Modal title="Create login" onClose={() => setAdd(null)} footer={<button className="btn primary" onClick={async () => { if (await act(() => api('/users', { body: { ...add, employeeId: Number(add.employeeId) } }), 'Login created – user must change the password at first login', toast, reload)) setAdd(null); }}>Create</button>}>
-          <Form value={add} onChange={setAdd} fields={[{ k: 'employeeId', label: 'Employee', type: 'select', num: true, options: (emps?.rows || []).map((e: any) => [e.id, `${e.full_name} (${e.code})`]) }, { k: 'login', label: 'Login name', req: true },
-            { k: 'role', label: 'Role', type: 'select', empty: false, options: ROLES.map((r) => [r, ROLE[r]]) }, { k: 'initialPassword', label: 'Temporary password (10+ chars, letters and numbers)', type: 'password', req: true }]} /></Modal>}
-        {edit && <Modal title={`Edit ${edit.login}`} onClose={() => setEdit(null)} footer={<button className="btn primary" onClick={async () => { if (await act(() => api(`/users/${edit.id}`, { method: 'PATCH', body: { role: edit.role, isActive: edit.isActive } }), 'User updated', toast, reload)) setEdit(null); }}>Save</button>}>
-          <Form value={edit} onChange={setEdit} fields={[{ k: 'role', label: 'Role', type: 'select', empty: false, options: ROLES.map((r) => [r, ROLE[r]]) }, { k: 'isActive', label: 'Account active', type: 'check' }]} /></Modal>}
-      </Page>
-    </Shell>
-  );
+function Users() {
+  const toast = useToast(); const [tab, setTab] = useState('users'); const users = useLoad<any[]>('/users'); const roles = useLoad<any[]>('/roles'); const perms = useLoad<any>('/permissions');
+  const [nu, setNu] = useState<any>(null); const [res, setRes] = useState<any>(null); const [err, setErr] = useState<any>(null); const [editRole, setEditRole] = useState<any>(null);
+  const roleOpts: [string, string][] = (roles.data ?? []).map(r => [r.key, r.name]);
+  return <>
+    <PageHead title="Users, Roles & Permissions" sub="Granular role-based access. Scoped roles (Site Manager, Department Head) see only their own site/department/team.">{tab === 'users' ? <button className="btn primary" onClick={() => setNu({ role_key: 'employee' })}><I.UserPlus size={15} />Create login</button> : <button className="btn primary" onClick={() => setEditRole({ key: '', name: '', permissions: [] })}><I.Plus size={15} />Custom role</button>}</PageHead>
+    <Tabs tabs={[['users', 'User accounts'], ['roles', 'Roles & permission matrix']]} value={tab} onChange={setTab} />
+    {tab === 'users' && <div className="card"><DataTable rows={users.data} exportName="users" cols={[{ key: 'email', label: 'User', render: r => <Person name={r.employee_name?.trim() || r.email} sub={`${r.email}${r.employee_code ? ' · ' + r.employee_code : ''}`} /> }, { key: 'role', label: 'Role', render: r => <select className="btn sm" value={r.role} onChange={async e => { try { await patch(`/users/${r.id}`, { role_key: e.target.value }); toast('Role updated'); users.reload(); } catch (er: any) { toast(er.message, true); } }}>{roleOpts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select> },
+      { key: 'last_login_at', label: 'Last login', render: r => fmtDT(r.last_login_at) }, { key: 'must_change_password', label: 'Password', render: r => r.must_change_password ? <Badge c="b-amber">temporary</Badge> : <Badge c="b-green">set by user</Badge> }, { key: 'is_active', label: 'Status', render: r => <Badge s={r.is_active ? 'active' : 'inactive'} /> },
+      { key: 'a', label: '', sort: false, render: r => <div className="row"><button className="btn sm" onClick={async () => { const x = await post(`/users/${r.id}/reset-password`); setRes({ email: r.email, pw: x.temporary_password }); }}><I.KeyRound size={13} />Reset</button><button className="btn sm ghost" onClick={async () => { try { await patch(`/users/${r.id}`, { is_active: !r.is_active }); users.reload(); } catch (er: any) { toast(er.message, true); } }}>{r.is_active ? 'Disable' : 'Enable'}</button></div> }]} /></div>}
+    {tab === 'roles' && perms.data && <div className="card tbl-wrap"><table className="tbl"><thead><tr><th>Permission</th>{roles.data?.map(r => <th key={r.id} style={{ textAlign: 'center' }}>{r.name}{r.key !== 'super_admin' && <button className="btn sm ghost" onClick={() => setEditRole(r)}><I.Pencil size={11} /></button>}</th>)}</tr></thead>
+      <tbody>{Object.entries(perms.data).map(([k, l]) => <tr key={k}><td><b style={{ fontWeight: 550 }}>{l as string}</b><div className="small muted mono">{k}</div></td>{roles.data?.map(r => <td key={r.id} style={{ textAlign: 'center' }}>{r.permissions.includes('*') || r.permissions.includes(k) ? <I.Check size={16} style={{ color: 'var(--c-success)' }} /> : <span className="muted">·</span>}</td>)}</tr>)}
+        <tr><td><b>Employee self-service</b><div className="small muted">attendance, leave, expenses, payslips, assets, profile</div></td>{roles.data?.map(r => <td key={r.id} style={{ textAlign: 'center' }}><I.Check size={16} style={{ color: 'var(--c-success)' }} /></td>)}</tr></tbody></table></div>}
+    {nu && <Modal title="Create login" onClose={() => setNu(null)} footer={<button className="btn primary" onClick={async () => { try { const r = await post('/users', nu); setNu(null); setRes({ email: r.email, pw: r.temporary_password }); users.reload(); } catch (e) { setErr(e); } }}>Create</button>}><ErrorBox e={err} />
+      <FormFields value={nu} onChange={setNu} fields={[{ name: 'email', label: 'Email', type: 'email', required: true }, { name: 'role_key', label: 'Role', type: 'select', options: roleOpts, required: true }, { name: 'employee_id', label: 'Link to employee', type: 'select', source: '/employees', sourceLabel: e => `${e.full_name} (${e.employee_code})` }]} /></Modal>}
+    {res && <Modal title="One-time password" onClose={() => setRes(null)}><div className="warn">Share securely with <b>{res.email}</b>. It is shown only once; the user must change it at first login.</div><div className="mono mt" style={{ fontSize: 18, textAlign: 'center', padding: 12 }}>{res.pw}</div></Modal>}
+    {editRole && <Modal size="lg" title={editRole.id ? `Edit role – ${editRole.name}` : 'New custom role'} onClose={() => setEditRole(null)} footer={<button className="btn primary" onClick={async () => { try { if (editRole.id) await patch(`/roles/${editRole.id}`, { name: editRole.name, permissions: editRole.permissions }); else await post('/roles', editRole); toast('Role saved'); setEditRole(null); roles.reload(); } catch (e: any) { toast(e.message, true); } }}>Save role</button>}>
+      <div className="form mb">{!editRole.id && <div className="fld"><label>Key</label><input value={editRole.key} onChange={e => setEditRole({ ...editRole, key: e.target.value })} placeholder="e.g. store_keeper" /></div>}<div className="fld"><label>Name</label><input value={editRole.name} onChange={e => setEditRole({ ...editRole, name: e.target.value })} /></div></div>
+      <div className="grid g2">{Object.entries(perms.data ?? {}).map(([k, l]) => <label key={k} className="check"><input type="checkbox" checked={editRole.permissions.includes(k)} onChange={e => setEditRole({ ...editRole, permissions: e.target.checked ? [...editRole.permissions, k] : editRole.permissions.filter((x: string) => x !== k) })} />{l as string}</label>)}</div></Modal>}
+  </>;
 }
+export default function Page() { return <AdminPage><Users /></AdminPage>; }

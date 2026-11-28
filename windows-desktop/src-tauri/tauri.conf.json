@@ -1,25 +1,18 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Shree Deshik HRMS",
-  "version": "0.4.0",
-  "identifier": "com.shreedeshikinfra.hrms",
-  "build": { "frontendDist": "../setup" },
+  "version": "1.0.0",
+  "identifier": "com.shreedeshik.hrms",
+  "build": { "frontendDist": "../../admin-web/out", "beforeBuildCommand": "" },
   "app": {
-    "windows": [
-      { "label": "main", "title": "Shree Deshik Infra – HRMS", "width": 1366, "height": 860, "minWidth": 1024, "minHeight": 680, "center": true, "resizable": true }
-    ],
-    "security": { "csp": null }
+    "windows": [{ "title": "Shree Deshik Infra – HRMS", "width": 1440, "height": 900, "minWidth": 1100, "minHeight": 700, "url": "login/index.html" }],
+    "security": { "csp": "default-src 'self'; connect-src 'self' https: http://localhost:4000 wss: ws://localhost:4000; img-src 'self' data: blob: https: http://localhost:4000; media-src 'self' blob: https: http://localhost:4000; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src https: http://localhost:4000 blob:" }
   },
   "bundle": {
     "active": true,
     "targets": ["nsis", "msi"],
     "publisher": "Shree Deshik Infra",
-    "shortDescription": "Shree Deshik Infra HRMS",
-    "longDescription": "Admin desktop for Shree Deshik Infra HRMS – attendance, payroll, leave, expenses, assets and reports. Uses the company server.",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
-    "windows": {
-      "webviewInstallMode": { "type": "downloadBootstrapper" },
-      "nsis": { "installMode": "currentUser" }
-    }
+    "windows": { "nsis": { "installMode": "perMachine", "displayLanguageSelector": false }, "webviewInstallMode": { "type": "downloadBootstrapper" } }
   }
 }

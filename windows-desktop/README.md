@@ -1,16 +1,16 @@
-# Shree Deshik HRMS – Windows desktop (Tauri 2)
+# Windows Desktop (Admin / HR / Accounts / Management)
 
-A small native Windows app (Edge WebView2) that opens the company's admin web. It is **not a second system**: it uses the same server, database, logins, roles and approvals as the browser and the Android app.
+Tauri 2 shell around the **same** `admin-web` build — no separate data, no separate logic. It connects to the same backend API and PostgreSQL database as the web dashboard and the Android app.
 
-- First start: enter the server address (e.g. `https://hrms.yourcompany.in`); it is remembered. “Change server” appears for 2 seconds on every start (to point the app at a different server).
-- The remote admin web runs without any Tauri permissions – it cannot touch files or run commands on the PC.
-- Excel / PDF exports download through the normal WebView2 download bar.
+Build on Windows (or via the GitHub Actions workflow `.github/workflows/build.yml`, job `windows`):
 
-## Build
-GitHub Actions (`.github/workflows/windows.yml`, runs on `windows-latest`) produces:
-- `Shree Deshik HRMS_0.4.0_x64-setup.exe` (NSIS installer, per-user, no admin rights needed)
-- `Shree Deshik HRMS_0.4.0_x64_en-US.msi` (for IT deployment)
+```powershell
+# prerequisites: Node 20+, Rust (stable, MSVC), WebView2 (preinstalled on Windows 10/11)
+cd admin-web; npm ci; npm run build
+cd ..\windows-desktop; npm ci; npx tauri build
+# → src-tauri\target\release\bundle\nsis\Shree Deshik HRMS_1.0.0_x64-setup.exe
+# → src-tauri\target\release\bundle\msi\Shree Deshik HRMS_1.0.0_x64_en-US.msi
+```
 
-Locally on Windows: install Rust + Node 20, then `npm ci && npm run build` in this folder.
-
-The installers are **not code-signed** unless you add a certificate (Windows SmartScreen will warn “unknown publisher”). Add `WINDOWS_CERTIFICATE` / `WINDOWS_CERTIFICATE_PASSWORD` secrets and the signing step in the workflow when you have one.
+First launch: on the login screen click **Server connection** and enter your server URL (e.g. `https://hrms.shreedeshik.com`).
+Code signing (recommended to avoid SmartScreen warnings): add a code-signing certificate to the Tauri config / CI secrets.

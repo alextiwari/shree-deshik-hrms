@@ -1,6 +1,8 @@
 import './globals.css';
-import type { Metadata } from 'next';
-export const metadata: Metadata = { title: 'Shree Deshik Infra – HRMS', description: 'Your Future, Our Foundation', icons: { icon: '/brand/icon-256.png' } };
+import 'leaflet/dist/leaflet.css';
+import type { Metadata, Viewport } from 'next';
+export const metadata: Metadata = { title: 'Shree Deshik Infra – HRMS', description: 'Shree Deshik Infra HRMS & Workforce ERP', icons: { icon: '/favicon.png' } };
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#14264B' };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return <html lang="en"><body>{children}</body></html>;
 }

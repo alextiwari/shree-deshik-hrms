@@ -1,37 +1,42 @@
-# Shree Deshik Infra HRMS – server stack (PostgreSQL + API + admin web + Nginx)
-#   cp deployment/.env.example deployment/.env   # fill every value
-#   docker compose -f deployment/docker-compose.yml --env-file deployment/.env up -d --build
-#   docker compose -f deployment/docker-compose.yml exec api node dist/backend/scripts/create-admin.js   (with ADMIN_* env)
+# Production stack: PostgreSQL + API (serves admin web too) + Nginx (HTTPS) + nightly backups.
+# Usage: cp .env.example .env  (fill secrets)  →  docker compose up -d --build
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:17
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_DB: hrms
+      POSTGRES_USER: hrms
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
     volumes: [pgdata:/var/lib/postgresql/data]
-    healthcheck: { test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"], interval: 5s, retries: 10 }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U hrms -d hrms"], interval: 10s, retries: 10 }
   api:
-    build: { context: .., dockerfile: deployment/Dockerfile.backend }
+    build: { context: .., dockerfile: deployment/Dockerfile }
     restart: unless-stopped
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
-      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY}
-      CORS_ORIGINS: ${CORS_ORIGINS}
-    volumes: [storage:/data/storage]
     depends_on: { db: { condition: service_healthy } }
-  admin:
-    build: { context: .., dockerfile: deployment/Dockerfile.admin, args: { API_INTERNAL_URL: "http://api:4000" } }
-    restart: unless-stopped
-    depends_on: [api]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://hrms:${POSTGRES_PASSWORD}@db:5432/hrms
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?set DATA_ENCRYPTION_KEY}
+      CORS_ORIGINS: https://${DOMAIN},tauri://localhost,http://tauri.localhost,https://tauri.localhost
+      PUBLIC_BASE_URL: https://${DOMAIN}
+    volumes: [storage:/data/storage]
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped
+    depends_on: [api]
     ports: ["80:80", "443:443"]
+    environment: { DOMAIN: "${DOMAIN}" }
     volumes:
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
       - /etc/letsencrypt:/etc/letsencrypt:ro
-    depends_on: [api, admin]
-volumes: { pgdata: {}, storage: {} }
+      - certbot-www:/var/www/certbot
+  backup:
+    image: postgres:17
+    restart: unless-stopped
+    depends_on: [db]
+    environment: { PGPASSWORD: "${POSTGRES_PASSWORD}", RETENTION_DAYS: "${BACKUP_RETENTION_DAYS:-30}" }
+    volumes: [./backup.sh:/backup.sh:ro, backups:/backups, storage:/data/storage:ro]
+    entrypoint: ["/bin/sh", "-c", "while true; do /bin/sh /backup.sh; sleep 86400; done"]
+volumes: { pgdata: {}, storage: {}, backups: {}, certbot-www: {} }

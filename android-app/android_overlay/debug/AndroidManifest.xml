@@ -1,5 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
-    <!-- debug builds only: allow plain http to a test server on the office network. Release builds are HTTPS-only. -->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <application android:usesCleartextTraffic="true" tools:replace="android:usesCleartextTraffic" />
-</manifest>

@@ -1,218 +1,75 @@
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
-
 import '../core/api.dart';
-import '../core/branding.dart';
-import '../core/format.dart';
-import '../core/session.dart';
-import '../core/tracking.dart';
-import '../ui/widgets.dart';
-import 'leave.dart';
-import 'more.dart';
+import '../core/location.dart';
+import '../core/reminders.dart';
+import '../core/theme.dart';
+import 'common.dart';
 
-/// Home: punch in / out with GPS + selfie, duty tracking status, things waiting for me, announcements.
-class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
-  @override
-  State<HomeScreen> createState() => _HomeScreenState();
-}
-
-class _HomeScreenState extends State<HomeScreen> {
-  Map<String, dynamic>? status, profile, today;
-  List<dynamic> news = [];
-  int awaiting = 0;
-  bool busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    load();
-  }
-
+class HomeScreen extends StatefulWidget { final void Function(int, [String?]) go; const HomeScreen({super.key, required this.go}); @override State<HomeScreen> createState() => _S(); }
+class _S extends State<HomeScreen> {
+  Map? me, today; List ann = []; bool busy = false; final player = AudioPlayer(); Map<String, String> sounds = {};
+  @override void initState() { super.initState(); load(); }
   Future<void> load() async {
     try {
-      final r = await Future.wait([
-        Api.I.get('/me/today-status'),
-        Api.I.get('/me/profile'),
-        Api.I.get('/attendance/me', {'month': ym(DateTime.now())}),
-        Api.I.get('/announcements'),
-        if (Session.I.isManager) Api.I.get('/leave/requests', {'awaitingMe': 'true'}),
-      ]);
-      final month = r[2] as Map;
-      final days = (month['days'] as List).cast<Map>();
-      if (!mounted) return;
-      setState(() {
-        status = Map<String, dynamic>.from(r[0] as Map);
-        profile = Map<String, dynamic>.from(r[1] as Map);
-        today = Map<String, dynamic>.from(days.firstWhere((d) => d['date'] == ymd(DateTime.now()), orElse: () => {}));
-        news = (r[3] as List).take(3).toList();
-        awaiting = r.length > 4 ? (r[4] as List).length : 0;
-      });
-    } catch (e) {
-      if (mounted) toast(context, e.toString(), bad: true);
-    }
+      final r = await Future.wait([Api.I.get('/auth/me'), Api.I.get('/me/attendance/today'), Api.I.get('/me/announcements'), Api.I.get('/me/audio')]);
+      final audio = r[3] as Map; final lib = audio['library'] as List;
+      for (final e in audio['events'] as List) { final c = lib.where((l) => l['id'] == e['clip_id']).toList(); if (c.isNotEmpty && e['muted'] != true) sounds[e['event_key']] = c.first['file_id']; }
+      setState(() { me = r[0] as Map; today = r[1] as Map; ann = r[2] as List; });
+      if (today?['gps']?['session_active'] == true && !Tracker.I.running) Tracker.I.start();
+      Reminders.syncToday();
+    } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
   }
-
-  /// GPS consent is asked once, with a clear explanation; it can be withdrawn any time in Profile
-  Future<bool> _consent() async {
-    if (profile?['gps_consent'] == true) return true;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Location for attendance'),
-        content: const Text('To mark attendance, the app records your location when you punch in and out, and every few minutes while you are on duty.\n\n'
-            '• Tracking happens only between punch-in and punch-out, with a visible notification.\n'
-            '• It stops automatically when you punch out.\n'
-            '• Your manager and HR can see it; it is deleted after the company’s retention period.\n'
-            '• You can withdraw consent any time in Profile – GPS attendance then stops.'),
-        actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Not now')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('I agree'))],
-      ),
-    );
-    if (ok != true) return false;
-    await Api.I.post('/me/gps-consent', {'consent': true});
-    profile?['gps_consent'] = true;
-    return true;
-  }
-
-  Future<void> punch(bool punchIn) async {
-    if (busy) return;
+  Future<void> play(String ev) async { final f = sounds[ev]; if (f == null) return; try { await player.play(UrlSource(Api.I.fileUrl(f))); } catch (_) {} }
+  Future<void> punch() async {
     setState(() => busy = true);
     try {
-      if (!await _consent()) return;
-      final perm = await DutyTracker.ensurePermission();
-      if (perm != null) {
-        if (mounted) toast(context, perm, bad: true);
-        return;
-      }
-      final fix = await DutyTracker.currentFix();
-      if (fix.isMocked) {
-        if (mounted) toast(context, 'A mock-location app is active – turn it off to mark attendance', bad: true);
-        return;
-      }
-      final selfie = await ImagePicker().pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, maxWidth: 900, imageQuality: 70);
-      if (!punchIn) await DutyTracker.I.flush(); // last points before the session closes
-      final r = await Api.I.multipart(punchIn ? '/attendance/punch-in' : '/attendance/punch-out', {
-        'lat': fix.latitude.toStringAsFixed(6),
-        'lng': fix.longitude.toStringAsFixed(6),
-        'accuracyM': fix.accuracy.round().toString(),
-        'source': 'android',
-      }, [if (selfie != null) Upload('selfie', selfie.path, 'image/jpeg')]);
-      final m = Map<String, dynamic>.from(r as Map);
-      if (punchIn && m['trackingActive'] == true) await DutyTracker.I.start(pingIntervalSec: m['pingIntervalSec'] as int?);
-      if (!punchIn) await DutyTracker.I.stop();
-      final flags = (m['flags'] as List?)?.cast<String>() ?? [];
-      if (mounted) {
-        toast(context, punchIn
-            ? 'Punched in at ${fmtTime(m['punch_in_at'])}${flags.contains('outside_geofence') ? ' – outside the site area, your manager will see this' : ''}'
-            : 'Punched out at ${fmtTime(m['punch_out_at'])} – tracking stopped. Thank you!');
+      final consent = today?['gps']?['consent'] == true; final pos = consent ? await Tracker.current() : null;
+      final body = <String, dynamic>{ if (pos != null) ...{'latitude': pos.latitude, 'longitude': pos.longitude, 'accuracy_m': pos.accuracy}};
+      final a = today?['attendance'];
+      if (a == null || a['punch_in_at'] == null) {
+        final r = await Api.I.post('/me/attendance/punch-in', {...body, 'duty_type': 'site'});
+        await play(r['sound_event']); Future.delayed(const Duration(milliseconds: 1400), () => play('attendance_success'));
+        if (r['tracking'] == 'started') await Tracker.I.start();
+        final g = r['geofence']; if (mounted) toast(context, 'Punched in ${hhmm(r['punch_in_at'])}${g == null ? '' : g['within'] == true ? ' · inside site' : ' · ${g['distance_m']} m from site'}');
+      } else {
+        final r = await Api.I.post('/me/attendance/punch-out', body); await Tracker.I.stop(); await play('checkout_thanks');
+        if (mounted) toast(context, 'Punched out · tracking ${r['tracking']}');
       }
       await load();
-    } on ApiException catch (e) {
-      if (mounted) toast(context, e.message, bad: true);
-    } catch (e) {
-      if (mounted) toast(context, 'Could not get your location: $e', bad: true);
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
+    } catch (e) { if (mounted) toast(context, e.toString(), error: true); } finally { if (mounted) setState(() => busy = false); }
   }
-
-  @override
-  Widget build(BuildContext context) {
-    final b = Branding.I;
-    final inNow = status?['punchedIn'] == true && status?['punchedOut'] != true;
-    final done = status?['punchedOut'] == true;
-    final hour = DateTime.now().hour;
-    return RefreshIndicator(
-      onRefresh: load,
-      child: ListView(children: [
-        Container(
-          color: b.secondary,
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-          child: Row(children: [
-            logo(h: 36),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'}, ${Session.I.name.split(' ').first}', style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
-                Text('${profile?['code'] ?? ''} · ${profile?['site_name'] ?? profile?['department'] ?? ''}', style: const TextStyle(color: Colors.white70)),
-              ]),
-            ),
-            IconButton(icon: const Icon(Icons.notifications_outlined, color: Colors.white), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()))),
-          ]),
-        ),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Row(children: [
-                Text(fmtDate(ymd(DateTime.now())), style: const TextStyle(fontWeight: FontWeight.w700)),
-                const Spacer(),
-                if (today?['status'] != null) StatusChip(statusLabel(today!['status'] as String?).toLowerCase()),
-              ]),
-              const SizedBox(height: 6),
-              if (status?['offDay'] == true) Text('Today is a holiday / weekly off', style: TextStyle(color: b.muted)),
-              if (status?['onLeave'] == true) Text('You are on approved leave today', style: TextStyle(color: b.muted)),
-              if (today?['workedMin'] != null && (today!['workedMin'] as num) > 0) Text('Worked ${hm(today!['workedMin'] as num)}'),
-              const SizedBox(height: 12),
-              if (!done)
-                FilledButton.icon(
-                  onPressed: busy ? null : () => punch(!inNow),
-                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(64), backgroundColor: inNow ? b.danger : b.primary),
-                  icon: Icon(inNow ? Icons.logout : Icons.fingerprint, size: 28),
-                  label: Text(busy ? 'Please wait…' : inNow ? 'Punch out' : 'Punch in', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                )
-              else
-                Text('Duty completed for today ✔', style: TextStyle(color: b.success, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 10),
-              ListenableBuilder(
-                listenable: DutyTracker.I,
-                builder: (_, __) {
-                  final t = DutyTracker.I;
-                  if (!t.active) return Text(inNow ? 'Location tracking is not running – open the app again or check location permission.' : 'Location is used only while you are on duty.', style: TextStyle(color: b.muted, fontSize: 12));
-                  return Row(children: [
-                    Icon(Icons.my_location, size: 16, color: b.success),
-                    const SizedBox(width: 6),
-                    Expanded(child: Text('Duty tracking on · ${t.lastSent == null ? 'waiting for first fix' : 'last sent ${fmtTime(t.lastSent!.toIso8601String())}'}${t.queue.length > 0 ? ' · ${t.queue.length} waiting (offline)' : ''}', style: const TextStyle(fontSize: 12))),
-                  ]);
-                },
-              ),
-            ]),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Wrap(spacing: 8, runSpacing: 8, children: [
-            ActionChip(avatar: Icon(Icons.emergency, color: b.danger), label: const Text('Emergency leave'), onPressed: () => emergencyLeave(context)),
-            ActionChip(avatar: const Icon(Icons.receipt_long), label: const Text('Expense'), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExpensesScreen()))),
-            ActionChip(avatar: const Icon(Icons.edit_note), label: const Text('Work log'), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WorkLogScreen()))),
-            ActionChip(avatar: const Icon(Icons.payments_outlined), label: const Text('Payslips'), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PayslipsScreen()))),
-          ]),
-        ),
-        if (awaiting > 0)
-          Card(
-            color: b.warning.withValues(alpha: 0.1),
-            child: ListTile(
-              leading: Icon(Icons.how_to_reg, color: b.warning),
-              title: Text('$awaiting leave request(s) waiting for your approval'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ApprovalsScreen())).then((_) => load()),
-            ),
-          ),
-        if (news.isNotEmpty) const Section('Announcements'),
-        for (final a in news)
-          Card(
-            child: ListTile(
-              leading: Icon((a as Map)['pinned'] == true ? Icons.push_pin : Icons.campaign_outlined, color: b.primary),
-              title: Text(a['title'] as String, style: TextStyle(fontWeight: a['is_read'] == true ? FontWeight.normal : FontWeight.w700)),
-              subtitle: Text(a['body'] as String, maxLines: 3, overflow: TextOverflow.ellipsis),
-              onTap: () {
-                Api.I.post('/announcements/${a['id']}/read').catchError((_) => null);
-                showDialog(context: context, builder: (c) => AlertDialog(title: Text(a['title'] as String), content: SingleChildScrollView(child: Text(a['body'] as String))));
-              },
-            ),
-          ),
-        const SizedBox(height: 24),
-      ]),
-    );
+  @override Widget build(BuildContext c) {
+    final t = Theme.of(c); final e = me?['employee']; final a = today?['attendance']; final gps = today?['gps'];
+    final inDone = a?['punch_in_at'] != null, outDone = a?['punch_out_at'] != null;
+    final h = DateTime.now().hour; final greet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+    Widget tile(IconData i, String l, int tab, [String? s]) => InkWell(onTap: () => widget.go(tab, s), child: Column(children: [Container(width: 52, height: 52, decoration: BoxDecoration(color: t.colorScheme.primary.withOpacity(.1), borderRadius: BorderRadius.circular(16)), child: Icon(i, color: t.colorScheme.primary)), const SizedBox(height: 6), Text(l, style: const TextStyle(fontSize: 11.5), textAlign: TextAlign.center)]));
+    return RefreshIndicator(onRefresh: load, child: ListView(padding: EdgeInsets.zero, children: [
+      Container(padding: EdgeInsets.fromLTRB(20, MediaQuery.of(c).padding.top + 16, 20, 56), decoration: BoxDecoration(color: t.colorScheme.secondary, borderRadius: const BorderRadius.vertical(bottom: Radius.circular(26))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [ClipRRect(borderRadius: BorderRadius.circular(9), child: Container(color: Colors.white, padding: const EdgeInsets.all(3), child: Image.asset('assets/logo.png', width: 30, height: 30))), const SizedBox(width: 10),
+            Expanded(child: Text(Brand.company.toUpperCase(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, letterSpacing: 1))),
+            IconButton(onPressed: () => widget.go(4, 'notifications'), icon: const Icon(Icons.notifications_none, color: Colors.white))]),
+          const SizedBox(height: 14), Text('$greet,', style: const TextStyle(color: Colors.white70)),
+          Text('${e?['first_name'] ?? ''} ${e?['last_name'] ?? ''}', style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
+          Text('${e?['employee_code'] ?? ''} · ${e?['designation'] ?? ''} · ${e?['site'] ?? ''}', style: const TextStyle(color: Colors.white70, fontSize: 12))])),
+      Transform.translate(offset: const Offset(0, -40), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Column(children: [
+        Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [Expanded(child: Text('Shift ${today?['shift']?['start']?.toString().substring(0, 5) ?? '--'} – ${today?['shift']?['end']?.toString().substring(0, 5) ?? '--'}', style: const TextStyle(fontWeight: FontWeight.w600))), if (a?['in_within_geofence'] != null) chip(a['in_within_geofence'] == true ? 'inside site' : 'outside site')]),
+          const SizedBox(height: 10),
+          Row(children: [Expanded(child: _box('Punch in', hhmm(a?['punch_in_at']))), const SizedBox(width: 8), Expanded(child: _box('Punch out', hhmm(a?['punch_out_at'])))]),
+          const SizedBox(height: 12),
+          outDone ? const Text('✓ Attendance complete for today', textAlign: TextAlign.center) : FilledButton(onPressed: busy ? null : punch, style: FilledButton.styleFrom(backgroundColor: inDone ? t.colorScheme.secondary : t.colorScheme.primary), child: Text(busy ? 'Getting location…' : inDone ? 'PUNCH OUT' : 'PUNCH IN', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+          const SizedBox(height: 10),
+          Row(children: [Icon(Icons.location_on, size: 16, color: gps?['consent'] == true ? Colors.green : Colors.grey), const SizedBox(width: 6),
+            Expanded(child: Text(gps?['consent'] == true ? 'Location: ${gps?['session_active'] == true ? 'active during work session' : 'off duty'}${gps?['last_update'] != null ? ' · ${hhmm(gps?['last_update'])}${gps?['accuracy_m'] != null ? ' · ±${(gps!['accuracy_m'] as num).round()} m' : ''}' : ''}' : 'Location consent not given', style: const TextStyle(fontSize: 12))),
+            if (gps?['consent'] != true) TextButton(onPressed: () async { await Api.I.post('/me/gps-consent', {'granted': true}); load(); }, child: const Text('Allow'))]),
+        ]))),
+        Card(child: Padding(padding: const EdgeInsets.all(14), child: GridView.count(crossAxisCount: 4, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 12, childAspectRatio: .82, children: [
+          tile(Icons.flight_takeoff, 'Apply leave', 2, 'full_day'), tile(Icons.timer_outlined, 'Permission', 2, 'hourly'), tile(Icons.emergency_outlined, 'Emergency', 2, 'emergency'), tile(Icons.receipt_long, 'Add expense', 3, 'new'),
+          tile(Icons.description_outlined, 'Payslips', 3, 'payslips'), tile(Icons.laptop, 'My assets', 4, 'assets'), tile(Icons.edit_note, 'Work log', 4, 'worklog'), tile(Icons.music_note_outlined, 'Sounds', 4, 'sounds')]))),
+        for (final x in ann.take(3)) Card(child: ListTile(leading: Icon(Icons.campaign_outlined, color: t.colorScheme.primary), title: Text(x['title'], style: const TextStyle(fontWeight: FontWeight.w600)), subtitle: Text(x['body']))),
+      ])))]));
   }
+  Widget _box(String l, String v) => Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(border: Border.all(color: Colors.black12), borderRadius: BorderRadius.circular(12)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(l, style: const TextStyle(fontSize: 11, color: Colors.black54)), Text(v, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))]));
 }

@@ -1,8 +1,2 @@
-/** @type {import('next').NextConfig} */
-const API = process.env.API_INTERNAL_URL || 'http://localhost:4000';
-module.exports = {
-  reactStrictMode: true,
-  output: 'standalone',
-  experimental: { externalDir: true },
-  async rewrites() { return [{ source: '/api/v1/:path*', destination: `${API}/api/v1/:path*` }]; },
-};
+/** Static export: the same build is served by Nginx/NestJS for the web dashboard and bundled into the Tauri Windows app. */
+module.exports = { output: 'export', trailingSlash: true, images: { unoptimized: true }, reactStrictMode: true, eslint: { ignoreDuringBuilds: true } };

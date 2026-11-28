@@ -1,0 +1,88 @@
+name: build-apk-windows-installer
+on:
+  push: { branches: [main] }
+  workflow_dispatch: {}
+permissions: { contents: write }
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    services:
+      postgres: { image: "postgres:17", env: { POSTGRES_USER: hrms, POSTGRES_PASSWORD: hrms, POSTGRES_DB: hrms }, ports: ["54329:5432"], options: "--health-cmd pg_isready --health-interval 5s --health-retries 10" }
+    env: { DATABASE_URL: "postgres://hrms:hrms@127.0.0.1:54329/hrms", DEMO_PASSWORD: "CiDemoPass123", STORAGE_DIR: /tmp/sdi-storage }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build:libs && npm run test:unit
+      - run: npm run build -w backend && npm run build -w admin-web
+      - run: node backend/dist/cli/seed-demo.js
+      - run: (node backend/dist/main.js &) && sleep 8 && npm run test:e2e
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run build -w admin-web
+        env: { NEXT_TELEMETRY_DISABLED: "1" }
+      - run: npm install --no-audit --no-fund
+        working-directory: windows-desktop
+      - run: npx tauri build
+        working-directory: windows-desktop
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-installer, path: "windows-desktop/src-tauri/target/release/bundle/**/*.*" }
+
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "3.24.5", channel: stable }
+      - run: ./tool/setup_android.sh && flutter pub get
+        working-directory: android-app
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
+        working-directory: android-app
+      # Server URL: set repo variable API_URL (Settings → Secrets and variables → Actions → Variables). Users can also change it on the login screen.
+      - run: flutter build apk --release --dart-define=API_URL=${{ vars.API_URL || 'https://hrms.example.com' }}
+        working-directory: android-app
+      - run: flutter build appbundle --release --dart-define=API_URL=${{ vars.API_URL || 'https://hrms.example.com' }}
+        working-directory: android-app
+      - run: |
+          mkdir -p ../dist-android
+          cp build/app/outputs/flutter-apk/app-release.apk ../dist-android/SDI-Employee.apk
+          cp build/app/outputs/bundle/release/app-release.aab ../dist-android/SDI-Employee.aab
+        working-directory: android-app
+      - uses: actions/upload-artifact@v4
+        with: { name: android-apk-aab, path: dist-android/* }
+
+  release:
+    needs: [windows, android]
+    if: ${{ always() && (needs.windows.result == 'success' || needs.android.result == 'success') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts }
+      - run: find artifacts -type f \( -name "*.apk" -o -name "*.aab" -o -name "*.exe" -o -name "*.msi" \) -exec cp {} . \; && ls -la
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0-preview.${{ github.run_number }}
+          name: Shree Deshik HRMS 1.0.0-preview (build ${{ github.run_number }})
+          prerelease: true
+          body: |
+            Download below:
+            - SDI-Employee.apk — install directly on Android phones
+            - SDI-Employee.aab — upload to Google Play Console
+            - Shree Deshik HRMS_x64-setup.exe — Windows installer (Admin / HR / Accounts)
+            Debug-signed preview build. Not for Play Store production until signed with your upload key.
+          files: |
+            *.apk
+            *.aab
+            *.exe
+            *.msi

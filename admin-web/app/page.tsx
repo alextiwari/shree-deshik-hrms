@@ -1,42 +1,61 @@
 'use client';
-import React, { useEffect, useState } from 'react';
-import { Users, UserCheck, UserX, CalendarDays, Clock, ClipboardCheck, Siren, Wallet, MapPinned } from 'lucide-react';
-import Shell from '@/components/Shell';
-import { Page, Card, KPI, Columns, Bars, Donut } from '@/components/ui';
-import { api, can, fmtD, inr } from '@/lib/api';
+import Link from 'next/link';
+import * as I from 'lucide-react';
+import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, BarChart, Bar, CartesianGrid } from 'recharts';
+import { AdminPage } from '@/components/AdminPage';
+import { Stat, Badge, PageHead, useLoad } from '@/components/ui';
+import { inr, fmtDT, fmtDate } from '@/lib/api';
 
-export default function Dashboard() {
-  const [d, setD] = useState<any>(null); const [err, setErr] = useState('');
-  useEffect(() => { api('/dashboard/summary').then(setD).catch((e) => setErr(e.message)); }, []);
-  return (
-    <Shell title="Overview Dashboard">
-      <Page title="Overview Dashboard" sub={d ? `Shree Deshik Infra · ${fmtD(d.date)} · live data` : 'Loading…'}>
-        {err && <div className="alert bad">{err}</div>}
-        {d && <>
-          {d.emergencyPending > 0 && <a className="alert bad block" href="/leave?emergency=1"><Siren size={18} />{d.emergencyPending} emergency leave request(s) waiting for a decision</a>}
-          <div className="kpis">
-            <KPI icon={Users} label="Active employees" value={d.total} onClick={() => (location.href = '/employees')} />
-            <KPI icon={UserCheck} label="Present today" value={d.present} tone="ok" sub={`${d.working} currently working`} onClick={() => (location.href = '/attendance')} />
-            <KPI icon={UserX} label="Absent / not marked" value={d.absent} tone="bad" onClick={() => (location.href = '/attendance')} />
-            <KPI icon={CalendarDays} label="On leave" value={d.onLeave} tone="info" onClick={() => (location.href = '/leave')} />
-            <KPI icon={Clock} label="Late today" value={d.late} tone="warn" />
-            <KPI icon={ClipboardCheck} label="Pending leave approvals" value={d.pendingLeave} tone="warn" onClick={() => (location.href = '/leave')} />
-            <KPI icon={ClipboardCheck} label="Pending attendance corrections" value={d.pendingCorrections} tone="warn" onClick={() => (location.href = '/attendance')} />
-            {can('gps.view') && <KPI icon={MapPinned} label="GPS sessions on duty" value={d.gps?.sessions ?? 0} tone="info" sub={`${d.gps?.live ?? 0} sending live location`} onClick={() => (location.href = '/gps')} />}
-            <KPI icon={Wallet} label={d.payroll ? `Payroll ${d.payroll.period} (${d.payroll.status})` : 'Payroll'} value={d.payroll ? inr(d.payroll.totals?.net) : '—'} onClick={() => (location.href = '/payroll')} />
-          </div>
-          {d.approvals && Object.values(d.approvals).some((v: any) => v > 0) && <Card title="Waiting for my decision"><div className="chips">
-            {[['leave', 'Leave requests', '/leave'], ['expenses', 'Expense claims to review', '/expenses'], ['payments', 'Claims to pay', '/expenses'], ['allowances', 'Allowances / advances to approve', '/allowances'],
-              ['tasks', 'Tasks submitted to me', '/tasks'], ['recoveries', 'Asset recoveries', '/assets'], ['exits', 'Resignations', '/hr']].filter(([k]) => d.approvals[k] > 0)
-              .map(([k, l, href]) => <a key={k} className="chip on" href={href}><b>{d.approvals[k]}</b> {l}</a>)}</div></Card>}
-          <div className="grid g3">
-            <Card title="Today’s attendance">{d.total ? <Donut center={`${Math.round((d.present / d.total) * 100)}%`} sub="present" parts={[{ k: 'Present (on time)', v: d.present - d.late, c: '#16A34A' }, { k: 'Late', v: d.late, c: '#D97706' }, { k: 'On leave', v: d.onLeave, c: '#2563EB' }, { k: 'Absent / not marked', v: d.absent, c: '#DC2626' }]} /> : <p className="muted">No employees yet.</p>}</Card>
-            <Card title="Attendance – last 7 days"><Columns data={d.week.map((w: any) => ({ k: new Date(`${w.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short' }), v: w.present }))} /></Card>
-            <Card title="Project-wise deployment">{d.projects.length ? <Bars data={d.projects.map((p: any) => ({ k: p.name, v: p.deployed }))} /> : <p className="muted">No projects yet.</p>}
-              {d.projects.length > 0 && <p className="small muted mt">On site today: {d.projects.map((p: any) => `${p.name} ${p.present}/${p.deployed}`).join(' · ')}</p>}</Card>
-          </div>
-        </>}
-      </Page>
-    </Shell>
-  );
+function Dashboard() {
+  const { data: d } = useLoad<any>('/dashboard');
+  const { data: daily } = useLoad<any[]>('/attendance/daily');
+  if (!d) return <div className="empty">Loading dashboard…</div>;
+  const pct = d.total_employees ? Math.round(d.present / Math.max(1, d.total_employees - d.off_today) * 100) : 0;
+  return <>
+    <PageHead title="Overview" sub={<>Live workforce status for {fmtDate(d.date)} · all figures from the central database</>}>
+      <Link className="btn" href="/reports/"><I.BarChart3 size={15} />Reports</Link><Link className="btn primary" href="/employees/?new=1"><I.UserPlus size={15} />Add Employee</Link>
+    </PageHead>
+    <div className="grid g4">
+      <Stat icon={<I.Users size={20} />} label="Total employees" value={d.total_employees} sub={`${d.off_today} on weekly off / holiday today`} color="var(--c-secondary)" />
+      <Stat icon={<I.UserCheck size={20} />} label="Present today" value={d.present} sub={<><b style={{ color: 'var(--c-success)' }}>{pct}%</b> attendance · {d.half_day} half-day</>} color="var(--c-success)" />
+      <Stat icon={<I.UserX size={20} />} label="Absent" value={d.absent} sub="No punch & no approved leave" color="var(--c-danger)" />
+      <Stat icon={<I.Plane size={20} />} label="On leave" value={d.on_leave} sub="Approved leave today" color="#2563EB" />
+      <Stat icon={<I.AlarmClock size={20} />} label="Late arrivals" value={d.late} sub="Beyond grace, not covered by permission" color="var(--c-warning)" />
+      <Stat icon={<I.HardHat size={20} />} label="Currently working" value={d.currently_working} sub="Punched in, not yet out" />
+      <Stat icon={<I.Navigation size={20} />} label="Active GPS sessions" value={d.gps_sessions} sub="Consented work-session tracking" color="#0E9384" />
+      <Stat icon={<I.Inbox size={20} />} label="Pending approvals" value={d.pending_approvals.total} sub={`${d.pending_approvals.leave} leave · ${d.pending_approvals.expense} expense · ${d.pending_approvals.correction} correction`} color="#9333EA" />
+    </div>
+    <div className="grid g3 mt">
+      <div className="card span2"><div className="card-h"><h3>Attendance – last 14 days</h3><span className="muted small">employees punched in per day</span></div>
+        <div className="card-b" style={{ height: 250 }}><ResponsiveContainer><AreaChart data={d.attendance_trend.map((x: any) => ({ ...x, label: x.date.slice(5) }))}>
+          <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--c-primary)" stopOpacity={0.35} /><stop offset="100%" stopColor="var(--c-primary)" stopOpacity={0} /></linearGradient></defs>
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--c-border)" vertical={false} /><XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--c-text-muted)' }} axisLine={false} tickLine={false} /><YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--c-text-muted)' }} axisLine={false} tickLine={false} width={28} />
+          <Tooltip contentStyle={{ borderRadius: 10, border: '1px solid var(--c-border)' }} /><Area type="monotone" dataKey="present" stroke="var(--c-primary)" strokeWidth={2.5} fill="url(#g)" /></AreaChart></ResponsiveContainer></div></div>
+      <div className="card"><div className="card-h"><h3>Payroll & finance</h3></div><div className="card-b">
+        <div className="kv"><span className="muted">Latest payroll</span><b>{d.payroll ? d.payroll.period : '—'} {d.payroll && <Badge s={d.payroll.status} />}</b></div>
+        <div className="kv"><span className="muted">Net payout</span><b>{inr(d.payroll?.total_net)}</b></div>
+        <div className="kv"><span className="muted">Employees in run</span><b>{d.payroll?.employee_count ?? '—'}</b></div>
+        <div className="kv"><span className="muted">Reimbursements payable</span><b style={{ color: 'var(--c-warning)' }}>{inr(d.expenses.payable)}</b></div>
+        <div className="kv"><span className="muted">Assets issued</span><b>{d.assets.assigned} / {d.assets.total}</b></div>
+        <div className="kv"><span className="muted">Assets in repair</span><b>{d.assets.in_repair}</b></div>
+        <Link href="/payroll/" className="btn sm mt" style={{ width: '100%', justifyContent: 'center' }}>Open payroll</Link>
+      </div></div>
+    </div>
+    <div className="grid g3 mt">
+      <div className="card"><div className="card-h"><h3>Department strength</h3></div><div className="card-b" style={{ height: 240 }}><ResponsiveContainer><BarChart data={d.by_department} layout="vertical" margin={{ left: 10 }}>
+        <XAxis type="number" hide /><YAxis type="category" dataKey="department" width={120} tick={{ fontSize: 11, fill: 'var(--c-text-muted)' }} axisLine={false} tickLine={false} /><Tooltip />
+        <Bar dataKey="employees" fill="var(--c-secondary)" radius={[0, 4, 4, 0]} barSize={10} name="Employees" /><Bar dataKey="present_today" fill="var(--c-primary)" radius={[0, 4, 4, 0]} barSize={10} name="Present today" /></BarChart></ResponsiveContainer></div></div>
+      <div className="card"><div className="card-h"><h3>Expenses this month</h3><span className="muted small">by category</span></div><div className="card-b" style={{ height: 240 }}><ResponsiveContainer><BarChart data={d.expense_by_category.filter((x: any) => x.amount > 0)}>
+        <XAxis dataKey="category" tick={{ fontSize: 10.5, fill: 'var(--c-text-muted)' }} axisLine={false} tickLine={false} /><YAxis tick={{ fontSize: 10.5, fill: 'var(--c-text-muted)' }} axisLine={false} tickLine={false} width={44} /><Tooltip formatter={(v: any) => inr(v)} />
+        <Bar dataKey="amount" fill="var(--c-accent)" radius={[5, 5, 0, 0]} barSize={26} /></BarChart></ResponsiveContainer></div></div>
+      <div className="card"><div className="card-h"><h3>Recent activity</h3><Link href="/audit/" className="muted small">Audit log →</Link></div><div style={{ padding: '4px 16px' }}>
+        {d.recent_activity.map((a: any, i: number) => <div key={i} className="kv"><span><b style={{ fontWeight: 600 }}>{a.action.replace(/[._]/g, ' ')}</b> <span className="muted">· {a.entity.replace(/_/g, ' ')}</span><div className="small muted">{a.email ?? 'system'}</div></span><span className="small muted">{fmtDT(a.created_at)}</span></div>)}</div></div>
+    </div>
+    <div className="card mt"><div className="card-h"><h3>Today’s attendance register</h3><Link href="/attendance/" className="muted small">Full register →</Link></div>
+      <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Employee</th><th>Site</th><th>Status</th><th>In</th><th>Out</th><th>Geofence</th><th className="num">Late</th></tr></thead><tbody>
+        {(daily ?? []).slice(0, 8).map(r => <tr key={r.id}><td><b>{r.name}</b> <span className="muted small">{r.employee_code}</span></td><td className="muted">{r.site ?? '—'}</td><td><Badge s={r.currently_working ? 'in_progress' : r.status}>{r.currently_working ? 'working' : undefined}</Badge></td>
+          <td>{r.punch_in_at ? new Date(r.punch_in_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—'}</td><td>{r.punch_out_at ? new Date(r.punch_out_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
+          <td>{r.in_within_geofence == null ? <span className="muted">—</span> : r.in_within_geofence ? <Badge c="b-green">inside</Badge> : <Badge c="b-red">outside</Badge>}</td><td className="num">{r.late_minutes ? `${r.late_minutes}m` : '—'}</td></tr>)}</tbody></table></div></div>
+  </>;
 }
+export default function Page() { return <AdminPage><Dashboard /></AdminPage>; }

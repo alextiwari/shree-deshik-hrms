@@ -1,89 +1,56 @@
 'use client';
-import React, { useState } from 'react';
-import { Plus, Upload, Copy, Rocket, History } from 'lucide-react';
-import Shell from '@/components/Shell';
-import { Page, Card, Table, Tabs, Modal, Form, Badge, Drawer, toast } from '@/components/ui';
-import { Status } from '@/components/status';
-import { api, fmtDT } from '@/lib/api';
-import { act, useLoad } from '@/lib/hooks';
+import { useState } from 'react';
+import * as I from 'lucide-react';
+import { AdminPage } from '@/components/AdminPage';
+import { Badge, Modal, PageHead, ErrorBox, useLoad, useToast } from '@/components/ui';
+import { upload, patch, post, del, apiBase, fmtDT } from '@/lib/api';
+import { useApp, applyPalette } from '@/lib/ctx';
 
-const KEYS: [string, string][] = [['primary', 'Primary (buttons, highlights)'], ['secondary', 'Secondary (sidebar / header)'], ['accent', 'Accent'], ['background', 'Page background'], ['surface', 'Cards'], ['text', 'Text'], ['muted', 'Muted text'], ['success', 'Success'], ['warning', 'Warning'], ['danger', 'Danger']];
-const FONTS = ['Inter', 'Poppins', 'Noto Sans', 'Mukta', 'Roboto', 'system-ui'];
-const lum = (h: string) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
-const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return Math.round(((x + 0.05) / (y + 0.05)) * 10) / 10; };
-const checks = (t: any) => [['Text on background', t.text, t.background], ['Text on cards', t.text, t.surface], ['White on primary buttons', '#FFFFFF', t.primary], ['Muted text on cards', t.muted, t.surface]].map(([l, a, b]) => ({ l, r: ratio(a, b) }));
-
-export default function Branding() {
-  const [target, setTarget] = useState('admin');
-  const [themes, rThemes] = useLoad<any[]>(`/themes?target=${target}`, [target]);
-  const [assets, rAssets] = useLoad<any[]>('/branding/assets');
-  const [pub, rPub] = useLoad<any>('/branding');
-  const [co, setCo] = useState<any>(null); const [up, setUp] = useState<any>(null); const [ed, setEd] = useState<any>(null); const [hist, setHist] = useState<any>(null);
-  const url = (id: number | null) => (id ? `/api/v1/branding/assets/${id}` : null);
-  const refresh = () => { rThemes(); rPub(); };
-  return (
-    <Shell title="Branding & Themes">
-      <Page title="Branding, Logo & Theme Builder" sub="Module 21 · separate themes for the admin web / Windows app and the employee Android app · publish without a developer · history kept"
-        actions={<button className="btn" onClick={() => setCo({ name: pub?.company?.name || '', tagline: pub?.company?.tagline || '', appName: pub?.company?.appName || '', supportPhone: pub?.company?.supportPhone || '', supportEmail: pub?.company?.supportEmail || '' })}>Company name & details</button>}>
-        <Card title="Logos & images" right={<button className="btn" onClick={() => setUp({ kind: 'logo' })}><Upload size={16} />Upload</button>}>
-          <div className="row wrap">{(assets || []).map((a: any) => <figure key={a.id} className="asset"><img src={url(a.id)!} alt={a.label} /><figcaption className="small"><b>{a.kind.replace('_', ' ')}</b> #{a.id}<br /><span className="muted">{a.label}</span></figcaption></figure>)}
-            {assets && !assets.length && <span className="muted">No logos uploaded yet – the built-in Shree Deshik Infra logo is used.</span>}</div>
-          <p className="small muted">PNG, JPG, WEBP or ICO only (SVG is not accepted for security). Old files are never deleted, so you can switch back at any time.</p></Card>
-        <Tabs value={target} onChange={setTarget} tabs={[['admin', 'Admin web & Windows app'], ['employee', 'Employee Android app']]} />
-        <Card right={<button className="btn primary" onClick={() => { const live = (themes || []).find((t: any) => t.status === 'published'); setEd({ name: 'New theme', target, mode: 'light', tokens: { ...(live?.tokens || {}) }, logoAssetId: live?.logo_asset_id || '', logoDarkAssetId: '', faviconAssetId: live?.favicon_asset_id || '', loginBackgroundAssetId: '' }); }}><Plus size={16} />New theme</button>}>
-          <Table search={false} rows={themes || []} cols={[{ h: 'Theme', render: (t: any) => <><b>{t.name}</b><div className="row" style={{ gap: 3 }}>{['primary', 'secondary', 'accent', 'background', 'surface'].map((k) => <span key={k} className="swatch" style={{ background: t.tokens[k] }} title={k} />)}</div></> },
-            { h: 'Mode', key: 'mode' }, { h: 'Status', render: (t: any) => <Status s={t.status === 'published' ? 'active' : t.status === 'draft' ? 'pending' : 'closed'} /> }, { h: 'Published', text: (t: any) => (t.published_at ? `${fmtDT(t.published_at)}${t.published_by_login ? ` · ${t.published_by_login}` : ''}` : '—') },
-            { h: '', nosort: true, render: (t: any) => <div className="row nowrap">
-              {t.status === 'draft' && <button className="btn sm" onClick={() => setEd({ id: t.id, name: t.name, target: t.target, mode: t.mode, tokens: { ...t.tokens }, logoAssetId: t.logo_asset_id || '', logoDarkAssetId: t.logo_dark_asset_id || '', faviconAssetId: t.favicon_asset_id || '', loginBackgroundAssetId: t.login_background_asset_id || '' })}>Edit</button>}
-              {t.status !== 'published' && <button className="btn ok sm" onClick={() => act(() => api(`/themes/${t.id}/publish`, { body: {} }), `Published – ${target === 'admin' ? 'refresh the page to see it' : 'phones pick it up on next start'}`, toast, refresh)}><Rocket size={14} />Publish</button>}
-              <button className="btn sm" onClick={() => act(() => api(`/themes/${t.id}/duplicate`, { body: {} }), 'Copied as a draft', toast, rThemes)}><Copy size={14} /></button>
-              <button className="btn sm" onClick={async () => setHist({ t, rows: await api(`/themes/${t.id}/history`) })}><History size={14} /></button></div> }]} />
-          <p className="small muted mt">Publishing replaces the current theme of this app; the old one is archived and can be published again (rollback).</p></Card>
-        {ed && <Editor ed={ed} setEd={setEd} assets={assets || []} url={url} onSaved={() => { setEd(null); rThemes(); }} />}
-        {co && <Modal title="Company name & details" onClose={() => setCo(null)} footer={<button className="btn primary" onClick={async () => { if (await act(() => api('/branding/company', { method: 'PUT', body: co }), 'Saved', toast, rPub)) setCo(null); }}>Save</button>}>
-          <Form value={co} onChange={setCo} fields={[{ k: 'name', label: 'Company name', req: true, full: true }, { k: 'tagline', label: 'Tagline', full: true }, { k: 'appName', label: 'App name (on phones)' }, { k: 'supportPhone', label: 'Support phone' }, { k: 'supportEmail', label: 'Support email' }]} /></Modal>}
-        {up && <Modal title="Upload logo / image" onClose={() => setUp(null)} footer={<button className="btn primary" onClick={async () => { if (!up.file) return toast('Choose a file', 'bad'); const fd = new FormData(); fd.append('kind', up.kind); if (up.label) fd.append('label', up.label); fd.append('file', up.file); if (await act(() => api('/branding/assets', { form: fd }), 'Uploaded', toast, rAssets)) setUp(null); }}>Upload</button>}>
-          <Form value={up} onChange={setUp} fields={[{ k: 'kind', label: 'Type', type: 'select', empty: false, options: [['logo', 'Logo'], ['logo_dark', 'Logo for dark mode'], ['favicon', 'Browser icon (favicon)'], ['app_icon', 'App icon'], ['login_background', 'Login background']] }, { k: 'label', label: 'Label' }]} />
-          <input type="file" accept="image/png,image/jpeg,image/webp,image/x-icon" onChange={(e) => setUp({ ...up, file: e.target.files?.[0] })} aria-label="File" />
-          <p className="small muted">Logo: transparent PNG, about 512 px wide. App icon: square PNG 1024×1024 (used in the next Android build).</p></Modal>}
-        {hist && <Drawer title={hist.t.name} sub="History" onClose={() => setHist(null)}><ul className="chain">{hist.rows.map((h: any) => <li key={h.id} className="approved"><b>{h.action}</b> · {h.login || 'system'} · <span className="small muted">{fmtDT(h.at)}</span>
-          <div className="row" style={{ gap: 3 }}>{h.tokens && ['primary', 'secondary', 'background', 'text'].map((k) => <span key={k} className="swatch" style={{ background: h.tokens[k] }} />)}</div></li>)}</ul></Drawer>}
-      </Page>
-    </Shell>
-  );
+const KEYS: [string, string][] = [['primary', 'Primary (buttons, highlights)'], ['primaryText', 'Text on primary'], ['secondary', 'Secondary / navy'], ['accent', 'Accent'], ['background', 'Page background'], ['surface', 'Cards'], ['surfaceAlt', 'Alt surface'], ['text', 'Text'], ['textMuted', 'Muted text'], ['border', 'Borders'], ['success', 'Success'], ['warning', 'Warning'], ['danger', 'Danger'], ['sidebar', 'Sidebar'], ['sidebarText', 'Sidebar text']];
+function Preview({ p, name }: { p: any; name: string }) {
+  return <div style={{ border: `1px solid ${p.border}`, borderRadius: 12, overflow: 'hidden', display: 'grid', gridTemplateColumns: '120px 1fr', height: 210, background: p.background, color: p.text, fontSize: 11 }}>
+    <div style={{ background: p.sidebar, color: p.sidebarText, padding: 10 }}><b style={{ fontSize: 10 }}>{name}</b>{['Dashboard', 'Employees', 'Payroll', 'Assets'].map((x, i) => <div key={x} style={{ marginTop: 8, padding: '5px 7px', borderRadius: 6, background: i === 0 ? p.primary : 'transparent', color: i === 0 ? p.primaryText : p.sidebarText }}>{x}</div>)}</div>
+    <div style={{ padding: 12 }}><div style={{ display: 'flex', gap: 8 }}>{['Present', 'Absent'].map((x, i) => <div key={x} style={{ flex: 1, background: p.surface, border: `1px solid ${p.border}`, borderRadius: 8, padding: 8 }}><div style={{ fontSize: 16, fontWeight: 700 }}>{i ? 3 : 42}</div><div style={{ color: p.textMuted }}>{x}</div></div>)}</div>
+      <div style={{ background: p.surface, border: `1px solid ${p.border}`, borderRadius: 8, padding: 8, marginTop: 8 }}><span style={{ background: p.success + '22', color: p.success, padding: '1px 6px', borderRadius: 8 }}>approved</span> <span style={{ background: p.warning + '22', color: p.warning, padding: '1px 6px', borderRadius: 8 }}>pending</span> <span style={{ background: p.danger + '22', color: p.danger, padding: '1px 6px', borderRadius: 8 }}>rejected</span></div>
+      <div style={{ marginTop: 10, display: 'flex', gap: 6 }}><span style={{ background: p.primary, color: p.primaryText, padding: '6px 10px', borderRadius: 7, fontWeight: 600 }}>Primary</span><span style={{ background: p.secondary, color: '#fff', padding: '6px 10px', borderRadius: 7 }}>Secondary</span><span style={{ border: `1px solid ${p.border}`, padding: '6px 10px', borderRadius: 7, background: p.surface }}>Default</span></div></div></div>;
 }
-
-function Editor({ ed, setEd, assets, url, onSaved }: any) {
-  const t = ed.tokens; const set = (k: string, v: any) => setEd({ ...ed, tokens: { ...t, [k]: v } });
-  const cs = checks(t); const bad = cs.some((c) => c.r < 3);
-  const pick = (kinds: string[]) => assets.filter((a: any) => kinds.includes(a.kind)).map((a: any) => [a.id, `#${a.id} ${a.label}`]);
-  const logo = url(Number(ed.logoAssetId) || null) || '/brand/mark.png';
-  const save = async () => {
-    const body = { name: ed.name, target: ed.target, mode: ed.mode, tokens: { ...t, radius: Number(t.radius) }, logoAssetId: Number(ed.logoAssetId) || null, logoDarkAssetId: Number(ed.logoDarkAssetId) || null, faviconAssetId: Number(ed.faviconAssetId) || null, loginBackgroundAssetId: Number(ed.loginBackgroundAssetId) || null };
-    await act(() => (ed.id ? api(`/themes/${ed.id}`, { method: 'PUT', body }) : api('/themes', { body })), 'Saved as draft – publish it when ready', toast, onSaved);
-  };
-  const v = { '--p': t.primary, '--s': t.secondary, '--bg': t.background, '--sf': t.surface, '--tx': t.text, '--mu': t.muted, '--ok': t.success, '--wa': t.warning, '--da': t.danger, '--r': `${t.radius}px`, fontFamily: `${t.font}, system-ui, sans-serif` } as React.CSSProperties;
-  return (<Modal wide title={ed.id ? `Edit “${ed.name}”` : 'New theme'} onClose={() => setEd(null)} footer={<>{bad && <span className="small bad-t">Fix hard-to-read colours before publishing</span>}<button className="btn primary" onClick={save}>Save draft</button></>}>
-    <div className="grid g2" style={{ gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)' }}>
-      <div>
-        <Form value={ed} onChange={setEd} cols={2} fields={[{ k: 'name', label: 'Theme name', req: true }, { k: 'mode', label: 'Mode', type: 'select', empty: false, options: [['light', 'Light'], ['dark', 'Dark'], ['system', 'Follow device']] },
-          { k: 'logoAssetId', label: 'Logo', type: 'select', options: pick(['logo', 'logo_dark']) }, { k: 'logoDarkAssetId', label: 'Logo (dark mode)', type: 'select', options: pick(['logo', 'logo_dark']) },
-          { k: 'faviconAssetId', label: 'Icon', type: 'select', options: pick(['favicon', 'app_icon']) }, { k: 'loginBackgroundAssetId', label: 'Login background', type: 'select', options: pick(['login_background']) }]} />
-        <div className="form g2">{KEYS.map(([k, l]) => <div className="field" key={k}><label className="lbl" htmlFor={`c${k}`}>{l}</label><div className="row nowrap"><input id={`c${k}`} type="color" value={t[k] || '#000000'} onChange={(e) => set(k, e.target.value.toUpperCase())} style={{ width: 44, height: 34, padding: 0, border: 0 }} />
-          <input className="inp sm" value={t[k] || ''} onChange={(e) => set(k, e.target.value)} aria-label={`${l} hex`} /></div></div>)}
-          <div className="field"><label className="lbl" htmlFor="crad">Corner roundness {t.radius}px</label><input id="crad" type="range" min={0} max={28} value={t.radius} onChange={(e) => set('radius', Number(e.target.value))} /></div>
-          <div className="field"><label className="lbl" htmlFor="cfont">Font</label><select id="cfont" className="inp" value={t.font} onChange={(e) => set('font', e.target.value)}>{FONTS.map((f) => <option key={f}>{f}</option>)}</select></div></div>
-        <h3 className="mt">Readability (WCAG)</h3>
-        {cs.map((c) => <div key={c.l} className="row between small"><span>{c.l}</span><Badge tone={c.r >= 4.5 ? 'ok' : c.r >= 3 ? 'warn' : 'bad'}>{c.r}:1 {c.r >= 4.5 ? 'good' : c.r >= 3 ? 'large text only' : 'too low'}</Badge></div>)}
-      </div>
-      <div className="preview-theme" style={v}>
-        {ed.target === 'admin' ? <div className="pv-admin">
-          <div className="pv-side"><img src={logo} alt="" /><span className="on">Dashboard</span><span>Attendance</span><span>Leave</span><span>Payroll</span></div>
-          <div className="pv-main"><b className="pv-h">Overview Dashboard</b><div className="pv-cards"><div className="pv-card"><b>42</b><small>Present today</small></div><div className="pv-card"><b style={{ color: t.danger }}>3</b><small>Absent</small></div></div>
-            <div className="pv-card"><small>Pending approvals</small><div className="row" style={{ marginTop: 8 }}><span className="pv-btn">Approve</span><span className="pv-badge" style={{ background: t.warning }}>Pending</span><span className="pv-badge" style={{ background: t.success }}>Approved</span></div></div></div></div>
-          : <div className="pv-phone"><div className="pv-bar"><img src={logo} alt="" /><b>Namaste, Rahul</b></div>
-            <div className="pv-card"><small>Shift 09:00 – 18:00 · Ayodhya Villa</small><div className="pv-punch">Punch in</div></div>
-            <div className="pv-card row between"><span>Leave balance</span><b>8.5</b></div><div className="pv-card row between"><span>Pending tasks</span><span className="pv-badge" style={{ background: t.warning }}>2</span></div>
-            <div className="pv-nav"><span className="on">Home</span><span>Leave</span><span>Tasks</span><span>More</span></div></div>}
-      </div></div></Modal>);
+function Builder({ t, onClose, onSaved }: any) {
+  const [v, setV] = useState<any>(t); const [mode, setMode] = useState<'light' | 'dark'>('light'); const [err, setErr] = useState<any>(null); const [check, setCheck] = useState<any>(null);
+  const setC = (k: string, c: string) => setV({ ...v, [mode]: { ...v[mode], [k]: c } });
+  const save = async () => { setErr(null); try { const r = await post('/themes/validate', v); setCheck(r); if (r.light.errors.length || r.dark.errors.length) return; if (v.id) await patch(`/themes/${v.id}`, { name: v.name, light: v.light, dark: v.dark, default_mode: v.default_mode, target: v.target }); else await post('/themes', v); onSaved(); } catch (e) { setErr(e); } };
+  return <Modal size="xl" title={v.id ? `Edit theme – ${v.name}` : 'Create theme'} onClose={onClose} footer={<><button className="btn" onClick={() => applyPalette(v[mode])}><I.Eye size={14} />Try on this screen</button><button className="btn primary" onClick={save}>Save theme</button></>}>
+    <ErrorBox e={err} />{check && [...check.light.warnings, ...check.dark.warnings].length > 0 && <div className="warn mb">{[...check.light.warnings, ...check.dark.warnings].map((w: string) => <div key={w}>{w}</div>)}</div>}
+    <div className="grid" style={{ gridTemplateColumns: '1fr 1fr' }}><div>
+      <div className="form mb"><div className="fld"><label>Theme name</label><input value={v.name ?? ''} onChange={e => setV({ ...v, name: e.target.value })} /></div><div className="fld"><label>Default mode</label><select value={v.default_mode} onChange={e => setV({ ...v, default_mode: e.target.value })}><option value="light">Light</option><option value="dark">Dark</option><option value="system">Follow device</option></select></div></div>
+      <div className="seg mb"><button className={mode === 'light' ? 'on' : ''} onClick={() => setMode('light')}><I.Sun size={12} /> Light palette</button><button className={mode === 'dark' ? 'on' : ''} onClick={() => setMode('dark')}><I.Moon size={12} /> Dark palette</button></div>
+      <div className="form">{KEYS.map(([k, l]) => <div key={k} className="fld"><label>{l}</label><div className="row"><input type="color" value={v[mode][k]} onChange={e => setC(k, e.target.value.toUpperCase())} style={{ width: 42, height: 34, padding: 2 }} /><input className="mono" value={v[mode][k]} onChange={e => setC(k, e.target.value)} /></div></div>)}</div></div>
+      <div><h3 className="mb">Live preview</h3><Preview p={v[mode]} name={v.name || 'Theme'} /><div className="small muted mt">Contrast is checked on save (WCAG). Activating a theme updates the web dashboard, Windows app and Android app on next load — no code changes.</div></div></div>
+  </Modal>;
 }
+function Branding() {
+  const { branding, reload } = useApp(); const toast = useToast(); const themes = useLoad<any[]>('/themes'); const hist = useLoad<any[]>('/branding/history');
+  const [b, setB] = useState<any>(null); const [edit, setEdit] = useState<any>(null);
+  const cur = b ?? { company_name: branding?.company_name, tagline: branding?.tagline };
+  const up = async (kind: string, f?: File) => { if (!f) return; try { await upload(`/branding/${kind}`, f); toast(`${kind} updated`); reload(); hist.reload(); } catch (e: any) { toast(e.message, true); } };
+  const act = async (id: number, f: string) => { await post(`/themes/${id}/activate`, { for: f }); toast('Theme activated'); themes.reload(); reload(); };
+  return <>
+    <PageHead title="Branding & Theme Builder" sub="Logo, favicon, company name, tagline and unlimited themes — applied to all apps without developer involvement" />
+    <div className="grid g3">
+      <div className="card"><div className="card-h"><h3>Company logo</h3></div><div className="card-b" style={{ textAlign: 'center' }}>
+        <div style={{ height: 120, display: 'grid', placeItems: 'center', background: 'var(--c-surface-alt)', borderRadius: 10 }}>{branding?.logo_url ? <img src={apiBase() + branding.logo_url.slice(4)} style={{ maxHeight: 100, maxWidth: '90%' }} alt="logo" /> : <span className="muted">No logo</span>}</div>
+        <label className="btn primary mt"><I.Upload size={14} />Upload / replace logo<input hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={e => up('logo', e.target.files?.[0])} /></label><div className="small muted mt">PNG / JPG / WebP, max 2 MB. Square mark recommended.</div></div></div>
+      <div className="card"><div className="card-h"><h3>Favicon & identity</h3></div><div className="card-b">
+        <div className="row mb"><div style={{ width: 40, height: 40, borderRadius: 8, background: 'var(--c-surface-alt)', display: 'grid', placeItems: 'center' }}>{branding?.favicon_url ? <img src={apiBase() + branding.favicon_url.slice(4)} width={24} alt="" /> : <img src="/favicon.png" width={24} alt="" />}</div><label className="btn sm"><I.Upload size={13} />Upload favicon<input hidden type="file" accept="image/png,image/x-icon" onChange={e => up('favicon', e.target.files?.[0])} /></label></div>
+        <div className="fld"><label>Company name</label><input value={cur.company_name ?? ''} onChange={e => setB({ ...cur, company_name: e.target.value })} /></div>
+        <div className="fld mt"><label>Tagline</label><input value={cur.tagline ?? ''} onChange={e => setB({ ...cur, tagline: e.target.value })} /></div>
+        <button className="btn primary mt" disabled={!b} onClick={async () => { await patch('/branding', b); setB(null); toast('Branding saved'); reload(); hist.reload(); }}>Save</button></div></div>
+      <div className="card"><div className="card-h"><h3>Change history</h3></div><div style={{ padding: '4px 16px', maxHeight: 290, overflowY: 'auto' }}>{(hist.data ?? []).map(h => <div key={h.id} className="kv"><span className="small"><b>{h.snapshot.company_name}</b><div className="muted">{h.snapshot.tagline}</div></span><span className="small muted">{fmtDT(h.created_at)}<div>{h.email}</div></span></div>)}{!hist.data?.length && <div className="empty">No changes yet</div>}</div></div>
+    </div>
+    <div className="row mt mb"><h2>Themes</h2><button className="btn primary right" onClick={() => { const base = themes.data?.find(t => t.is_active_admin) ?? themes.data?.[0]; setEdit({ name: '', target: 'both', default_mode: 'light', light: { ...base?.light }, dark: { ...base?.dark } }); }}><I.Plus size={15} />Create theme</button></div>
+    <div className="grid g3">{(themes.data ?? []).map(t => <div key={t.id} className="card"><div className="card-b"><Preview p={t.light} name={t.name} />
+      <div className="row mt"><b>{t.name}</b>{t.is_active_admin && <Badge c="b-green">Admin</Badge>}{t.is_active_employee && <Badge c="b-green">Employee app</Badge>}</div>
+      <div className="row wrap mt"><button className="btn sm" onClick={() => setEdit(t)}><I.Pencil size={12} />Edit</button><button className="btn sm" onClick={() => act(t.id, 'admin')}>Use for admin</button><button className="btn sm" onClick={() => act(t.id, 'employee')}>Use for employees</button>{!t.is_active_admin && !t.is_active_employee && <button className="btn sm ghost" onClick={async () => { await del(`/themes/${t.id}`); themes.reload(); }}><I.Trash2 size={12} /></button>}</div></div></div>)}</div>
+    {edit && <Builder t={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); toast('Theme saved'); themes.reload(); reload(); }} />}
+  </>;
+}
+export default function Page() { return <AdminPage><Branding /></AdminPage>; }

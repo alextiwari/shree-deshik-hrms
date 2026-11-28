@@ -1,53 +1,43 @@
 'use client';
-// Thin client for the NestJS API. The same endpoints are used by the Windows desktop (Tauri) and the Android app.
-import type { Role, Permission } from '../../shared/src/permissions';
-import { can as canRole } from '../../shared/src/permissions';
-
-const KEY = 'sdi_admin_session';
-export interface Session { accessToken: string; mustChangePassword: boolean; user: { id: number; role: Role; employeeId: number | null; name: string; code: string } }
-let mem: Session | null = null;
-export function session(): Session | null {
-  if (typeof window === 'undefined') return null;
-  if (mem) return mem;
-  try { mem = JSON.parse(sessionStorage.getItem(KEY) || localStorage.getItem(KEY) || 'null'); } catch { mem = null; }
-  return mem;
+/** API client. Base URL: same origin (/api) for the web dashboard; configurable for the Windows desktop app. */
+export function apiBase(): string {
+  if (typeof window === 'undefined') return '/api';
+  const saved = localStorage.getItem('sdi.server');
+  if (saved) return saved.replace(/\/$/, '') + '/api';
+  if (location.protocol === 'tauri:' || location.hostname === 'tauri.localhost') return 'http://localhost:4000/api';
+  return '/api';
 }
-export function saveSession(s: Session, remember: boolean) {
-  mem = s;
-  try { (remember ? localStorage : sessionStorage).setItem(KEY, JSON.stringify(s)); } catch { /* private mode */ }
-}
-export function logout() { mem = null; try { localStorage.removeItem(KEY); sessionStorage.removeItem(KEY); } catch { /* ignore */ } window.location.href = '/login'; }
-export const can = (p: Permission) => { const s = session(); return !!s && canRole(s.user.role, p); };
+export const token = () => (typeof window === 'undefined' ? null : localStorage.getItem('sdi.token'));
+export function setToken(t: string | null) { t ? localStorage.setItem('sdi.token', t) : localStorage.removeItem('sdi.token'); }
 
-export class ApiError extends Error { constructor(public status: number, msg: string) { super(msg); } }
-export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; form?: FormData; raw?: boolean } = {}): Promise<T> {
-  const s = session();
-  const headers: Record<string, string> = {};
-  if (s) headers.Authorization = `Bearer ${s.accessToken}`;
-  let body: BodyInit | undefined;
-  if (opts.form) body = opts.form; else if (opts.body !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(opts.body); }
-  const res = await fetch(`/api/v1${path}`, { method: opts.method || (body ? 'POST' : 'GET'), headers, body });
-  if (res.status === 401 && path !== '/auth/login') { logout(); throw new ApiError(401, 'Session expired'); }
-  if (opts.raw) { if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).message || 'Download failed'); return res as unknown as T; }
-  const ct = res.headers.get('content-type') || '';
-  const data = ct.includes('json') ? await res.json() : await res.text();
-  if (!res.ok) { const m = (data as any)?.message; throw new ApiError(res.status, Array.isArray(m) ? m.join('; ') : m || `Request failed (${res.status})`); }
+export class ApiError extends Error { status: number; errors?: string[]; constructor(s: number, m: string, e?: string[]) { super(m); this.status = s; this.errors = e; } }
+
+export async function api<T = any>(path: string, opts: { method?: string; body?: any; form?: FormData } = {}): Promise<T> {
+  const headers: Record<string, string> = {}; const t = token(); if (t) headers.Authorization = `Bearer ${t}`;
+  let body: any; if (opts.form) body = opts.form; else if (opts.body !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(opts.body); }
+  const r = await fetch(apiBase() + path, { method: opts.method || (body ? 'POST' : 'GET'), headers, body });
+  if (r.status === 401 && typeof window !== 'undefined' && !path.startsWith('/auth/login')) { setToken(null); if (!location.pathname.startsWith('/login')) location.href = '/login/'; }
+  const txt = await r.text(); let data: any = null; try { data = txt ? JSON.parse(txt) : null; } catch { data = txt; }
+  if (!r.ok) throw new ApiError(r.status, (Array.isArray(data?.message) ? data.message.join(', ') : data?.message) || `Request failed (${r.status})`, data?.errors);
   return data as T;
 }
-/** Download a protected file (PDF payslip, CSV, attachment) with the auth header. */
-export async function download(path: string, filename: string) {
-  const res = await api<Response>(path, { raw: true });
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+export const get = <T = any>(p: string) => api<T>(p);
+export const post = <T = any>(p: string, b?: any) => api<T>(p, { method: 'POST', body: b ?? {} });
+export const patch = <T = any>(p: string, b: any) => api<T>(p, { method: 'PATCH', body: b });
+export const del = <T = any>(p: string) => api<T>(p, { method: 'DELETE' });
+export const upload = <T = any>(p: string, file: File | Blob, fields: Record<string, any> = {}, name = 'file') => { const f = new FormData(); Object.entries(fields).forEach(([k, v]) => v != null && f.append(k, String(v))); f.append(name, file); return api<T>(p, { form: f }); };
+/** Authenticated download (bills, payslips, exports). */
+export async function download(path: string, filename?: string) {
+  const r = await fetch(apiBase() + path, { headers: { Authorization: `Bearer ${token()}` } });
+  if (!r.ok) throw new ApiError(r.status, 'Download failed');
+  const blob = await r.blob(); const url = URL.createObjectURL(blob); const a = document.createElement('a');
+  a.href = url; a.download = filename || decodeURIComponent((r.headers.get('content-disposition') || '').match(/filename="?([^"]+)"?/)?.[1] || 'download'); a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
-export const todayIST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-export const thisMonth = () => todayIST().slice(0, 7);
-export const prevMonth = () => { const d = new Date(`${thisMonth()}-01T00:00:00Z`); d.setUTCDate(0); return d.toISOString().slice(0, 7); };
-export const inr = (n: number | null | undefined) => (n == null ? '—' : `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`);
-export const fmtD = (d?: string | null) => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
-export const fmtT = (d?: string | null) => (d ? new Date(d).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—');
-export const fmtDT = (d?: string | null) => (d ? new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }) : '—');
-export const hm = (min: number) => `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m`;
-export const t24 = (d?: string | null) => (d ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(d)) : '');
+export function fileUrl(id: string | null | undefined, dl = false) { if (!id) return ''; return `${apiBase()}/files/${id}?access_token=${encodeURIComponent(token() || '')}${dl ? '&download=1' : ''}`; }
+export const inr = (n: any) => n == null || n === '' ? '—' : '₹' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2, maximumFractionDigits: 2 });
+export const fmtDate = (d: any) => d ? new Date(String(d).length === 10 ? d + 'T00:00:00' : d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+export const fmtTime = (d: any) => d ? new Date(d).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—';
+export const fmtDT = (d: any) => d ? new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+export const hm = (m: number) => m == null ? '—' : `${Math.floor(m / 60)}h ${String(Math.abs(m % 60)).padStart(2, '0')}m`;
+export const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+export const thisPeriod = () => today().slice(0, 7);

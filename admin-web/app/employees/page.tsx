@@ -1,77 +1,119 @@
 'use client';
-import React, { useState } from 'react';
-import { Plus, Upload, Download } from 'lucide-react';
-import Shell from '@/components/Shell';
-import { Page, Card, Table, Modal, Form, toast } from '@/components/ui';
-import { Status } from '@/components/status';
-import { api, can, download, fmtD, inr, todayIST } from '@/lib/api';
-import { act, useLoad } from '@/lib/hooks';
+import { useEffect, useState } from 'react';
+import * as I from 'lucide-react';
+import { AdminPage } from '@/components/AdminPage';
+import { DataTable } from '@/components/DataTable';
+import { FormFields, FieldDef } from '@/components/Form';
+import { AttendanceCalendar } from '@/components/Calendar';
+import { Badge, Modal, PageHead, Person, Tabs, ErrorBox, useLoad, useToast } from '@/components/ui';
+import { get, post, patch, upload, download, fmtDate, inr, thisPeriod, fileUrl } from '@/lib/api';
+import { useApp } from '@/lib/ctx';
 
-const toForm = (e: any) => ({ id: e.id, code: e.code, fullName: e.full_name, mobile: e.mobile, email: e.email || '', joiningDate: e.joining_date, employmentType: e.employment_type, status: e.status,
-  departmentId: e.department_id || '', designationId: e.designation_id || '', reportingManagerId: e.reporting_manager_id || '', projectId: e.project_id || '', siteId: e.site_id || '',
-  grossSalary: e.gross_salary ?? '', bankName: e.bank_name || '', ifsc: e.ifsc || '', emergencyContact: e.emergency_contact || '', address: e.address || '' });
-const clean = (f: any) => { const o: any = {}; for (const [k, v] of Object.entries(f)) if (!['id', 'code'].includes(k) && v !== '' && v != null) o[k] = v; return o; };
+const PROFILE: FieldDef[] = [
+  { name: 'first_name', label: 'First name', required: true }, { name: 'last_name', label: 'Last name' }, { name: 'email', label: 'Email', type: 'email' }, { name: 'phone', label: 'Mobile' },
+  { name: 'date_of_birth', label: 'Date of birth', type: 'date' }, { name: 'gender', label: 'Gender', type: 'select', options: [['male', 'Male'], ['female', 'Female'], ['other', 'Other']] },
+  { name: 'joining_date', label: 'Joining date', type: 'date', required: true }, { name: 'employment_type', label: 'Employment type', type: 'select', options: [['full_time', 'Full time'], ['part_time', 'Part time'], ['contract', 'Contract'], ['intern', 'Intern'], ['consultant', 'Consultant'], ['daily_wage', 'Daily wage']] },
+  { name: 'status', label: 'Status', type: 'select', options: [['onboarding', 'Onboarding'], ['active', 'Active'], ['on_notice', 'On notice'], ['suspended', 'Suspended'], ['exited', 'Exited']] },
+  { name: 'address', label: 'Address', type: 'textarea' }, { name: 'emergency_contact_name', label: 'Emergency contact' }, { name: 'emergency_contact_phone', label: 'Emergency phone' },
+];
+const ORG: FieldDef[] = [
+  { name: 'department_id', label: 'Department', type: 'select', source: '/m/departments' }, { name: 'designation_id', label: 'Designation', type: 'select', source: '/m/designations' },
+  { name: 'project_id', label: 'Project', type: 'select', source: '/m/projects' }, { name: 'site_id', label: 'Site', type: 'select', source: '/m/sites' },
+  { name: 'reporting_manager_id', label: 'Reporting manager', type: 'select', source: '/employees', sourceLabel: e => `${e.full_name} (${e.employee_code})` }, { name: 'senior_id', label: 'Senior', type: 'select', source: '/employees', sourceLabel: e => `${e.full_name} (${e.employee_code})` },
+];
+const WORK: FieldDef[] = [
+  { name: 'shift_id', label: 'Shift', type: 'select', source: '/m/shifts', hint: 'Start/end time, break and grace come from the shift' },
+  { name: 'attendance_policy_key', label: 'Attendance policy key', hint: 'Blank = "default". Versioned rules in Salary & Attendance Rules' },
+  { name: 'daily_hours', label: 'Daily hours (override)', type: 'number', step: '0.25', hint: 'Employee-specific requirement; blank = from shift' }, { name: 'weekly_hours', label: 'Weekly hours', type: 'number', step: '0.5' }, { name: 'monthly_hours', label: 'Monthly hours', type: 'number' },
+  { name: 'weekly_off_days', label: 'Weekly off days (individual)', type: 'days', full: true },
+];
+const SALARY: FieldDef[] = [
+  { name: 'salary_basis', label: 'Salary basis', type: 'select', options: [['monthly', 'Monthly'], ['daily', 'Daily rate'], ['hourly', 'Hourly rate']] },
+  { name: 'monthly_salary', label: 'Monthly salary (₹)', type: 'number', showIf: v => (v.salary_basis ?? 'monthly') === 'monthly' }, { name: 'daily_rate', label: 'Daily rate (₹)', type: 'number', showIf: v => v.salary_basis === 'daily' }, { name: 'hourly_rate', label: 'Hourly rate (₹)', type: 'number', showIf: v => v.salary_basis === 'hourly' },
+  { name: 'salary_policy_key', label: 'Salary policy key', hint: 'Blank = "default"' }, { name: 'salary_change_reason', label: 'Reason for salary change', required: true, full: true, hint: 'Mandatory & audited for any salary change' },
+];
+const BANK: FieldDef[] = [{ name: 'bank_name', label: 'Bank name' }, { name: 'ifsc', label: 'IFSC' }, { name: 'bank_account', label: 'Account number', hint: 'Stored encrypted (AES-256-GCM)' }, { name: 'pan', label: 'PAN' }, { name: 'aadhaar', label: 'Aadhaar' }];
 
-export default function Employees() {
-  const [q, setQ] = useState('');
-  const [list, reload, err] = useLoad<any>(`/employees?pageSize=200${q ? `&q=${encodeURIComponent(q)}` : ''}`, [q]);
-  const [lk] = useLoad<any>('/departments'); const [dg] = useLoad<any>('/designations'); const [pr] = useLoad<any>('/projects'); const [st] = useLoad<any>('/sites');
-  const [edit, setEdit] = useState<any>(null); const [view, setView] = useState<any>(null); const [imp, setImp] = useState<string | null>(null);
-  const salary = can('employees.salary.write');
-  const fields = [
-    { k: 'fullName', label: 'Full name', req: true }, { k: 'mobile', label: 'Mobile', req: true }, { k: 'email', label: 'Email', type: 'email' },
-    { k: 'joiningDate', label: 'Joining date', type: 'date', req: true }, { k: 'employmentType', label: 'Employment type', type: 'select', options: ['Permanent', 'Contract', 'Part-time', 'Probation', 'Daily wage', 'Intern'] },
-    { k: 'status', label: 'Status', type: 'select', options: ['Active', 'Notice period', 'Inactive', 'Exited'] },
-    { k: 'departmentId', label: 'Department', type: 'select', num: true, options: (lk || []).map((d: any) => [d.id, d.name]) },
-    { k: 'designationId', label: 'Designation', type: 'select', num: true, options: (dg || []).map((d: any) => [d.id, d.name]) },
-    { k: 'reportingManagerId', label: 'Reporting manager', type: 'select', num: true, options: (list?.rows || []).filter((e: any) => e.id !== edit?.id).map((e: any) => [e.id, `${e.full_name} (${e.code})`]) },
-    { k: 'projectId', label: 'Project', type: 'select', num: true, options: (pr || []).map((p: any) => [p.id, p.name]) },
-    { k: 'siteId', label: 'Site', type: 'select', num: true, options: (st || []).map((p: any) => [p.id, p.name]) },
-    ...(salary ? [{ k: 'grossSalary', label: 'Monthly gross salary (₹)', type: 'number' }, { k: 'bankName', label: 'Bank name' }, { k: 'bankAccount', label: 'Bank account (stored encrypted)', hint: edit?.id ? 'Leave blank to keep the current one' : '' },
-      { k: 'ifsc', label: 'IFSC' }, { k: 'pan', label: 'PAN (stored encrypted)', hint: edit?.id ? 'Leave blank to keep' : '' }] : []),
-    { k: 'emergencyContact', label: 'Emergency contact' }, { k: 'address', label: 'Address', full: true }, ...(edit?.id ? [{ k: 'transferReason', label: 'Reason for transfer / change (optional)', full: true }] : []),
-  ];
-  async function save() {
-    const body = clean(edit);
-    if (await act(() => (edit.id ? api(`/employees/${edit.id}`, { method: 'PATCH', body }) : api('/employees', { body })), edit.id ? 'Employee updated' : 'Employee created – ID generated', toast, reload)) setEdit(null);
-  }
-  async function doImport() {
-    const rows = (imp || '').trim().split('\n').slice(1).filter(Boolean).map((l) => { const [fullName, mobile, joiningDate, employmentType] = l.split(/,|\t/).map((x) => x.trim()); return { fullName, mobile, joiningDate, employmentType: employmentType || 'Permanent' }; });
-    if (await act(() => api('/employees/import', { body: { rows } }), `${rows.length} employees imported`, toast, reload)) setImp(null);
-  }
-  return (
-    <Shell title="Employees">
-      <Page title="Employee Management" sub="Module 1 · automatic IDs, encrypted bank details, transfer history"
-        actions={<>{can('employees.write') && <button className="btn" onClick={() => setImp('fullName,mobile,joiningDate,employmentType\n')}><Upload size={16} />Bulk import</button>}
-          <button className="btn" onClick={() => download('/employees/export.csv', `employees-${todayIST()}.csv`).catch((e) => toast(e.message, 'bad'))}><Download size={16} />Export CSV</button>
-          {can('employees.write') && <button className="btn primary" onClick={() => setEdit({ joiningDate: todayIST(), employmentType: 'Permanent', status: 'Active' })}><Plus size={16} />Add employee</button>}</>}>
-        {err && <div className="alert bad">{err}</div>}
-        <Card pad={false}><div className="pad">
-          <div className="toolbar"><label className="search"><input placeholder="Search name, code or mobile…" value={q} onChange={(e) => setQ(e.target.value)} /></label><span className="small muted">{list?.total ?? 0} employees</span></div>
-          <Table search={false} rows={list?.rows || []} onRow={(e: any) => api(`/employees/${e.id}`).then(setView)} empty="No employees yet – add the first one"
-            filters={[{ key: 'd', label: 'Department', get: (e: any) => e.department || '—' }, { key: 's', label: 'Status', get: (e: any) => e.status }]}
-            cols={[{ h: 'Employee', text: (e: any) => e.full_name, render: (e: any) => <div className="who"><span className="av">{e.full_name.split(' ').map((x: string) => x[0]).slice(0, 2).join('')}</span><div><b>{e.full_name}</b><div className="small muted">{e.code}</div></div></div> },
-              { h: 'Department', text: (e: any) => e.department || '—' }, { h: 'Designation', text: (e: any) => e.designation || '—' }, { h: 'Manager', text: (e: any) => e.manager_name || '—' },
-              { h: 'Project / site', text: (e: any) => [e.project_name, e.site_name].filter(Boolean).join(' · ') || '—' },
-              ...(can('employees.salary.read') ? [{ h: 'Gross', right: true, text: (e: any) => inr(e.gross_salary), sort: (e: any) => e.gross_salary }] : []),
-              { h: 'Status', render: (e: any) => <Status s={e.status} />, text: (e: any) => e.status }]} />
-        </div></Card>
-        {view && <Modal title={`${view.full_name} · ${view.code}`} wide onClose={() => setView(null)} footer={can('employees.write') && <button className="btn primary" onClick={() => { setEdit(toForm(view)); setView(null); }}>Edit</button>}>
-          <div className="grid g3 tight">{[['Mobile', view.mobile], ['Email', view.email], ['Joining', fmtD(view.joining_date)], ['Type', view.employment_type], ['Status', view.status],
-            ['Gross salary', view.gross_salary != null ? inr(view.gross_salary) : 'Hidden for your role'], ['Bank account', view.bank_account || '—'], ['PAN', view.pan || '—'], ['GPS consent', view.gps_consent ? 'Given' : 'Not given'], ['Emergency contact', view.emergency_contact]]
-            .map(([k, v]) => <div className="kv" key={k as string}><span className="small muted">{k}</span><b>{(v as any) || '—'}</b></div>)}</div>
-          <h3 className="mt">Transfer / change history</h3>
-          {view.transfers.length ? <ul className="feed">{view.transfers.map((t: any) => <li key={t.id}>{fmtD(t.effective_date)} · {Object.keys(t.changes).join(', ')}{t.reason ? ` – ${t.reason}` : ''}</li>)}</ul> : <p className="small muted">No changes recorded.</p>}
-        </Modal>}
-        {edit && <Modal title={edit.id ? `Edit ${edit.code}` : 'New employee'} wide onClose={() => setEdit(null)} footer={<><button className="btn" onClick={() => setEdit(null)}>Cancel</button><button className="btn primary" onClick={save}>Save</button></>}>
-          {!edit.id && <p className="small muted">The employee ID (SDI-xxxx) is generated automatically.</p>}
-          <Form fields={fields} value={edit} onChange={setEdit} cols={3} />
-        </Modal>}
-        {imp !== null && <Modal title="Bulk import" onClose={() => setImp(null)} footer={<button className="btn primary" onClick={doImport}>Import</button>}>
-          <p className="small muted">Paste CSV rows (first line is the header). All rows are checked first – if any row is wrong, nothing is saved.</p>
-          <textarea className="inp mono" rows={8} value={imp} onChange={(e) => setImp(e.target.value)} />
-        </Modal>}
-      </Page>
-    </Shell>
-  );
+function Detail({ id, onClose, onSaved }: { id: number; onClose: () => void; onSaved: () => void }) {
+  const { can } = useApp(); const toast = useToast();
+  const [tab, setTab] = useState('profile'); const [v, setV] = useState<any>(null); const [orig, setOrig] = useState<any>(null); const [err, setErr] = useState<any>(null);
+  const [period, setPeriod] = useState(thisPeriod()); const [cal, setCal] = useState<any>(null);
+  const docs = useLoad<any[]>(tab === 'docs' ? `/employees/${id}/documents` : null, [tab]);
+  const transfers = useLoad<any[]>(tab === 'org' ? `/employees/${id}/transfers` : null, [tab]);
+  const assets = useLoad<any[]>(tab === 'assets' ? `/m/assets?current_employee_id=${id}` : null, [tab]);
+  useEffect(() => { get(`/employees/${id}`).then(e => { setV(e); setOrig(e); }); }, [id]);
+  useEffect(() => { if (tab === 'attendance') { setCal(null); get(`/attendance/monthly?period=${period}&employee_id=${id}`).then(setCal); } }, [tab, period, id]);
+  if (!v) return <Modal title="Employee" onClose={onClose}><div className="empty">Loading…</div></Modal>;
+  const save = async () => {
+    setErr(null); const changed: any = {};
+    for (const k of Object.keys(v)) if (JSON.stringify(v[k]) !== JSON.stringify(orig[k])) changed[k] = v[k];
+    for (const k of ['bank_account', 'pan', 'aadhaar']) if (changed[k]?.includes('•')) delete changed[k];
+    if (!Object.keys(changed).length) return toast('No changes');
+    try { const r = await patch(`/employees/${id}`, changed); setOrig({ ...orig, ...r }); setV({ ...v, ...r, salary_change_reason: '' }); toast('Employee updated'); onSaved(); } catch (e) { setErr(e); }
+  };
+  const tabs: [string, string][] = [['profile', 'Profile'], ['org', 'Organisation'], ['work', 'Hours & Shift'], ...(can('salary.edit', 'payroll.run') ? [['salary', 'Salary'] as [string, string]] : []), ['bank', 'Bank & IDs'], ['attendance', 'Attendance'], ['assets', 'Assets'], ['docs', 'Documents']];
+  const editable = ['profile', 'org', 'work', 'salary', 'bank'].includes(tab) && can('employees.write');
+  return <Modal size="xl" title={<span className="row"><Person name={`${v.first_name} ${v.last_name ?? ''}`} sub={`${v.employee_code} · ${v.designation ?? 'No designation'} · ${v.department ?? ''}`} /><Badge s={v.status} /></span>} onClose={onClose}
+    footer={editable ? <><button className="btn" onClick={onClose}>Close</button><button className="btn primary" onClick={save}>Save changes</button></> : undefined}>
+    <Tabs tabs={tabs} value={tab} onChange={setTab} /><ErrorBox e={err} />
+    {tab === 'profile' && <FormFields fields={PROFILE} value={v} onChange={setV} />}
+    {tab === 'org' && <><FormFields fields={ORG} value={v} onChange={setV} /><h3 className="mt mb">Transfer history</h3>
+      <DataTable search={false} rows={transfers.data} cols={[{ key: 'effective_date', label: 'Effective', render: r => fmtDate(r.effective_date) }, { key: 'reason', label: 'Reason' }, { key: 'from_site_id', label: 'Site', render: r => `${r.from_site_id ?? '—'} → ${r.to_site_id ?? '—'}` }]} empty="No transfers" /></>}
+    {tab === 'work' && <><div className="note mb">No fixed 8-hour rule: each employee’s requirement comes from the policy, their own daily hours, or their shift — in that order.</div><FormFields fields={WORK} value={v} onChange={setV} /></>}
+    {tab === 'salary' && <><div className="warn mb">Salary changes require <b>salary.edit</b> permission and a reason; every change is written to the audit log with before/after values.</div><FormFields fields={SALARY} value={v} onChange={setV} /></>}
+    {tab === 'bank' && <><div className="note mb">Sensitive identifiers are encrypted at rest and masked for roles without <b>employees.sensitive</b>.</div><FormFields fields={BANK} value={v} onChange={setV} /></>}
+    {tab === 'attendance' && <><div className="row mb"><input type="month" value={period} onChange={e => setPeriod(e.target.value)} className="btn" /></div><AttendanceCalendar data={cal} /></>}
+    {tab === 'assets' && <DataTable search={false} rows={assets.data} cols={[{ key: 'asset_code', label: 'Code' }, { key: 'name', label: 'Asset' }, { key: 'category_name', label: 'Category' }, { key: 'serial_no', label: 'Serial / IMEI', render: r => r.serial_no ?? r.imei }, { key: 'condition', label: 'Condition', render: r => <Badge s={r.condition} /> }]} empty="No assets issued" />}
+    {tab === 'docs' && <><div className="row mb"><label className="btn sm"><I.Upload size={13} />Upload document<input type="file" hidden accept=".pdf,image/*" onChange={async e => { const f = e.target.files?.[0]; if (!f) return; const t = prompt('Document type (e.g. Aadhaar, PAN, Offer letter)'); if (!t) return; try { await upload(`/employees/${id}/documents`, f, { doc_type: t }); toast('Uploaded'); docs.reload(); } catch (er: any) { toast(er.message, true); } }} /></label></div>
+      <DataTable search={false} rows={docs.data} cols={[{ key: 'doc_type', label: 'Type' }, { key: 'original_name', label: 'File' }, { key: 'expiry_date', label: 'Expiry', render: r => fmtDate(r.expiry_date) }, { key: 'x', label: '', render: r => <a className="btn sm" href={fileUrl(r.file_id, true)}><I.Download size={13} />Download</a> }]} empty="No documents" /></>}
+  </Modal>;
 }
+
+function NewEmployee({ onClose, onSaved }: any) {
+  const { can } = useApp(); const [v, setV] = useState<any>({ joining_date: new Date().toISOString().slice(0, 10), employment_type: 'full_time', status: 'active', weekly_off_days: [0], create_login: true, role_key: 'employee' });
+  const [err, setErr] = useState<any>(null); const [done, setDone] = useState<any>(null);
+  const save = async () => { setErr(null); try { const p = { ...v }; if (!can('salary.edit')) { delete p.monthly_salary; delete p.salary_basis; } setDone(await post('/employees', p)); onSaved(); } catch (e) { setErr(e); } };
+  if (done) return <Modal title="Employee created" onClose={onClose} footer={<button className="btn primary" onClick={onClose}>Done</button>}>
+    <p>Employee ID <b className="mono">{done.employee_code}</b> created.</p>
+    {done.account && <div className="warn"><b>One-time login details</b> — share securely; the employee must change the password at first login.<div className="dl mt"><dt>Login</dt><dd>{done.account.login} or {done.account.employee_id_login}</dd><dt>Temporary password</dt><dd className="mono">{done.account.temporary_password}</dd></div></div>}
+  </Modal>;
+  return <Modal size="lg" title="Add employee" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={save}>Create employee</button></>}>
+    <ErrorBox e={err} /><p className="muted small" style={{ marginTop: 0 }}>Employee ID (SDI-xxxx) is generated automatically. Leave balances are allocated from leave-type quotas.</p>
+    <FormFields fields={[...PROFILE.slice(0, 9), ...ORG, ...WORK.slice(0, 1), WORK[5], ...(can('salary.edit') ? [SALARY[0], { ...SALARY[1], showIf: undefined }] : [])]} value={v} onChange={setV} />
+    <div className="form mt"><FormFields fields={[{ name: 'create_login', label: 'Create app login (needs email)', type: 'bool' }, ...(can('roles.manage') ? [{ name: 'role_key', label: 'Role', type: 'select' as const, options: [['employee', 'Employee'], ['site_manager', 'Site Manager'], ['department_head', 'Department Head'], ['accountant', 'Accountant'], ['hr_manager', 'HR Manager'], ['super_admin', 'Super Admin']] as [any, string][] }] : [])]} value={v} onChange={setV} /></div>
+  </Modal>;
+}
+
+function Employees() {
+  const { can } = useApp(); const toast = useToast();
+  const [filters, setFilters] = useState<any>({ status: 'active' }); const qs = new URLSearchParams(Object.entries(filters).filter(([, x]) => x) as any).toString();
+  const { data, reload, loading } = useLoad<any[]>(`/employees?${qs}`, [qs]);
+  const [open, setOpen] = useState<number | null>(null); const [creating, setCreating] = useState(false);
+  const depts = useLoad<any[]>('/m/departments'); const sites = useLoad<any[]>('/m/sites');
+  useEffect(() => { const p = new URLSearchParams(location.search); if (p.get('new')) setCreating(true); if (p.get('q')) setFilters((f: any) => ({ ...f, search: p.get('q') })); }, []);
+  return <>
+    <PageHead title="Employees" sub="Master records, organisation, hours, salary structure and self-service access">
+      <button className="btn" onClick={() => download('/employees-export.xlsx')}><I.FileSpreadsheet size={15} />Export Excel</button>
+      {can('employees.write') && <label className="btn"><I.Upload size={15} />Import Excel<input hidden type="file" accept=".xlsx" onChange={async e => { const f = e.target.files?.[0]; if (!f) return; try { const r = await upload('/employees-import', f); toast(`Imported ${r.imported}, failed ${r.failed}`); reload(); } catch (er: any) { toast(er.message, true); } }} /></label>}
+      {can('employees.write') && <button className="btn primary" onClick={() => setCreating(true)}><I.UserPlus size={15} />Add employee</button>}
+    </PageHead>
+    <div className="card"><DataTable rows={data} loading={loading} onRow={r => setOpen(r.id)} exportName="employees"
+      filters={<>
+        <select value={filters.department_id ?? ''} onChange={e => setFilters({ ...filters, department_id: e.target.value })}><option value="">All departments</option>{depts.data?.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+        <select value={filters.site_id ?? ''} onChange={e => setFilters({ ...filters, site_id: e.target.value })}><option value="">All sites</option>{sites.data?.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+        <select value={filters.status ?? ''} onChange={e => setFilters({ ...filters, status: e.target.value })}><option value="">All statuses</option>{['active', 'onboarding', 'on_notice', 'suspended', 'exited'].map(s => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}</select></>}
+      cols={[
+        { key: 'full_name', label: 'Employee', render: r => <Person name={r.full_name} sub={`${r.employee_code} · ${r.phone ?? r.email ?? ''}`} /> },
+        { key: 'designation', label: 'Designation', render: r => <div><div>{r.designation ?? '—'}</div><div className="small muted">{r.department}</div></div> },
+        { key: 'site', label: 'Project / Site', render: r => <div><div>{r.site ?? '—'}</div><div className="small muted">{r.project}</div></div> },
+        { key: 'shift', label: 'Shift', render: r => <span className="small">{r.shift ?? <span className="muted">Not set</span>}</span> },
+        { key: 'manager_name', label: 'Reports to' },
+        { key: 'role', label: 'App role', render: r => r.role ? <Badge c="b-navy" s={r.role} /> : <span className="muted small">no login</span> },
+        { key: 'gps_consent_at', label: 'GPS consent', render: r => r.gps_consent_at && !r.gps_consent_revoked_at ? <Badge c="b-green">granted</Badge> : <Badge c="plain">not given</Badge> },
+        { key: 'status', label: 'Status', render: r => <Badge s={r.status} /> },
+      ]} /></div>
+    {open && <Detail id={open} onClose={() => setOpen(null)} onSaved={reload} />}
+    {creating && <NewEmployee onClose={() => setCreating(false)} onSaved={reload} />}
+  </>;
+}
+export default function Page() { return <AdminPage><Employees /></AdminPage>; }

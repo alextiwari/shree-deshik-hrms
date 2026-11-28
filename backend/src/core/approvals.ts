@@ -1,0 +1,124 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Db, Q } from './db';
+import { Notify } from './notify';
+import { Audit } from './audit';
+import { AuthUser } from './auth';
+
+export interface ApprovalHandler {
+  title(id: number, c: Q): Promise<{ title: string; employee_id: number; summary: any }>;
+  onApproved(id: number, c: Q, by: AuthUser, extra: any): Promise<void>;
+  onRejected(id: number, c: Q, by: AuthUser, comment: string | null): Promise<void>;
+  /** optional: called when an approver approves an intermediate step, e.g. to capture an approved amount */
+  onStepApproved?(id: number, c: Q, by: AuthUser, extra: any): Promise<void>;
+}
+
+const ROLE_FALLBACK: Record<string, string> = { hr: 'hr_manager', super_admin: 'super_admin', accountant: 'accountant', company_head: 'super_admin' };
+
+/** One approval system for every request type (leave, expense, attendance correction, policy change …). */
+@Injectable()
+export class Approvals {
+  private handlers = new Map<string, ApprovalHandler>();
+  constructor(private db: Db, private notify: Notify, private audit: Audit) {}
+  register(type: string, h: ApprovalHandler) { this.handlers.set(type, h); }
+
+  async resolveApprovers(kind: string, employeeId: number, c: Q): Promise<number[]> {
+    if (kind.startsWith('user:')) return [Number(kind.slice(5))];
+    const emp = (await c.query('SELECT e.reporting_manager_id, e.senior_id, d.head_employee_id FROM employees e LEFT JOIN departments d ON d.id=e.department_id WHERE e.id=$1', [employeeId])).rows[0];
+    const userOf = async (eid: number | null) => eid ? (await c.query('SELECT id FROM users WHERE employee_id=$1 AND is_active', [eid])).rows.map(r => r.id) : [];
+    if (kind === 'reporting_manager') return userOf(emp?.reporting_manager_id);
+    if (kind === 'senior') return userOf(emp?.senior_id);
+    if (kind === 'department_head') return userOf(emp?.head_employee_id);
+    const mapped = (await c.query('SELECT oa.user_id FROM org_approvers oa JOIN users u ON u.id=oa.user_id AND u.is_active WHERE oa.approver_type=$1', [kind])).rows.map(r => r.user_id);
+    if (mapped.length) return mapped;
+    const role = ROLE_FALLBACK[kind];
+    return role ? (await c.query('SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE r.key=$1 AND u.is_active ORDER BY u.id', [role])).rows.map(r => r.id) : [];
+  }
+
+  async start(type: string, requestId: number, employeeId: number, c: Q) {
+    const emp = (await c.query('SELECT department_id FROM employees WHERE id=$1', [employeeId])).rows[0];
+    const wf = (await c.query(`SELECT * FROM approval_workflows WHERE request_type=$1 AND is_active AND (scope_department_id=$2 OR scope_department_id IS NULL) ORDER BY scope_department_id NULLS LAST, id LIMIT 1`, [type, emp?.department_id ?? null])).rows[0];
+    if (!wf) throw new BadRequestException(`No active approval workflow configured for ${type}`);
+    const requesterUser = (await c.query('SELECT id FROM users WHERE employee_id=$1', [employeeId])).rows[0]?.id;
+    let steps: { approver: string }[] = wf.steps;
+    if (wf.mode === 'single') steps = steps.slice(0, 1);
+    let created = 0; let firstPending: number[] = [];
+    for (let i = 0; i < steps.length; i++) {
+      const users = (await this.resolveApprovers(steps[i].approver, employeeId, c)).filter(u => u !== requesterUser);
+      for (const u of users) {
+        const status = wf.mode === 'parallel' || created === 0 || (wf.mode !== 'parallel' && firstPending.length === 0) ? 'pending' : 'waiting';
+        await c.query('INSERT INTO approval_tasks(request_type, request_id, workflow_id, step_index, approver_kind, approver_user_id, status) VALUES ($1,$2,$3,$4,$5,$6,$7)', [type, requestId, wf.id, i, steps[i].approver, u, status]);
+        if (status === 'pending') firstPending.push(u);
+      }
+      if (users.length) created++;
+      if (wf.mode !== 'parallel' && firstPending.length && i >= 0) { /* later steps become 'waiting' */ }
+    }
+    // Fix statuses for sequential: only the lowest step with tasks is pending
+    if (wf.mode !== 'parallel') {
+      const minStep = (await c.query(`SELECT min(step_index) s FROM approval_tasks WHERE request_type=$1 AND request_id=$2`, [type, requestId])).rows[0]?.s;
+      await c.query(`UPDATE approval_tasks SET status = CASE WHEN step_index=$3 THEN 'pending' ELSE 'waiting' END WHERE request_type=$1 AND request_id=$2`, [type, requestId, minStep]);
+    }
+    if (!created) {
+      // Nobody resolvable: escalate to Super Admin so requests are never auto-approved
+      const admins = (await c.query(`SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE r.key='super_admin' AND u.is_active`)).rows.map(r => r.id).filter(u => u !== requesterUser);
+      if (!admins.length) throw new BadRequestException('No approver could be resolved for this request');
+      for (const u of admins) await c.query(`INSERT INTO approval_tasks(request_type, request_id, workflow_id, step_index, approver_kind, approver_user_id, status) VALUES ($1,$2,$3,0,'super_admin',$4,'pending')`, [type, requestId, wf.id, u]);
+    }
+    const h = this.handlers.get(type)!; const info = await h.title(requestId, c);
+    const pending = (await c.query(`SELECT approver_user_id FROM approval_tasks WHERE request_type=$1 AND request_id=$2 AND status='pending'`, [type, requestId])).rows.map(r => r.approver_user_id);
+    await this.notify.send(pending, `Approval needed: ${info.title}`, 'A new request is waiting for your decision.', 'approval', { type, id: requestId }, c);
+    // notify-only recipients (notification is not approval)
+    for (const kind of (wf.notify as string[]) ?? []) {
+      const ids = (await this.resolveApprovers(kind, employeeId, c)).filter(u => !pending.includes(u) && u !== requesterUser);
+      await this.notify.send(ids, `FYI: ${info.title}`, 'Submitted for approval (for your information).', 'info', { type, id: requestId }, c);
+    }
+    return { workflow: wf.name, mode: wf.mode, pending_approvers: pending.length };
+  }
+
+  async decide(taskId: number, user: AuthUser, decision: 'approve' | 'reject', comment: string | null, extra: any) {
+    return this.db.tx(async c => {
+      const t = (await c.query('SELECT * FROM approval_tasks WHERE id=$1 FOR UPDATE', [taskId])).rows[0];
+      if (!t) throw new NotFoundException('Approval task not found');
+      const override = user.permissions.includes('*') && t.approver_user_id !== user.userId;
+      if (t.approver_user_id !== user.userId && !override) throw new ForbiddenException('This approval is assigned to someone else');
+      if (t.status !== 'pending') throw new BadRequestException(`This approval is already ${t.status}`);
+      if (decision === 'reject' && !comment) throw new BadRequestException('A comment is required when rejecting');
+      const h = this.handlers.get(t.request_type); if (!h) throw new BadRequestException('Unknown request type');
+      // lock all tasks of the request to serialize parallel decisions
+      await c.query('SELECT id FROM approval_tasks WHERE request_type=$1 AND request_id=$2 FOR UPDATE', [t.request_type, t.request_id]);
+      await c.query(`UPDATE approval_tasks SET status=$2, comment=$3, decided_at=now() WHERE id=$1`, [taskId, decision === 'approve' ? 'approved' : 'rejected', (override ? '[Super Admin override] ' : '') + (comment ?? '')]);
+      const info = await h.title(t.request_id, c);
+      const empUser = await this.notify.userOfEmployee(info.employee_id, c);
+      let final: 'approved' | 'rejected' | null = null;
+      if (decision === 'reject') {
+        await c.query(`UPDATE approval_tasks SET status='skipped' WHERE request_type=$1 AND request_id=$2 AND status IN ('pending','waiting')`, [t.request_type, t.request_id]);
+        await h.onRejected(t.request_id, c, user, comment); final = 'rejected';
+      } else {
+        await c.query(`UPDATE approval_tasks SET status='skipped' WHERE request_type=$1 AND request_id=$2 AND step_index=$3 AND status='pending' AND id<>$4 AND (SELECT mode FROM approval_workflows WHERE id=$5) <> 'parallel'`, [t.request_type, t.request_id, t.step_index, taskId, t.workflow_id]);
+        if (h.onStepApproved) await h.onStepApproved(t.request_id, c, user, extra);
+        const open = (await c.query(`SELECT * FROM approval_tasks WHERE request_type=$1 AND request_id=$2 AND status IN ('pending','waiting') ORDER BY step_index`, [t.request_type, t.request_id])).rows;
+        if (!open.some(o => o.status === 'pending')) {
+          if (open.length) {
+            const next = open[0].step_index;
+            const nextIds = open.filter(o => o.step_index === next).map(o => o.id);
+            await c.query(`UPDATE approval_tasks SET status='pending' WHERE id = ANY($1)`, [nextIds]);
+            await this.notify.send(open.filter(o => o.step_index === next).map(o => o.approver_user_id), `Approval needed: ${info.title}`, `Approved at previous level by ${user.email}. Your decision is needed.`, 'approval', { type: t.request_type, id: t.request_id }, c);
+            if (empUser) await this.notify.send([empUser], `${info.title}: moved to next approval level`, comment || 'Approved at one level', 'decision', { type: t.request_type, id: t.request_id }, c);
+          } else { await h.onApproved(t.request_id, c, user, extra); final = 'approved'; }
+        }
+      }
+      if (final && empUser) await this.notify.send([empUser], `${info.title}: ${final.toUpperCase()}`, comment ? `Comment: ${comment}` : `Your request was ${final}.`, 'decision', { type: t.request_type, id: t.request_id }, c);
+      await this.audit.log(user, `approval.${decision}`, t.request_type, t.request_id, null, { task: taskId, comment, final, override }, c);
+      return { task_id: taskId, decision, final_status: final ?? 'in_progress' };
+    });
+  }
+
+  async inbox(user: AuthUser, status = 'pending') {
+    const tasks = await this.db.q(`SELECT t.* FROM approval_tasks t WHERE t.approver_user_id=$1 AND t.status=$2 ORDER BY t.created_at DESC LIMIT 200`, [user.userId, status]);
+    const out = [];
+    for (const t of tasks) { const h = this.handlers.get(t.request_type); if (!h) continue; out.push({ ...t, ...(await h.title(t.request_id, this.db.pool)) }); }
+    return out;
+  }
+  async trail(type: string, id: number) {
+    return this.db.q(`SELECT t.id, t.step_index, t.approver_kind, t.status, t.comment, t.decided_at, u.email approver_email FROM approval_tasks t JOIN users u ON u.id=t.approver_user_id WHERE request_type=$1 AND request_id=$2 ORDER BY step_index, id`, [type, id]);
+  }
+}

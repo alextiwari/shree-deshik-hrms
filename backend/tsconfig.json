@@ -1,10 +1,1 @@
-{
-  "compilerOptions": {
-    "module": "commonjs", "target": "ES2022", "lib": ["ES2022"],
-    "declaration": false, "removeComments": true, "emitDecoratorMetadata": true, "experimentalDecorators": true,
-    "allowSyntheticDefaultImports": true, "esModuleInterop": true, "sourceMap": true,
-    "outDir": "./dist", "rootDir": "..", "strict": true, "strictPropertyInitialization": false,
-    "skipLibCheck": true, "baseUrl": ".", "paths": { "*": ["node_modules/*", "node_modules/@types/*"] }, "forceConsistentCasingInFileNames": true, "resolveJsonModule": true
-  },
-  "include": ["src/**/*", "scripts/**/*", "../tests/**/*", "../payroll-engine/src/**/*", "../shared/src/**/*"]
-}
+{ "compilerOptions": { "target": "ES2021", "module": "commonjs", "outDir": "dist", "rootDir": "src", "strict": true, "strictPropertyInitialization": false, "esModuleInterop": true, "skipLibCheck": true, "experimentalDecorators": true, "emitDecoratorMetadata": true, "sourceMap": true }, "include": ["src"] }

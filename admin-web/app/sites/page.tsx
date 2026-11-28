@@ -1,0 +1,8 @@
+'use client';
+import { AdminPage } from '@/components/AdminPage';
+import { ResourceTable } from '@/components/ResourcePage';
+import { Badge, PageHead } from '@/components/ui';
+export default function Page() { return <AdminPage><PageHead title="Sites & Geofences" sub="Site locations and geofence radius used for GPS attendance verification" />
+  <ResourceTable resource="sites" title="Site" writePerm={['org.manage']} defaults={{ geofence_radius_m: 200, is_active: true }}
+    cols={[{ key: 'name', label: 'Site', render: r => <div><b>{r.name}</b><div className="small muted">{r.address}</div></div> }, { key: 'project_name', label: 'Project' }, { key: 'latitude', label: 'Coordinates', render: r => r.latitude ? <span className="mono">{Number(r.latitude).toFixed(5)}, {Number(r.longitude).toFixed(5)}</span> : <span className="muted">not set</span> }, { key: 'geofence_radius_m', label: 'Geofence', num: true, render: r => `${r.geofence_radius_m} m` }, { key: 'manpower', label: 'Deployed', num: true }, { key: 'is_active', label: 'Status', render: r => <Badge s={r.is_active ? 'active' : 'inactive'} /> }]}
+    fields={[{ name: 'name', label: 'Name', required: true }, { name: 'project_id', label: 'Project', type: 'select', source: '/m/projects' }, { name: 'address', label: 'Address', type: 'textarea' }, { name: 'latitude', label: 'Latitude', type: 'number', step: 'any' }, { name: 'longitude', label: 'Longitude', type: 'number', step: 'any' }, { name: 'geofence_radius_m', label: 'Geofence radius (m)', type: 'number', hint: 'Punch inside this radius = within geofence' }, { name: 'is_active', label: 'Active', type: 'bool' }]} /></AdminPage>; }

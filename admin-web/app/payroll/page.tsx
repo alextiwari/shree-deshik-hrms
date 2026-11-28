@@ -1,51 +1,52 @@
 'use client';
-import React, { useState } from 'react';
-import { Calculator, CheckCircle2, Lock, FileDown, AlertTriangle } from 'lucide-react';
-import Shell from '@/components/Shell';
-import { Page, Card, Table, Modal, toast } from '@/components/ui';
-import { Status } from '@/components/status';
-import { api, can, download, fmtDT, inr, prevMonth, thisMonth } from '@/lib/api';
-import { act, useLoad } from '@/lib/hooks';
+import { useState } from 'react';
+import * as I from 'lucide-react';
+import { AdminPage } from '@/components/AdminPage';
+import { DataTable } from '@/components/DataTable';
+import { Badge, Modal, PageHead, Person, Stat, ErrorBox, useLoad, useToast } from '@/components/ui';
+import { get, post, download, inr, fmtDT, thisPeriod } from '@/lib/api';
+import { useApp } from '@/lib/ctx';
+import { Breakdown } from '@/components/Breakdown';
 
-export default function Payroll() {
-  const [period, setPeriod] = useState(prevMonth());
-  const [runs, rRuns] = useLoad<any[]>('/payroll/runs');
-  const [run, rRun, runErr] = useLoad<any>(`/payroll/runs/${period}`, [period]);
-  const [view, setView] = useState<any>(null); const [lockAsk, setLockAsk] = useState<any>(null);
-  const reload = () => { rRuns(); rRun(); };
-  const st = run?.run?.status;
-  const tot = run?.run?.totals || {};
-  const warned = (run?.lines || []).filter((l: any) => l.warnings.length).length;
-  return (
-    <Shell title="Payroll & Payslips">
-      <Page title="Payroll & Salary" sub="Modules 8–9 · calculate → approve (different person) → lock (Super Admin) → payslips published"
-        actions={<><select className="inp" value={period} onChange={(e) => setPeriod(e.target.value)}>{[...new Set([thisMonth(), prevMonth(), ...(runs || []).map((r: any) => r.period)])].map((p) => <option key={p}>{p}</option>)}</select>
-          {can('payroll.calculate') && st !== 'locked' && <button className="btn" onClick={() => act(() => api('/payroll/runs', { body: { period } }), `Payroll ${period} calculated`, toast, reload)}><Calculator size={16} />{st ? 'Recalculate' : 'Calculate'}</button>}
-          {can('payroll.approve') && st === 'calculated' && <button className="btn primary" onClick={() => act(() => api(`/payroll/runs/${period}/approve`, { body: {} }), 'Payroll approved', toast, reload)}><CheckCircle2 size={16} />Approve</button>}
-          {can('payroll.lock') && st === 'approved' && <button className="btn primary" onClick={() => (warned ? setLockAsk({ reason: '' }) : act(() => api(`/payroll/runs/${period}/lock`, { body: {} }), 'Locked – payslips published', toast, reload))}><Lock size={16} />Lock & publish</button>}</>}>
-        <div className="steps">{['Not calculated', 'Calculated', 'Approved', 'Locked'].map((x, i) => <span key={x} className={`stp ${(['calculated', 'approved', 'locked'].indexOf(st) + 1) >= i ? 'on' : ''}`}>{i + 1}. {x}</span>)}</div>
-        {run?.run && <p className="small muted">Calculated {fmtDT(run.run.calculated_at)}{run.run.approved_at ? ` · approved ${fmtDT(run.run.approved_at)}` : ''}{run.run.locked_at ? ` · locked ${fmtDT(run.run.locked_at)}` : ''}</p>}
-        {!run?.run && <div className="alert info">{runErr && !runErr.includes('No payroll') ? runErr : `Payroll for ${period} has not been calculated yet.`}</div>}
-        {tot.skipped?.length > 0 && <div className="alert warn"><AlertTriangle size={16} />Skipped: {tot.skipped.join(' · ')}</div>}
-        {run?.run && <div className="kpis k4"><div className="kpi"><b>{inr(tot.gross)}</b><span className="small muted">Gross ({tot.employees} employees)</span></div><div className="kpi"><b className="ok-t">+{inr(tot.earnings)}</b><span className="small muted">Overtime / holiday duty</span></div>
-          <div className="kpi"><b className="bad-t">−{inr(tot.deductions)}</b><span className="small muted">Rule-based deductions</span></div><div className="kpi"><b>{inr(tot.net)}</b><span className="small muted">Net payable · {warned} with warnings</span></div></div>}
-        {run?.lines && <Card pad={false}><div className="pad"><Table rows={run.lines} onRow={setView} cols={[{ h: 'Employee', text: (l: any) => l.full_name, render: (l: any) => <><b>{l.full_name}</b><div className="small muted">{l.code} · {l.breakdown.rule}</div></> },
-          { h: 'Payable days', right: true, text: (l: any) => `${l.payable_days}/${l.days_in_period}` }, { h: 'Gross', right: true, text: (l: any) => inr(l.gross), sort: (l: any) => l.gross }, { h: 'Earnings', right: true, text: (l: any) => inr(l.earnings) },
-          { h: 'Deductions', right: true, text: (l: any) => inr(l.deductions) }, { h: 'Net', right: true, render: (l: any) => <b>{inr(l.net)}</b>, sort: (l: any) => l.net },
-          { h: 'Check', render: (l: any) => (l.warnings.length ? <span className="badge warn">{l.warnings.length} warning</span> : <span className="badge ok">OK</span>) },
-          ...(st === 'locked' ? [{ h: 'Payslip', nosort: true, render: (l: any) => <button className="btn sm" onClick={(e) => { e.stopPropagation(); download(`/payroll/runs/${period}/payslips/${l.employee_id}/pdf`, `Payslip-${l.code}-${period}.pdf`).catch((x) => toast(x.message, 'bad')); }}><FileDown size={14} />PDF</button> }] : [])]} /></div></Card>}
-        {view && <Modal title={`${view.full_name} · ${period}`} wide onClose={() => setView(null)}>
-          <p className="small muted">Rule: {view.breakdown.rule} · per day {inr(view.breakdown.perDay)} · late marks {view.breakdown.counts.late} · overtime {Math.round(view.breakdown.counts.overtimeMin / 6) / 10} h</p>
-          {view.warnings.map((w: string) => <div key={w} className="alert warn"><AlertTriangle size={16} />{w}</div>)}
-          <Table search={false} rows={view.breakdown.lines.map((l: any, i: number) => ({ ...l, id: i }))} empty="No deductions or extra earnings – full salary" cols={[{ h: 'Date', text: (l: any) => l.date || 'Month' }, { h: 'Item', key: 'label' }, { h: 'Why', key: 'detail' }, { h: 'Rule', key: 'rule' },
-            { h: 'Amount', right: true, render: (l: any) => <b className={l.kind === 'deduction' ? 'bad-t' : 'ok-t'}>{l.kind === 'deduction' ? '−' : '+'}{inr(l.amount)}</b> }]} />
-        </Modal>}
-        {lockAsk && <Modal title="Lock with warnings" onClose={() => setLockAsk(null)} footer={<button className="btn primary" onClick={async () => { if (await act(() => api(`/payroll/runs/${period}/lock`, { body: { acknowledgeWarnings: true, reason: lockAsk.reason } }), 'Locked – payslips published', toast, reload)) setLockAsk(null); }}>Acknowledge & lock</button>}>
-          <div className="alert warn">{warned} employee(s) have warnings (missed punches, pending leave or high deductions). Locking is final – no later edits to this month.</div>
-          <label className="lbl" htmlFor="lr">Reason / who reviewed</label><input id="lr" className="inp" value={lockAsk.reason} onChange={(e) => setLockAsk({ reason: e.target.value })} />
-        </Modal>}
-        <Card title="All payroll runs"><Table search={false} rows={runs || []} onRow={(r: any) => setPeriod(r.period)} cols={[{ h: 'Period', key: 'period' }, { h: 'Status', render: (r: any) => <Status s={r.status} /> }, { h: 'Employees', right: true, text: (r: any) => r.totals?.employees ?? '—' }, { h: 'Net', right: true, text: (r: any) => inr(r.totals?.net) }]} /></Card>
-      </Page>
-    </Shell>
-  );
+function Payroll() {
+  const { can } = useApp(); const toast = useToast();
+  const runs = useLoad<any[]>('/payroll/runs'); const [sel, setSel] = useState<number | null>(null);
+  const runId = sel ?? runs.data?.[0]?.id; const run = useLoad<any>(runId ? `/payroll/runs/${runId}` : null, [runId]);
+  const [item, setItem] = useState<number | null>(null); const [err, setErr] = useState<any>(null); const [period, setPeriod] = useState(thisPeriod());
+  const act = async (a: string, body?: any) => { setErr(null); try { const r = await post(`/payroll/runs/${runId}/${a}`, body); if (r?.errors?.length) toast(`${r.errors.length} employee(s) could not be calculated – see list`, true); else toast(`Payroll ${a} done`); run.reload(); runs.reload(); } catch (e: any) { if (e.message.includes('acknowledge_warnings') && confirm(e.message + '\n\nI have reviewed the flagged employees. Approve?')) return act(a, { acknowledge_warnings: true }); setErr(e); } };
+  const r = run.data; const review = r?.items?.filter((i: any) => i.requires_review).length ?? 0;
+  return <>
+    <PageHead title="Payroll" sub="One salary engine for every employee: attendance + approved leave + policy → explainable calculation → maker-checker approval → lock & publish payslips">
+      <select className="btn" value={runId ?? ''} onChange={e => setSel(Number(e.target.value))}>{runs.data?.map(x => <option key={x.id} value={x.id}>{x.period} – {x.status.replace('_', ' ')}</option>)}</select>
+      {can('payroll.run') && <><input type="month" className="btn" value={period} onChange={e => setPeriod(e.target.value)} /><button className="btn primary" onClick={async () => { try { const x = await post('/payroll/runs', { period }); toast(`Payroll ${period} calculated for ${x.employees} employees`); runs.reload(); setSel(x.id); } catch (e) { setErr(e); } }}><I.Calculator size={15} />Run payroll</button></>}
+    </PageHead>
+    <ErrorBox e={err} />
+    {r && <>
+      <div className="card card-b mb row wrap" style={{ gap: 16 }}>
+        <div><div className="small muted">Period</div><b style={{ fontSize: 18 }}>{r.period}</b></div><Badge s={r.status} />
+        <div className="row" style={{ gap: 4 }}>{['draft', 'pending_approval', 'approved', 'locked'].map((s, i) => <span key={s} className="row" style={{ gap: 4 }}>{i > 0 && <I.ChevronRight size={14} className="muted" />}<span className={`badge ${['draft', 'pending_approval', 'approved', 'locked'].indexOf(r.status) >= i ? 'b-green' : 'plain'}`}>{s.replace('_', ' ')}</span></span>)}</div>
+        <div className="row right">
+          {r.status === 'draft' && can('payroll.run') && <><button className="btn" onClick={() => act('recalculate')}><I.RefreshCw size={14} />Recalculate</button><button className="btn dark" onClick={() => act('submit')}><I.Send size={14} />Submit for approval</button></>}
+          {r.status === 'pending_approval' && can('payroll.approve') && <><button className="btn danger" onClick={() => act('reject')}>Send back</button><button className="btn success" onClick={() => act('approve')}><I.Check size={14} />Approve</button></>}
+          {r.status === 'approved' && can('payroll.lock') && <button className="btn primary" onClick={() => confirm('Lock payroll? This finalizes salaries, posts ledgers, settles payroll reimbursements and publishes payslips. It cannot be undone.') && act('lock')}><I.Lock size={14} />Lock & publish payslips</button>}
+          <button className="btn" onClick={() => download(`/payroll/runs/${r.id}/register.csv`)}><I.Download size={14} />Register</button>
+        </div></div>
+      <div className="grid g4 mb">
+        <Stat icon={<I.Users size={20} />} label="Employees" value={r.employee_count} color="var(--c-secondary)" />
+        <Stat icon={<I.TrendingUp size={20} />} label="Gross" value={inr(r.total_gross)} color="var(--c-success)" />
+        <Stat icon={<I.TrendingDown size={20} />} label="Deductions" value={inr(r.total_deductions)} color="var(--c-danger)" />
+        <Stat icon={<I.Wallet size={20} />} label="Net payout" value={inr(r.total_net)} sub={review ? <span style={{ color: 'var(--c-warning)' }}>⚠ {review} flagged for review</span> : 'No warnings'} />
+      </div>
+      <div className="card"><DataTable rows={r.items} onRow={x => setItem(x.id)} exportName={`payroll-${r.period}`}
+        cols={[{ key: 'name', label: 'Employee', render: x => <Person name={x.name} sub={`${x.employee_code} · ${x.department ?? ''}`} /> },
+          { key: 'payable', label: 'Payable days', num: true, render: x => x.days.payable }, { key: 'lop', label: 'LOP days', num: true, render: x => x.days.absent + x.days.unpaid_leave + x.days.missed_punch || '—' },
+          { key: 'late', label: 'Late', num: true, render: x => x.days.late_count || '—' }, { key: 'ot', label: 'OT h', num: true, render: x => x.days.overtime_minutes ? Math.round(x.days.overtime_minutes / 6) / 10 : '—' },
+          { key: 'gross', label: 'Gross', num: true, render: x => inr(x.gross) }, { key: 'total_deductions', label: 'Deductions', num: true, render: x => inr(x.total_deductions) }, { key: 'net', label: 'Net pay', num: true, render: x => <b>{inr(x.net)}</b> },
+          { key: 'requires_review', label: '', render: x => x.requires_review ? <Badge c="b-amber" s="review" /> : null }]} /></div>
+      <div className="small muted mt">Prepared by {r.created_by_email} · {r.approved_by_email && `approved by ${r.approved_by_email} ${fmtDT(r.approved_at)} · `}{r.locked_by_email && `locked by ${r.locked_by_email} ${fmtDT(r.locked_at)}`}</div>
+    </>}
+    {!runs.loading && !runs.data?.length && <div className="card empty">No payroll runs yet. Choose a month and click “Run payroll”.</div>}
+    {item && <Breakdown id={item} onClose={() => setItem(null)} />}
+  </>;
 }
+export default function Page() { return <AdminPage><Payroll /></AdminPage>; }

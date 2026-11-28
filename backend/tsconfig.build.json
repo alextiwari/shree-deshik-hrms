@@ -1,1 +1,1 @@
-{ "extends": "./tsconfig.json", "include": ["src/**/*", "scripts/**/*", "../payroll-engine/src/**/*", "../shared/src/**/*"] }
+{ "extends": "./tsconfig.json", "exclude": ["node_modules","dist","test"] }

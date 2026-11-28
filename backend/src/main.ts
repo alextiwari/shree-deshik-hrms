@@ -1,13 +1,28 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import helmet from 'helmet';
+import path from 'node:path';
+import fs from 'node:fs';
 import { AppModule } from './app.module';
-import { configure } from './bootstrap';
-import { config } from './common/config';
+import { config } from './core/config';
+import { migrate } from './db/migrate';
+import { Db } from './core/db';
+import { syncSystemRoles } from './modules/auth';
 
-async function main() {
-  const app = configure(await NestFactory.create(AppModule, { bodyParser: true }));
-  (app as any).set?.('trust proxy', 1);
-  await app.listen(config.port);
-  console.log(`Shree Deshik Infra HRMS API listening on :${config.port}/api/v1`);
+async function bootstrap() {
+  await migrate();
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ['error', 'warn', 'log'] });
+  app.setGlobalPrefix('api');
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' }, contentSecurityPolicy: false }));
+  app.enableCors({ origin: config.corsOrigins, credentials: true });
+  app.set('trust proxy', 1);
+  app.useBodyParser('json', { limit: '2mb' });
+  await syncSystemRoles(app.get(Db));
+  // Optionally serve the built admin web (static export) from the same origin
+  const web = process.env.WEB_DIR || path.resolve(__dirname, '../../admin-web/out');
+  if (fs.existsSync(web)) app.useStaticAssets(web, { extensions: ['html'] });
+  await app.listen(config.port, '0.0.0.0');
+  console.log(`SDI HRMS API listening on :${config.port}`);
 }
-main();
+bootstrap().catch(e => { console.error(e); process.exit(1); });

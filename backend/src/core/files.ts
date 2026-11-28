@@ -1,0 +1,77 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { Db, Q } from './db';
+import { config } from './config';
+import { AuthUser, can } from './auth';
+import { sniffAudio } from '@sdi/audio-studio';
+
+export type Purpose = 'receipt' | 'selfie' | 'audio' | 'logo' | 'favicon' | 'document' | 'payslip' | 'task' | 'asset_invoice' | 'resume' | 'photo';
+const IMG = ['image/jpeg', 'image/png', 'image/webp'];
+const ALLOWED: Record<Purpose, string[]> = {
+  receipt: [...IMG, 'application/pdf'], selfie: IMG, photo: IMG, audio: ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/webm'],
+  logo: IMG, favicon: ['image/png', 'image/x-icon'], document: [...IMG, 'application/pdf'], payslip: ['application/pdf'],
+  task: [...IMG, 'application/pdf'], asset_invoice: [...IMG, 'application/pdf'], resume: ['application/pdf'],
+};
+const MAX: Partial<Record<Purpose, number>> = { audio: 5 << 20, logo: 2 << 20, favicon: 512 << 10, selfie: 3 << 20 };
+
+export function sniff(buf: Buffer): string | null {
+  if (buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP') return 'image/webp';
+  if (buf.subarray(0, 5).toString() === '%PDF-') return 'application/pdf';
+  if (buf[0] === 0 && buf[1] === 0 && buf[2] === 1 && buf[3] === 0) return 'image/x-icon';
+  return sniffAudio(new Uint8Array(buf));
+}
+
+@Injectable()
+export class Files {
+  constructor(private db: Db) {}
+  async save(file: { buffer: Buffer; originalname: string } | undefined, purpose: Purpose, ownerEmployeeId: number | null, user: AuthUser | null, client?: Q) {
+    if (!file?.buffer?.length) throw new BadRequestException('File is required');
+    const mime = sniff(file.buffer);
+    if (!mime || !ALLOWED[purpose].includes(mime)) throw new BadRequestException(`File type not allowed for ${purpose}. Allowed: ${ALLOWED[purpose].join(', ')}`);
+    const max = MAX[purpose] ?? (10 << 20);
+    if (file.buffer.length > max) throw new BadRequestException(`File too large (max ${Math.round(max / 1048576 * 10) / 10} MB)`);
+    const now = new Date(); const rel = path.join(String(now.getUTCFullYear()), String(now.getUTCMonth() + 1).padStart(2, '0'));
+    const stored = `${crypto.randomUUID()}${{ 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'application/pdf': '.pdf', 'image/x-icon': '.ico' }[mime] ?? '.bin'}`;
+    fs.mkdirSync(path.join(config.storageDir, rel), { recursive: true });
+    fs.writeFileSync(path.join(config.storageDir, rel, stored), file.buffer, { flag: 'wx' });
+    const sha = crypto.createHash('sha256').update(file.buffer).digest('hex');
+    const name = path.basename(file.originalname || 'file').replace(/[^\w.\- ]+/g, '_').slice(0, 120);
+    const r = await (client ?? this.db.pool).query(`INSERT INTO files(original_name, stored_name, mime_type, size_bytes, sha256, purpose, owner_employee_id, uploaded_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, original_name, mime_type, size_bytes, sha256, purpose, created_at`,
+      [name, path.join(rel, stored), mime, file.buffer.length, sha, purpose, ownerEmployeeId, user?.userId ?? null]);
+    return r.rows[0];
+  }
+  async saveBuffer(buffer: Buffer, name: string, mime: string, purpose: Purpose, ownerEmployeeId: number | null, client?: Q) {
+    const rel = 'generated'; fs.mkdirSync(path.join(config.storageDir, rel), { recursive: true });
+    const stored = path.join(rel, `${crypto.randomUUID()}${path.extname(name)}`);
+    fs.writeFileSync(path.join(config.storageDir, stored), buffer);
+    const r = await (client ?? this.db.pool).query(`INSERT INTO files(original_name, stored_name, mime_type, size_bytes, sha256, purpose, owner_employee_id) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+      [name, stored, mime, buffer.length, crypto.createHash('sha256').update(buffer).digest('hex'), purpose, ownerEmployeeId]);
+    return r.rows[0].id as string;
+  }
+  /** Authorization for downloads. */
+  async open(id: string, user: AuthUser | null) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new NotFoundException();
+    const f = await this.db.one('SELECT * FROM files WHERE id=$1', [id]);
+    if (!f) throw new NotFoundException('File not found');
+    const isPublic = ['logo', 'favicon'].includes(f.purpose);
+    if (!isPublic) {
+      if (!user) throw new ForbiddenException();
+      const own = f.owner_employee_id != null && f.owner_employee_id === user.employeeId;
+      const permByPurpose: Record<string, string[]> = {
+        receipt: ['expenses.read_all'], selfie: ['attendance.manage', 'attendance.read'], audio: ['audio.manage'], document: ['hr.lifecycle', 'employees.write'],
+        payslip: ['payroll.run', 'payroll.lock'], task: ['tasks.manage'], asset_invoice: ['assets.manage'], resume: ['hr.lifecycle'], photo: ['employees.read'],
+      };
+      let ok = own || (permByPurpose[f.purpose] ?? []).some(p => can(user, p));
+      if (!ok && f.purpose === 'audio') ok = !!(await this.db.one(`SELECT 1 FROM audio_clips WHERE file_id=$1 AND status='active' AND (owner_employee_id IS NULL OR owner_employee_id=$2)`, [id, user.employeeId]));
+      if (!ok) throw new ForbiddenException('You are not allowed to open this file');
+    }
+    const full = path.join(config.storageDir, f.stored_name);
+    if (!full.startsWith(path.resolve(config.storageDir)) || !fs.existsSync(full)) throw new NotFoundException('File missing from storage');
+    return { meta: f, path: full };
+  }
+}

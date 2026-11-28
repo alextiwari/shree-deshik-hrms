@@ -1,124 +1,44 @@
 'use client';
-import React, { useState } from 'react';
-import { Plus, FileDown, Upload } from 'lucide-react';
-import Shell from '@/components/Shell';
-import { Page, Card, Table, Tabs, Modal, Form, Badge, Drawer, KV, toast } from '@/components/ui';
-import { Status } from '@/components/status';
-import { api, can, download, fmtD, fmtDT, inr, todayIST } from '@/lib/api';
-import { act, useLoad } from '@/lib/hooks';
+import { useState } from 'react';
+import * as I from 'lucide-react';
+import { AdminPage } from '@/components/AdminPage';
+import { ResourceTable } from '@/components/ResourcePage';
+import { DataTable } from '@/components/DataTable';
+import { FormFields } from '@/components/Form';
+import { Badge, Modal, PageHead, Person, Tabs, Stat, ErrorBox, useLoad, useToast } from '@/components/ui';
+import { post, get, inr, fmtDate, fmtDT, today } from '@/lib/api';
 
-const COND = [['new', 'New'], ['good', 'Good'], ['fair', 'Fair'], ['damaged', 'Damaged'], ['not_working', 'Not working']];
-export default function Assets() {
-  const [tab, setTab] = useState('inventory');
-  const [status, setStatus] = useState('');
-  const [rows, reload] = useLoad<any[]>(`/assets${status ? `?status=${status}` : ''}`, [status]);
-  const [sum, rSum] = useLoad<any>('/assets/summary');
-  const [cats, rCats] = useLoad<any[]>('/assets/categories');
-  const [un] = useLoad<any[]>(tab === 'unreturned' ? '/assets/reports/unreturned' : null, [tab]);
-  const [recs, rRecs] = useLoad<any[]>(tab === 'recoveries' ? '/assets/recoveries' : null, [tab]);
-  const [emps] = useLoad<any>('/employees?pageSize=200'); const [projects] = useLoad<any[]>('/projects');
-  const [open, setOpen] = useState<number | null>(null); const [form, setForm] = useState<any>(null); const [cat, setCat] = useState<any>(null);
-  const [dec, setDec] = useState<any>(null);
-  const write = can('assets.write');
-  const refresh = () => { reload(); rSum(); };
-  const st = (k: string) => sum?.byStatus.find((x: any) => x.status === k)?.n || 0;
-  return (
-    <Shell title="Assets & Inventory">
-      <Page title="Assets & Inventory" sub="Modules 13–14 · issue, acknowledgement, transfer, return, repair and exit clearance"
-        actions={write && <button className="btn primary" onClick={() => setForm({ condition: 'new' })}><Plus size={16} />Add asset</button>}>
-        {sum && <div className="kpis k4">
-          <button className="kpi" onClick={() => { setTab('inventory'); setStatus('in_stock'); }}><b>{st('in_stock')}</b><span className="small muted">In stock</span></button>
-          <button className="kpi" onClick={() => { setTab('inventory'); setStatus('assigned'); }}><b>{st('assigned')}</b><span className="small muted">With employees · {sum.unacknowledged} not acknowledged</span></button>
-          <button className="kpi" onClick={() => { setTab('inventory'); setStatus('in_repair'); }}><b>{st('in_repair')}</b><span className="small muted">In repair · {sum.warrantyExpiring30} warranty ending in 30 days</span></button>
-          <button className="kpi" onClick={() => setTab('recoveries')}><b className={sum.recoveriesPending ? 'bad-t' : ''}>{sum.recoveriesPending}</b><span className="small muted">Recoveries waiting for decision</span></button></div>}
-        <Tabs value={tab} onChange={setTab} tabs={[['inventory', 'Inventory'], ['unreturned', 'Unreturned / exit'], ['recoveries', 'Damage & loss recovery'], ['categories', 'Categories']]} />
-        {tab === 'inventory' && <Card pad={false}><div className="pad">
-          <div className="chips">{[['', 'All'], ['in_stock', 'In stock'], ['assigned', 'Assigned'], ['in_repair', 'In repair'], ['retired', 'Retired'], ['lost', 'Lost']].map(([k, l]) => <button key={k} className={`chip ${status === k ? 'on' : ''}`} onClick={() => setStatus(k)}>{l}</button>)}</div>
-          <Table rows={rows || []} onRow={(r: any) => setOpen(r.id)} filters={[{ key: 'c', label: 'Category', get: (r: any) => r.category }]} cols={[
-            { h: 'Asset', text: (r: any) => `${r.asset_code} ${r.name}`, render: (r: any) => <><b>{r.asset_code}</b> {r.name}<div className="small muted">{[r.brand, r.model, r.serial_no && `SN ${r.serial_no}`, r.imei && `IMEI ${r.imei}`].filter(Boolean).join(' · ')}</div></> },
-            { h: 'Category', key: 'category' }, { h: 'Status', render: (r: any) => <Status s={r.status} />, text: (r: any) => r.status },
-            { h: 'With', text: (r: any) => r.holder_name || '—', render: (r: any) => r.holder_name ? <>{r.holder_name}{r.acknowledged === false && <Badge tone="warn">not acknowledged</Badge>}</> : '—' },
-            { h: 'Condition', key: 'condition' }, { h: 'Project', text: (r: any) => r.project_name || '—' },
-            { h: 'Warranty', text: (r: any) => fmtD(r.warranty_until), sort: (r: any) => r.warranty_until || '' }, { h: 'Cost', right: true, text: (r: any) => inr(r.purchase_cost), sort: (r: any) => Number(r.purchase_cost) }]} /></div></Card>}
-        {tab === 'unreturned' && <Card title="Assets still with people who are leaving, or past their return date"><Table rows={(un || []).map((x: any) => ({ ...x, id: x.assignment_id }))} onRow={(r: any) => setOpen(r.asset_id)} empty="Nothing outstanding 🎉" cols={[
-          { h: 'Employee', text: (r: any) => `${r.full_name} (${r.code})` }, { h: 'Status', render: (r: any) => <Status s={r.employee_status} /> }, { h: 'Asset', text: (r: any) => `${r.asset_code} ${r.name}` },
-          { h: 'Issued', text: (r: any) => fmtD(r.issued_on) }, { h: 'Why listed', render: (r: any) => <Badge tone={r.reason === 'leaving' ? 'bad' : 'warn'}>{r.reason === 'leaving' ? `Leaving ${fmtD(r.approved_last_day || r.requested_last_day)}` : `Return was due ${fmtD(r.expected_return)}`}</Badge> },
-          { h: 'Value', right: true, text: (r: any) => inr(r.purchase_cost) }]} /></Card>}
-        {tab === 'recoveries' && <Card title="Proposed recoveries" right={<span className="small muted">A recovery is never automatic: someone other than the proposer, with authority, approves or waives it. Approved amounts are settled in Full & Final.</span>}>
-          <Table rows={recs || []} empty="No recovery waiting" cols={[{ h: 'Employee', text: (r: any) => `${r.full_name} (${r.code})` }, { h: 'Asset', text: (r: any) => `${r.asset_code} ${r.asset_name}` },
-            { h: 'Proposed', right: true, text: (r: any) => inr(r.recovery_amount) }, { h: 'Reason', key: 'recovery_reason' }, { h: 'Proposed by', key: 'proposed_by_login' },
-            ...(can('assets.recovery.decide') ? [{ h: '', nosort: true, render: (r: any) => <button className="btn sm" onClick={() => setDec({ id: r.id, decision: 'approve', amount: r.recovery_amount, max: r.recovery_amount, comment: '' })}>Decide</button> }] : [])]} /></Card>}
-        {tab === 'categories' && <Card right={write && <button className="btn" onClick={() => setCat({ isActive: true })}><Plus size={16} />Category</button>}>
-          <Table search={false} rows={cats || []} onRow={(c: any) => write && setCat({ id: c.id, name: c.name, trackImei: c.track_imei, isActive: c.is_active })} cols={[{ h: 'Category', key: 'name' }, { h: 'IMEI / serial required', text: (c: any) => (c.track_imei ? 'Yes' : '—') }, { h: 'Active', text: (c: any) => (c.is_active ? 'Yes' : 'No') },
-            { h: 'Assets', right: true, text: (c: any) => sum?.byCategory.find((x: any) => x.name === c.name)?.n ?? 0 }, { h: 'Assigned', right: true, text: (c: any) => sum?.byCategory.find((x: any) => x.name === c.name)?.assigned ?? 0 }]} /></Card>}
-        {open && <AssetDrawer id={open} emps={emps?.rows || []} onClose={() => setOpen(null)} onChanged={refresh} onEdit={(a: any) => setForm({ id: a.id, categoryId: a.category_id, name: a.name, brand: a.brand, model: a.model, serialNo: a.serial_no, imei: a.imei, purchaseDate: a.purchase_date, purchaseCost: a.purchase_cost, vendor: a.vendor, warrantyUntil: a.warranty_until, condition: a.condition, projectId: a.project_id || '', notes: a.notes })} />}
-        {form && <Modal wide title={form.id ? 'Edit asset' : 'Add asset'} onClose={() => setForm(null)} footer={<button className="btn primary" onClick={async () => {
-          const body: any = { ...form }; delete body.id; Object.keys(body).forEach((k) => (body[k] === '' || body[k] == null) && delete body[k]);
-          if (await act(() => (form.id ? api(`/assets/${form.id}`, { method: 'PUT', body }) : api('/assets', { body })), 'Saved', toast, refresh)) setForm(null);
-        }}>Save</button>}><Form value={form} onChange={setForm} cols={3} fields={[{ k: 'categoryId', label: 'Category', type: 'select', num: true, req: true, options: (cats || []).filter((c: any) => c.is_active).map((c: any) => [c.id, c.name]) },
-          { k: 'name', label: 'Name', req: true }, { k: 'brand', label: 'Brand' }, { k: 'model', label: 'Model' }, { k: 'serialNo', label: 'Serial no.' }, { k: 'imei', label: 'IMEI (phones / SIM devices)' },
-          { k: 'purchaseDate', label: 'Purchase date', type: 'date' }, { k: 'purchaseCost', label: 'Purchase cost ₹', type: 'number' }, { k: 'vendor', label: 'Vendor' }, { k: 'warrantyUntil', label: 'Warranty until', type: 'date' },
-          { k: 'condition', label: 'Condition', type: 'select', empty: false, options: COND }, { k: 'projectId', label: 'Project (if kept at a site)', type: 'select', num: true, options: (projects || []).map((p: any) => [p.id, p.name]) },
-          { k: 'notes', label: 'Notes', type: 'textarea', full: true }]} /></Modal>}
-        {cat && <Modal title={cat.id ? 'Edit category' : 'New category'} onClose={() => setCat(null)} footer={<button className="btn primary" onClick={async () => { if (await act(() => (cat.id ? api(`/assets/categories/${cat.id}`, { method: 'PUT', body: { name: cat.name, trackImei: !!cat.trackImei, isActive: !!cat.isActive } }) : api('/assets/categories', { body: { name: cat.name, trackImei: !!cat.trackImei } })), 'Saved', toast, rCats)) setCat(null); }}>Save</button>}>
-          <Form value={cat} onChange={setCat} cols={1} fields={[{ k: 'name', label: 'Name (e.g. Laptop, Mobile, SIM, Vehicle, ID card, Tools)', req: true }, { k: 'trackImei', label: 'Needs IMEI or serial number', type: 'check' }, { k: 'isActive', label: 'Active', type: 'check' }]} /></Modal>}
-        {dec && <Modal title="Recovery decision" onClose={() => setDec(null)} footer={<button className="btn primary" onClick={async () => { if (await act(() => api(`/assets/assignments/${dec.id}/recovery`, { body: { decision: dec.decision, comment: dec.comment, amount: dec.decision === 'approve' ? Number(dec.amount) : undefined } }), 'Decision recorded – employee informed', toast, () => { rRecs(); rSum(); })) setDec(null); }}>Save decision</button>}>
-          <div className="alert warn">Deductions from wages for damage or loss are allowed only within the limits of applicable law and after the employee has been heard. Record the basis below.</div>
-          <Form value={dec} onChange={setDec} cols={1} fields={[{ k: 'decision', label: 'Decision', type: 'select', empty: false, options: [['approve', 'Approve recovery'], ['waive', 'Waive (no recovery)']] },
-            ...(dec.decision === 'approve' ? [{ k: 'amount', label: `Amount ₹ (max ${inr(dec.max)})`, type: 'number' }] : []), { k: 'comment', label: 'Reason / basis', type: 'textarea', req: true }]} /></Modal>}
-      </Page>
-    </Shell>
-  );
+function Action({ a, kind, onClose, onDone }: any) {
+  const [v, setV] = useState<any>({ issue_condition: 'good', return_condition: 'good', condition: 'good', sent_on: today(), returned_on: today() }); const [err, setErr] = useState<any>(null);
+  const F: any = {
+    assign: [{ name: 'employee_id', label: 'Issue to employee', type: 'select', source: '/employees', sourceLabel: (e: any) => `${e.full_name} (${e.employee_code})`, required: true }, { name: 'issue_condition', label: 'Condition at issue', type: 'select', options: [['new', 'New'], ['good', 'Good'], ['fair', 'Fair'], ['damaged', 'Damaged']] }, { name: 'project_id', label: 'Project', type: 'select', source: '/m/projects' }, { name: 'site_id', label: 'Site', type: 'select', source: '/m/sites' }, { name: 'notes', label: 'Notes', type: 'textarea' }],
+    return: [{ name: 'return_condition', label: 'Condition at return', type: 'select', options: [['good', 'Good'], ['fair', 'Fair'], ['damaged', 'Damaged'], ['lost', 'Lost']] }, { name: 'notes', label: 'Notes', type: 'textarea' }],
+    transfer: [{ name: 'to_employee_id', label: 'Transfer to', type: 'select', source: '/employees', sourceLabel: (e: any) => `${e.full_name} (${e.employee_code})`, required: true }, { name: 'condition', label: 'Condition', type: 'select', options: [['good', 'Good'], ['fair', 'Fair'], ['damaged', 'Damaged']] }, { name: 'notes', label: 'Notes', type: 'textarea' }],
+    repair: [{ name: 'sent_on', label: 'Sent on', type: 'date' }, { name: 'vendor', label: 'Vendor / service centre' }, { name: 'issue', label: 'Issue', type: 'textarea', required: true }, { name: 'cost', label: 'Estimated cost', type: 'number' }],
+    'repair-complete': [{ name: 'returned_on', label: 'Returned on', type: 'date' }, { name: 'cost', label: 'Final cost', type: 'number' }, { name: 'condition', label: 'Condition', type: 'select', options: [['good', 'Good'], ['fair', 'Fair'], ['damaged', 'Damaged'], ['scrapped', 'Scrap / retire']] }],
+  };
+  return <Modal title={`${kind.replace('-', ' ')} – ${a.name} (${a.asset_code})`} onClose={onClose} footer={<button className="btn primary" onClick={async () => { try { await post(`/assets/${a.id}/${kind}`, v); onDone(); } catch (e) { setErr(e); } }}>Confirm</button>}>
+    <ErrorBox e={err} /><FormFields fields={F[kind]} value={v} onChange={setV} />{kind === 'assign' && <div className="note mt">The employee is notified and must acknowledge receipt in the app (digital acknowledgement).</div>}</Modal>;
 }
 
-function AssetDrawer({ id, emps, onClose, onChanged, onEdit }: any) {
-  const [a, reload] = useLoad<any>(`/assets/${id}`, [id]);
-  const [m, setM] = useState<any>(null);
-  const write = can('assets.write');
-  if (!a) return <Drawer title="Loading…" onClose={onClose} />;
-  const open = a.assignments.find((x: any) => !x.returned_on && !x.closed_reason);
-  const done = () => { reload(); onChanged(); setM(null); };
-  const send = (path: string, body: any, ok: string) => act(() => api(`/assets/${id}/${path}`, { body }), ok, toast, done);
-  return (
-    <Drawer title={`${a.asset_code} · ${a.name}`} sub={a.category} onClose={onClose}>
-      <div className="row mb"><Status s={a.status} /><Badge tone="muted">{a.condition}</Badge>{a.holder_name && <span className="small">with <b>{a.holder_name}</b></span>}</div>
-      <KV cols={3} items={[['Brand / model', [a.brand, a.model].filter(Boolean).join(' ') || '—'], ['Serial', a.serial_no], ['IMEI', a.imei], ['Purchased', fmtD(a.purchase_date)], ['Cost', inr(a.purchase_cost)], ['Vendor', a.vendor],
-        ['Warranty until', fmtD(a.warranty_until)], ['Project / site', [a.project_name, a.site_name].filter(Boolean).join(' · ') || '—'], ['Repair cost so far', inr(a.repairCost)]]} />
-      {write && <div className="row mt wrap">
-        {a.status === 'in_stock' && <button className="btn primary sm" onClick={() => setM({ k: 'issue', employeeId: '', condition: a.condition === 'new' ? 'new' : 'good', issuedOn: todayIST() })}>Issue to employee</button>}
-        {a.status === 'assigned' && <><button className="btn sm" onClick={() => setM({ k: 'transfer', employeeId: '', condition: a.condition, issuedOn: todayIST() })}>Transfer</button>
-          <button className="btn primary sm" onClick={() => setM({ k: 'return', condition: 'good', returnedOn: todayIST() })}>Receive back</button></>}
-        {['in_stock', 'in_repair'].includes(a.status) && <button className="btn sm" onClick={() => setM({ k: 'repair', action: a.status === 'in_repair' ? 'in' : 'out', note: '', condition: 'good' })}>{a.status === 'in_repair' ? 'Back from repair' : 'Send for repair'}</button>}
-        {!['retired', 'lost'].includes(a.status) && <button className="btn sm" onClick={() => setM({ k: 'lost', note: '' })}>Mark lost</button>}
-        {['in_stock', 'in_repair'].includes(a.status) && <button className="btn sm" onClick={() => setM({ k: 'retire', note: '' })}>Retire</button>}
-        <button className="btn sm" onClick={() => onEdit(a)}>Edit</button>
-        <label className="btn sm"><Upload size={14} />Invoice<input hidden type="file" accept=".pdf,image/png,image/jpeg" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; const fd = new FormData(); fd.append('file', f); await act(() => api(`/assets/${id}/invoice`, { form: fd }), 'Invoice saved', toast, done); }} /></label>
-      </div>}
-      {a.invoice_name && <button className="file mt" onClick={() => download(`/assets/${id}/invoice`, a.invoice_name).catch((e) => toast(e.message, 'bad'))}><FileDown size={16} /><span>{a.invoice_name}</span></button>}
-      {open && !open.acknowledged_at && <div className="alert warn mt">Waiting for {open.full_name} to acknowledge receipt in the app.</div>}
-      <h3 className="mt">Custody history</h3>
-      <Table search={false} rows={a.assignments} empty="Never issued" cols={[{ h: 'Employee', text: (x: any) => x.full_name }, { h: 'Issued', text: (x: any) => `${fmtD(x.issued_on)} · ${x.issue_condition}` },
-        { h: 'Acknowledged', text: (x: any) => (x.acknowledged_at ? fmtDT(x.acknowledged_at) : '—') }, { h: 'Closed', text: (x: any) => (x.closed_reason ? `${x.closed_reason} ${fmtD(x.returned_on)} · ${x.return_condition || ''}` : 'Open') },
-        { h: 'Recovery', render: (x: any) => (x.recovery_status === 'none' ? '—' : <><Status s={x.recovery_status} /> {inr(x.recovery_amount)}</>) }]} />
-      <h3 className="mt">Events</h3>
-      <ul className="chain">{a.events.map((e: any) => <li key={e.id} className="approved"><b>{e.event.replace(/_/g, ' ')}</b> · {e.login} · <span className="small muted">{fmtDT(e.at)}</span>
-        {e.cost != null && <span className="small"> · {inr(e.cost)}</span>}{e.detail?.note && <div className="small">{e.detail.note}</div>}</li>)}</ul>
-      {m && <Modal title={{ issue: 'Issue asset', transfer: 'Transfer to another employee', return: 'Receive asset back', repair: m.action === 'out' ? 'Send for repair' : 'Back from repair', lost: 'Mark as lost', retire: 'Retire asset' }[m.k as string]} onClose={() => setM(null)}
-        footer={<button className="btn primary" onClick={() => {
-          const { k, ...b } = m; Object.keys(b).forEach((x) => (b[x] === '' || b[x] == null) && delete b[x]);
-          if (b.recoveryAmount) b.recoveryAmount = Number(b.recoveryAmount); if (b.cost) b.cost = Number(b.cost);
-          send(k, b, 'Saved');
-        }}>Save</button>}>
-        {['issue', 'transfer'].includes(m.k) && <Form value={m} onChange={setM} fields={[{ k: 'employeeId', label: 'Employee', type: 'select', num: true, req: true, options: emps.filter((e: any) => e.status !== 'Exited').map((e: any) => [e.id, `${e.full_name} (${e.code})`]) },
-          { k: 'issuedOn', label: 'Date', type: 'date' }, { k: 'condition', label: 'Condition when issued', type: 'select', empty: false, options: COND }, { k: 'expectedReturn', label: 'Return by (optional)', type: 'date' }, { k: 'note', label: 'Note (accessories etc.)', full: true }]} />}
-        {m.k === 'return' && <><Form value={m} onChange={setM} fields={[{ k: 'returnedOn', label: 'Date received', type: 'date' }, { k: 'condition', label: 'Condition', type: 'select', empty: false, options: COND },
-          { k: 'nextStatus', label: 'Then', type: 'select', options: [['in_stock', 'Back to stock'], ['in_repair', 'Send to repair'], ['retired', 'Retire']] }, { k: 'note', label: 'Note' },
-          { k: 'recoveryAmount', label: 'Propose recovery ₹ (optional)', type: 'number' }, { k: 'recoveryReason', label: 'Recovery reason', full: true }]} />
-          <p className="small muted">A proposed recovery is only a proposal – management decides it under “Damage & loss recovery”.</p></>}
-        {m.k === 'repair' && <Form value={m} onChange={setM} fields={[{ k: 'vendor', label: 'Repair vendor' }, { k: 'cost', label: 'Cost ₹', type: 'number' }, ...(m.action === 'in' ? [{ k: 'condition', label: 'Condition after repair', type: 'select', empty: false, options: COND }] : []), { k: 'note', label: 'What was done / problem', req: true, full: true }]} />}
-        {m.k === 'lost' && <Form value={m} onChange={setM} fields={[{ k: 'note', label: 'What happened', req: true, full: true }, ...(open ? [{ k: 'recoveryAmount', label: 'Propose recovery ₹ (optional)', type: 'number' }, { k: 'recoveryReason', label: 'Recovery reason' }] : [])]} />}
-        {m.k === 'retire' && <Form value={m} onChange={setM} cols={1} fields={[{ k: 'note', label: 'Reason (scrapped, sold…)' }]} />}
-      </Modal>}
-    </Drawer>
-  );
+function Assets() {
+  const toast = useToast(); const [tab, setTab] = useState('inventory'); const [act, setAct] = useState<any>(null); const [hist, setHist] = useState<any>(null); const [k, setK] = useState(0);
+  const sum = useLoad<any[]>('/assets-summary', [k]); const unret = useLoad<any[]>(tab === 'clearance' ? '/assets-report/unreturned' : null, [tab]);
+  const tot = (f: string) => (sum.data ?? []).reduce((a, x) => a + Number(x[f]), 0);
+  return <>
+    <PageHead title="Asset Inventory" sub="Laptops, mobiles, SIMs, tablets, vehicles, ID cards, tools — issue, acknowledgement, transfer, repair, return and exit clearance" />
+    <div className="grid g4 mb"><Stat icon={<I.Package size={20} />} label="Total assets" value={tot('total')} color="var(--c-secondary)" /><Stat icon={<I.UserCheck size={20} />} label="Issued" value={tot('assigned')} /><Stat icon={<I.Warehouse size={20} />} label="In stock" value={tot('in_stock')} color="var(--c-success)" /><Stat icon={<I.Wrench size={20} />} label="In repair" value={tot('in_repair')} color="var(--c-warning)" sub={`Inventory value ${inr(tot('value'))}`} /></div>
+    <Tabs tabs={[['inventory', 'Inventory'], ['categories', 'Categories'], ['clearance', 'Exit clearance / unreturned']]} value={tab} onChange={setTab} />
+    {tab === 'inventory' && <ResourceTable key={k} resource="assets" title="Asset" writePerm={['assets.manage']} canDelete={false} defaults={{ condition: 'new' }}
+      cols={[{ key: 'asset_code', label: 'Asset', render: r => <div><b>{r.name}</b><div className="small muted mono">{r.asset_code}</div></div> }, { key: 'category_name', label: 'Category', render: r => <Badge c="b-navy">{r.category_name}</Badge> }, { key: 'serial_no', label: 'Serial / IMEI / Reg.', render: r => <span className="mono small">{r.serial_no ?? ''}{r.imei ? ` · ${r.imei}` : ''}{r.registration_no ? ` · ${r.registration_no}` : ''}{r.phone_number ? ` · ${r.phone_number}` : ''}</span> },
+        { key: 'custodian', label: 'Custodian', render: r => r.custodian?.trim() ? <Person name={r.custodian} sub={r.employee_code} /> : <span className="muted">—</span> }, { key: 'condition', label: 'Condition', render: r => <Badge s={r.condition} /> }, { key: 'status', label: 'Status', render: r => <Badge s={r.status} /> }, { key: 'warranty_until', label: 'Warranty', render: r => fmtDate(r.warranty_until) }]}
+      rowActions={(r) => <>{r.status === 'in_stock' && <button className="btn sm" onClick={() => setAct({ a: r, kind: 'assign' })}>Issue</button>}{r.status === 'assigned' && <><button className="btn sm" onClick={() => setAct({ a: r, kind: 'transfer' })}>Transfer</button><button className="btn sm" onClick={() => setAct({ a: r, kind: 'return' })}>Return</button></>}{r.status === 'in_stock' && <button className="btn sm ghost" onClick={() => setAct({ a: r, kind: 'repair' })}><I.Wrench size={13} /></button>}{r.status === 'in_repair' && <button className="btn sm" onClick={() => setAct({ a: r, kind: 'repair-complete' })}>Repaired</button>}<button className="btn sm ghost" onClick={async () => setHist({ a: r, h: await get(`/assets/${r.id}/history`) })}><I.History size={13} /></button></>}
+      fields={[{ name: 'asset_code', label: 'Asset ID', required: true }, { name: 'category_id', label: 'Category', type: 'select', source: '/m/asset_categories', required: true }, { name: 'name', label: 'Name', required: true }, { name: 'brand', label: 'Brand' }, { name: 'model', label: 'Model' }, { name: 'serial_no', label: 'Serial number' }, { name: 'imei', label: 'IMEI' }, { name: 'phone_number', label: 'SIM / phone number' }, { name: 'registration_no', label: 'Vehicle registration' }, { name: 'purchase_date', label: 'Purchase date', type: 'date' }, { name: 'purchase_cost', label: 'Purchase cost', type: 'number' }, { name: 'warranty_until', label: 'Warranty until', type: 'date' }, { name: 'condition', label: 'Condition', type: 'select', options: [['new', 'New'], ['good', 'Good'], ['fair', 'Fair'], ['damaged', 'Damaged']] }, { name: 'notes', label: 'Notes', type: 'textarea' }]} />}
+    {tab === 'categories' && <ResourceTable resource="asset_categories" title="Category" writePerm={['assets.manage']} defaults={{ is_active: true }} cols={[{ key: 'code', label: 'Code' }, { key: 'name', label: 'Name' }]} fields={[{ name: 'code', label: 'Code', required: true }, { name: 'name', label: 'Name', required: true }, { name: 'is_active', label: 'Active', type: 'bool' }]} />}
+    {tab === 'clearance' && <div className="card"><div className="card-b note" style={{ margin: 14 }}>Employees on notice or exited who still hold company assets. Exit settlement is blocked until these are returned (or an authorized override is recorded).</div><DataTable rows={unret.data} cols={[{ key: 'employee_name', label: 'Employee', render: r => <Person name={r.employee_name} sub={r.employee_code} /> }, { key: 'employee_status', label: 'Status', render: r => <Badge s={r.employee_status} /> }, { key: 'name', label: 'Asset', render: r => `${r.name} (${r.asset_code})` }, { key: 'category', label: 'Category' }, { key: 'issued_at', label: 'Issued', render: r => fmtDate(r.issued_at) }]} empty="No unreturned assets for leaving employees" /></div>}
+    {act && <Action {...act} onClose={() => setAct(null)} onDone={() => { setAct(null); toast('Asset updated'); setK(x => x + 1); }} />}
+    {hist && <Modal size="lg" title={`History – ${hist.a.name}`} onClose={() => setHist(null)}><h3 className="mb">Custody</h3>{hist.h.assignments.map((x: any) => <div key={x.id} className="kv"><span><b>{x.employee_name}</b> ({x.employee_code})<div className="small muted">Issued {fmtDT(x.issued_at)} by {x.issued_by_email ?? '—'} · {x.acknowledged_at ? `acknowledged ${fmtDT(x.acknowledged_at)}` : 'not acknowledged'}</div></span><span className="small">{x.returned_at ? `Returned ${fmtDate(x.returned_at)} (${x.return_condition})` : <Badge s="assigned">current</Badge>}</span></div>)}
+      <h3 className="mt mb">Repairs</h3>{hist.h.repairs.length ? hist.h.repairs.map((r: any) => <div key={r.id} className="kv"><span>{r.issue}<div className="small muted">{r.vendor} · sent {fmtDate(r.sent_on)}{r.returned_on && ` · back ${fmtDate(r.returned_on)}`}</div></span><b>{inr(r.cost)}</b></div>) : <div className="muted small">No repairs</div>}</Modal>}
+  </>;
 }
+export default function Page() { return <AdminPage><Assets /></AdminPage>; }

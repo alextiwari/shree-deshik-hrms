@@ -1,0 +1,24 @@
+✔ login / authentication (950.753913ms)
+✔ role-based permissions (35.537997ms)
+✔ employee creation and editing (auto ID, login, salary authorization, audit) (556.501011ms)
+✔ GPS consent is required, geofence evaluated, tracking stops after punch-out (52.66913ms)
+✔ different working-hour policies per employee (no fixed 8 hours) (15.088803ms)
+✔ attendance correction request → manager approval updates attendance (24.898945ms)
+✔ multi-level sequential leave approval, balance, attendance calendar, notifications (61.013489ms)
+✔ half-day, hourly permission, late-arrival permission, rejection, insufficient balance (44.233419ms)
+✔ parallel approval workflow (configurable) (39.532562ms)
+✔ expense: bill upload, multi-level approval with verified amount, payments, duplicate prevention, ledgers, downloads (181.575261ms)
+✔ salary calculation, maker-checker approval, locking, payslip generation & download (221.496145ms)
+✔ policy versioning: effective dates, preview, approval, no retroactive change to locked payroll (44.494549ms)
+✔ asset assignment, acknowledgement, transfer, return, repair, exit clearance (51.444709ms)
+✔ ringtone uploads, employee preferences, reminder scheduling (48.711088ms)
+✔ branding, logo upload and theme changes apply without code changes (30.264031ms)
+✔ tasks, work logs, dashboard KPIs, reports export (112.629921ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2538.742554

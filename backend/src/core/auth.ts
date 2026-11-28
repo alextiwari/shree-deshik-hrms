@@ -1,0 +1,46 @@
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetadata, UnauthorizedException, createParamDecorator } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import jwt from 'jsonwebtoken';
+import { config } from './config';
+import { Db } from './db';
+import { hasPermission } from '@sdi/shared';
+
+export interface AuthUser { userId: number; email: string; role: string; permissions: string[]; employeeId: number | null; departmentId: number | null; siteId: number | null }
+export const PUBLIC = 'public'; export const PERMS = 'perms';
+export const Public = () => SetMetadata(PUBLIC, true);
+/** Requires ANY of the listed permissions. */
+export const Perm = (...p: string[]) => SetMetadata(PERMS, p);
+export const User = createParamDecorator((_: unknown, ctx: ExecutionContext) => ctx.switchToHttp().getRequest().user as AuthUser);
+
+export function signToken(userId: number) { return jwt.sign({ sub: userId }, config.jwtSecret, { expiresIn: config.jwtTtl as any, issuer: 'sdi-hrms' }); }
+
+@Injectable()
+export class AuthGuard implements CanActivate {
+  constructor(private reflector: Reflector, private db: Db) {}
+  async canActivate(ctx: ExecutionContext) {
+    const isPublic = this.reflector.getAllAndOverride<boolean>(PUBLIC, [ctx.getHandler(), ctx.getClass()]);
+    if (isPublic) return true;
+    const req = ctx.switchToHttp().getRequest();
+    const h: string = req.headers.authorization || '';
+    const token = h.startsWith('Bearer ') ? h.slice(7) : (req.query?.access_token as string | undefined);
+    if (!token) throw new UnauthorizedException('Login required');
+    let sub: number;
+    try { sub = Number((jwt.verify(token, config.jwtSecret, { issuer: 'sdi-hrms' }) as any).sub); } catch { throw new UnauthorizedException('Session expired, please log in again'); }
+    const u = await this.db.one(`SELECT u.id, u.email, u.is_active, u.employee_id, r.key role, r.permissions, e.department_id, e.site_id
+      FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [sub]);
+    if (!u || !u.is_active) throw new UnauthorizedException('Account disabled');
+    req.user = { userId: u.id, email: u.email, role: u.role, permissions: u.permissions, employeeId: u.employee_id, departmentId: u.department_id, siteId: u.site_id } as AuthUser;
+    const need = this.reflector.getAllAndOverride<string[]>(PERMS, [ctx.getHandler(), ctx.getClass()]);
+    if (need?.length && !need.some(p => hasPermission(u.permissions, p))) throw new ForbiddenException('You do not have permission for this action');
+    return true;
+  }
+}
+export function can(u: AuthUser, p: string) { return hasPermission(u.permissions, p); }
+export function requireEmployee(u: AuthUser): number { if (!u.employeeId) throw new ForbiddenException('This account is not linked to an employee profile'); return u.employeeId; }
+
+/** SQL fragment limiting employee visibility for scoped roles (Site Manager → own site; Department Head → own department). alias = employees table alias */
+export function scopeFilter(u: AuthUser, alias: string, params: any[]): string {
+  if (u.permissions.includes('*') || !['site_manager', 'department_head'].includes(u.role)) return 'TRUE';
+  if (u.role === 'site_manager') { params.push(u.siteId, u.employeeId); return `(${alias}.site_id = $${params.length - 1} OR ${alias}.reporting_manager_id = $${params.length})`; }
+  params.push(u.departmentId, u.employeeId); return `(${alias}.department_id = $${params.length - 1} OR ${alias}.reporting_manager_id = $${params.length})`;
+}

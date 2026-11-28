@@ -1,0 +1,242 @@
+
+> shree-deshik-infra-hrms@1.0.0-preview test:unit
+> npm test -w payroll-engine -w gps-services -w notification-engine -w theme-builder -w audio-studio
+
+
+> @sdi/payroll-engine@1.0.0 test
+> tsx --test test/*.test.ts
+
+TAP version 13
+# Subtest: no fixed 8-hour rule: requirement comes from shift / employee / policy
+ok 1 - no fixed 8-hour rule: requirement comes from shift / employee / policy
+  ---
+  duration_ms: 0.964802
+  type: 'test'
+  ...
+# Subtest: half day / absent thresholds and late detection
+ok 2 - half day / absent thresholds and late detection
+  ---
+  duration_ms: 0.265373
+  type: 'test'
+  ...
+# Subtest: overtime only beyond required + minimum
+ok 3 - overtime only beyond required + minimum
+  ---
+  duration_ms: 0.120153
+  type: 'test'
+  ...
+# Subtest: overnight shift
+ok 4 - overnight shift
+  ---
+  duration_ms: 0.09738
+  type: 'test'
+  ...
+# Subtest: monthly calendar basis: full month = full salary; LOP for absent and unpaid leave
+ok 5 - monthly calendar basis: full month = full salary; LOP for absent and unpaid leave
+  ---
+  duration_ms: 1.140317
+  type: 'test'
+  ...
+# Subtest: late penalty: half-day after every 3 lates
+ok 6 - late penalty: half-day after every 3 lates
+  ---
+  duration_ms: 0.264811
+  type: 'test'
+  ...
+# Subtest: daily wage worker with paid holidays and per-km allowance with limit
+ok 7 - daily wage worker with paid holidays and per-km allowance with limit
+  ---
+  duration_ms: 0.263442
+  type: 'test'
+  ...
+# Subtest: statutory PF/ESI/PT when enabled, deduction cap warning
+ok 8 - statutory PF/ESI/PT when enabled, deduction cap warning
+  ---
+  duration_ms: 0.215042
+  type: 'test'
+  ...
+# Subtest: reimbursement through payroll is added once and outside deduction cap
+ok 9 - reimbursement through payroll is added once and outside deduction cap
+  ---
+  duration_ms: 0.219071
+  type: 'test'
+  ...
+# Subtest: policy validators reject bad config
+ok 10 - policy validators reject bad config
+  ---
+  duration_ms: 0.819668
+  type: 'test'
+  ...
+1..10
+# tests 10
+# suites 0
+# pass 10
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 157.128601
+
+> @sdi/gps-services@1.0.0 test
+> tsx --test test/*.test.ts
+
+TAP version 13
+# Subtest: haversine ~111km per degree latitude
+ok 1 - haversine ~111km per degree latitude
+  ---
+  duration_ms: 0.694052
+  type: 'test'
+  ...
+# Subtest: geofence inside/outside
+ok 2 - geofence inside/outside
+  ---
+  duration_ms: 0.166811
+  type: 'test'
+  ...
+# Subtest: route distance ignores inaccurate and jitter points
+ok 3 - route distance ignores inaccurate and jitter points
+  ---
+  duration_ms: 0.193305
+  type: 'test'
+  ...
+# Subtest: freshness is honest
+ok 4 - freshness is honest
+  ---
+  duration_ms: 0.11614
+  type: 'test'
+  ...
+# Subtest: site visit detection
+ok 5 - site visit detection
+  ---
+  duration_ms: 0.450198
+  type: 'test'
+  ...
+# Subtest: coordinate validation rejects null island
+ok 6 - coordinate validation rejects null island
+  ---
+  duration_ms: 0.093277
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 142.922732
+
+> @sdi/notification-engine@1.0.0 test
+> tsx --test test/*.test.ts
+
+TAP version 13
+# Subtest: reminders use the employee shift (10:00 IST → 09:50 IST = 04:20Z)
+ok 1 - reminders use the employee shift (10:00 IST → 09:50 IST = 04:20Z)
+  ---
+  duration_ms: 0.869994
+  type: 'test'
+  ...
+# Subtest: approved leave suppresses reminders
+ok 2 - approved leave suppresses reminders
+  ---
+  duration_ms: 0.133845
+  type: 'test'
+  ...
+# Subtest: greeting slots
+ok 3 - greeting slots
+  ---
+  duration_ms: 0.105281
+  type: 'test'
+  ...
+# Subtest: clip resolution order
+ok 4 - clip resolution order
+  ---
+  duration_ms: 0.175456
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 140.638524
+
+> @sdi/theme-builder@1.0.0 test
+> tsx --test test/*.test.ts
+
+TAP version 13
+# Subtest: brand themes are valid with good contrast
+ok 1 - brand themes are valid with good contrast
+  ---
+  duration_ms: 1.024356
+  type: 'test'
+  ...
+# Subtest: invalid colours rejected
+ok 2 - invalid colours rejected
+  ---
+  duration_ms: 0.103735
+  type: 'test'
+  ...
+# Subtest: contrast math
+ok 3 - contrast math
+  ---
+  duration_ms: 0.148329
+  type: 'test'
+  ...
+# Subtest: exports
+ok 4 - exports
+  ---
+  duration_ms: 0.228519
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 136.617946
+
+> @sdi/audio-studio@1.0.0 test
+> tsx --test test/*.test.ts
+
+TAP version 13
+# Subtest: generated tone is a valid WAV with correct duration
+ok 1 - generated tone is a valid WAV with correct duration
+  ---
+  duration_ms: 4.499702
+  type: 'test'
+  ...
+# Subtest: rejects non-audio
+ok 2 - rejects non-audio
+  ---
+  duration_ms: 0.234183
+  type: 'test'
+  ...
+# Subtest: mp3 detection
+ok 3 - mp3 detection
+  ---
+  duration_ms: 0.163521
+  type: 'test'
+  ...
+# Subtest: manifest excludes inactive clips
+ok 4 - manifest excludes inactive clips
+  ---
+  duration_ms: 0.200896
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 162.467323
