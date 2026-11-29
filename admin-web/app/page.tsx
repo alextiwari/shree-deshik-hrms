@@ -1,14 +1,20 @@
 'use client';
 import Link from 'next/link';
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { DrillDown, DrillKey, filterDaily } from '@/components/DrillDown';
 import * as I from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, BarChart, Bar, CartesianGrid } from 'recharts';
 import { AdminPage } from '@/components/AdminPage';
-import { Stat, Badge, PageHead, useLoad } from '@/components/ui';
+import { Stat, Badge, PageHead, Person, useLoad } from '@/components/ui';
 import { inr, fmtDT, fmtDate } from '@/lib/api';
 
 function Dashboard() {
   const { data: d } = useLoad<any>('/dashboard');
   const { data: daily } = useLoad<any[]>('/attendance/daily');
+  const [drill, setDrill] = useState<DrillKey | null>(null); const router = useRouter();
+  const open = (k: DrillKey) => () => setDrill(k);
+  const notOut = daily ? filterDaily(daily, 'not_punched_out').length : 0;
   if (!d) return <div className="empty">Loading dashboard…</div>;
   const pct = d.total_employees ? Math.round(d.present / Math.max(1, d.total_employees - d.off_today) * 100) : 0;
   return <>
@@ -16,15 +22,17 @@ function Dashboard() {
       <Link className="btn" href="/reports/"><I.BarChart3 size={15} />Reports</Link><Link className="btn primary" href="/employees/?new=1"><I.UserPlus size={15} />Add Employee</Link>
     </PageHead>
     <div className="grid g4">
-      <Stat icon={<I.Users size={20} />} label="Total employees" value={d.total_employees} sub={`${d.off_today} on weekly off / holiday today`} color="var(--c-secondary)" />
-      <Stat icon={<I.UserCheck size={20} />} label="Present today" value={d.present} sub={<><b style={{ color: 'var(--c-success)' }}>{pct}%</b> attendance · {d.half_day} half-day</>} color="var(--c-success)" />
-      <Stat icon={<I.UserX size={20} />} label="Absent" value={d.absent} sub="No punch & no approved leave" color="var(--c-danger)" />
-      <Stat icon={<I.Plane size={20} />} label="On leave" value={d.on_leave} sub="Approved leave today" color="#2563EB" />
-      <Stat icon={<I.AlarmClock size={20} />} label="Late arrivals" value={d.late} sub="Beyond grace, not covered by permission" color="var(--c-warning)" />
-      <Stat icon={<I.HardHat size={20} />} label="Currently working" value={d.currently_working} sub="Punched in, not yet out" />
-      <Stat icon={<I.Navigation size={20} />} label="Active GPS sessions" value={d.gps_sessions} sub="Consented work-session tracking" color="#0E9384" />
-      <Stat icon={<I.Inbox size={20} />} label="Pending approvals" value={d.pending_approvals.total} sub={`${d.pending_approvals.leave} leave · ${d.pending_approvals.expense} expense · ${d.pending_approvals.correction} correction`} color="#9333EA" />
+      <Stat icon={<I.Users size={20} />} label="Total employees" value={d.total_employees} onClick={open('total')} sub={`${d.off_today} on weekly off / holiday today`} color="var(--c-secondary)" />
+      <Stat icon={<I.UserCheck size={20} />} label="Present today" value={d.present} onClick={open('present')} sub={<><b style={{ color: 'var(--c-success)' }}>{pct}%</b> attendance · {d.half_day} half-day</>} color="var(--c-success)" />
+      <Stat icon={<I.UserX size={20} />} label="Absent" value={d.absent} onClick={open('absent')} sub="No punch & no approved leave" color="var(--c-danger)" />
+      <Stat icon={<I.Plane size={20} />} label="On leave" value={d.on_leave} onClick={open('on_leave')} sub="Approved leave today" color="#2563EB" />
+      <Stat icon={<I.AlarmClock size={20} />} label="Late arrivals" value={d.late} onClick={open('late')} sub="Beyond grace, not covered by permission" color="var(--c-warning)" />
+      <Stat icon={<I.HardHat size={20} />} label="Currently working" value={d.currently_working} onClick={open('working')} sub="Punched in, not yet out" />
+      <Stat icon={<I.Navigation size={20} />} label="Active GPS sessions" value={d.gps_sessions} onClick={() => router.push('/gps/')} sub="Consented work-session tracking" color="#0E9384" />
+      <Stat icon={<I.Inbox size={20} />} label="Pending approvals" value={d.pending_approvals.total} onClick={() => router.push('/approvals/')} sub={`${d.pending_approvals.leave} leave · ${d.pending_approvals.expense} expense · ${d.pending_approvals.correction} correction`} color="#9333EA" />
     </div>
+    {notOut > 0 && <div className="card mt click-banner" onClick={open('not_punched_out')} role="button" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 10, borderColor: 'var(--c-warning)', cursor: 'pointer' }}>
+      <I.BellRing size={18} color="var(--c-warning)" /><b>{notOut} employee{notOut > 1 ? 's' : ''} still punched in after shift end</b><span className="muted small">— see names, reasons and “still working” replies</span><I.ChevronRight size={16} style={{ marginLeft: 'auto' }} /></div>}
     <div className="grid g3 mt">
       <div className="card span2"><div className="card-h"><h3>Attendance – last 14 days</h3><span className="muted small">employees punched in per day</span></div>
         <div className="card-b" style={{ height: 250 }}><ResponsiveContainer><AreaChart data={d.attendance_trend.map((x: any) => ({ ...x, label: x.date.slice(5) }))}>
@@ -53,9 +61,10 @@ function Dashboard() {
     </div>
     <div className="card mt"><div className="card-h"><h3>Today’s attendance register</h3><Link href="/attendance/" className="muted small">Full register →</Link></div>
       <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Employee</th><th>Site</th><th>Status</th><th>In</th><th>Out</th><th>Geofence</th><th className="num">Late</th></tr></thead><tbody>
-        {(daily ?? []).slice(0, 8).map(r => <tr key={r.id}><td><b>{r.name}</b> <span className="muted small">{r.employee_code}</span></td><td className="muted">{r.site ?? '—'}</td><td><Badge s={r.currently_working ? 'in_progress' : r.status}>{r.currently_working ? 'working' : undefined}</Badge></td>
+        {(daily ?? []).slice(0, 8).map(r => <tr key={r.id}><td><Person name={r.name} photo={r.photo_file_id} sub={r.employee_code} /></td><td className="muted">{r.site ?? '—'}</td><td><Badge s={r.currently_working ? 'in_progress' : r.status}>{r.currently_working ? 'working' : undefined}</Badge></td>
           <td>{r.punch_in_at ? new Date(r.punch_in_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—'}</td><td>{r.punch_out_at ? new Date(r.punch_out_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
           <td>{r.in_within_geofence == null ? <span className="muted">—</span> : r.in_within_geofence ? <Badge c="b-green">inside</Badge> : <Badge c="b-red">outside</Badge>}</td><td className="num">{r.late_minutes ? `${r.late_minutes}m` : '—'}</td></tr>)}</tbody></table></div></div>
+    {drill && <DrillDown k={drill} rows={daily ?? []} onClose={() => setDrill(null)} />}
   </>;
 }
 export default function Page() { return <AdminPage><Dashboard /></AdminPage>; }

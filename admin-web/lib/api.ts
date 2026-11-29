@@ -24,6 +24,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
 export const get = <T = any>(p: string) => api<T>(p);
 export const post = <T = any>(p: string, b?: any) => api<T>(p, { method: 'POST', body: b ?? {} });
 export const patch = <T = any>(p: string, b: any) => api<T>(p, { method: 'PATCH', body: b });
+export const put = <T = any>(p: string, b: any) => api<T>(p, { method: 'PUT', body: b });
 export const del = <T = any>(p: string) => api<T>(p, { method: 'DELETE' });
 export const upload = <T = any>(p: string, file: File | Blob, fields: Record<string, any> = {}, name = 'file') => { const f = new FormData(); Object.entries(fields).forEach(([k, v]) => v != null && f.append(k, String(v))); f.append(name, file); return api<T>(p, { form: f }); };
 /** Authenticated download (bills, payslips, exports). */

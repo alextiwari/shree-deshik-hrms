@@ -1,7 +1,8 @@
 -- 003: several punch sessions per day, punch-out reminder log / declarations, punch location details
 
--- Each punch-in / punch-out pair. The attendance row keeps the first punch-in and the last punch-out of the day;
--- time between sessions is stored in attendance.gap_minutes and is not counted as worked time.
+-- Each punch-in / punch-out pair (every punch is kept with time, place, accuracy and selfie). The attendance row keeps the FIRST punch-in
+-- and the LAST punch-out of the day; that span is the working day. The gap between sessions is stored in attendance.gap_minutes for information
+-- (deducted only if punch_out_reminder.deduct_gap_between_sessions = true).
 CREATE TABLE attendance_sessions (
   id serial PRIMARY KEY,
   attendance_id integer NOT NULL REFERENCES attendance(id) ON DELETE CASCADE,
@@ -43,7 +44,7 @@ CREATE INDEX punch_out_declarations_att_idx ON punch_out_declarations(attendance
 
 -- Reminder settings (Super Admin can edit in System Settings → punch_out_reminder)
 INSERT INTO system_settings(key, value) VALUES
- ('punch_out_reminder', '{"enabled": true, "ring_at_shift_end": true, "repeat_every_minutes": 60, "ask_reason_after_minutes": 30, "allow_multiple_sessions": true, "min_accuracy_m": 50}')
+ ('punch_out_reminder', '{"enabled": true, "ring_at_shift_end": true, "repeat_every_minutes": 60, "ask_reason_after_minutes": 30, "allow_multiple_sessions": true, "deduct_gap_between_sessions": false, "min_accuracy_m": 50}')
 ON CONFLICT (key) DO NOTHING;
 
 -- Fingerprint login: a device secret kept in the phone's biometric-protected storage

@@ -103,7 +103,7 @@ function Employees() {
         <select value={filters.site_id ?? ''} onChange={e => setFilters({ ...filters, site_id: e.target.value })}><option value="">All sites</option>{sites.data?.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
         <select value={filters.status ?? ''} onChange={e => setFilters({ ...filters, status: e.target.value })}><option value="">All statuses</option>{['active', 'onboarding', 'on_notice', 'suspended', 'exited'].map(s => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}</select></>}
       cols={[
-        { key: 'full_name', label: 'Employee', render: r => <Person name={r.full_name} sub={`${r.employee_code} · ${r.phone ?? r.email ?? ''}`} /> },
+        { key: 'full_name', label: 'Employee', render: r => <Person name={r.full_name} photo={r.photo_file_id} sub={`${r.employee_code} · ${r.phone ?? r.email ?? ''}`} /> },
         { key: 'designation', label: 'Designation', render: r => <div><div>{r.designation ?? '—'}</div><div className="small muted">{r.department}</div></div> },
         { key: 'site', label: 'Project / Site', render: r => <div><div>{r.site ?? '—'}</div><div className="small muted">{r.project}</div></div> },
         { key: 'shift', label: 'Shift', render: r => <span className="small">{r.shift ?? <span className="muted">Not set</span>}</span> },
