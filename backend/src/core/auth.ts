@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import jwt from 'jsonwebtoken';
 import { config } from './config';
 import { Db } from './db';
-import { hasPermission } from '@sdi/shared';
+import { hasPermission, effectivePermissions } from '@sdi/shared';
 
 export interface AuthUser { userId: number; email: string; role: string; permissions: string[]; employeeId: number | null; departmentId: number | null; siteId: number | null }
 export const PUBLIC = 'public'; export const PERMS = 'perms';
@@ -26,8 +26,11 @@ export class AuthGuard implements CanActivate {
     if (!token) throw new UnauthorizedException('Login required');
     let sub: number;
     try { sub = Number((jwt.verify(token, config.jwtSecret, { issuer: 'sdi-hrms' }) as any).sub); } catch { throw new UnauthorizedException('Session expired, please log in again'); }
-    const u = await this.db.one(`SELECT u.id, u.email, u.is_active, u.employee_id, r.key role, r.permissions, e.department_id, e.site_id
+    const u = await this.db.one(`SELECT u.id, u.email, u.is_active, u.employee_id, r.key role, r.permissions, e.department_id, e.site_id,
+      COALESCE((SELECT array_agg(p.permission) FROM user_permissions p WHERE p.user_id=u.id AND p.mode='grant' AND (p.expires_at IS NULL OR p.expires_at > now())), '{}') grants,
+      COALESCE((SELECT array_agg(p.permission) FROM user_permissions p WHERE p.user_id=u.id AND p.mode='revoke' AND (p.expires_at IS NULL OR p.expires_at > now())), '{}') revokes
       FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [sub]);
+    if (u) u.permissions = effectivePermissions(u.permissions, u.grants, u.revokes);
     if (!u || !u.is_active) throw new UnauthorizedException('Account disabled');
     req.user = { userId: u.id, email: u.email, role: u.role, permissions: u.permissions, employeeId: u.employee_id, departmentId: u.department_id, siteId: u.site_id } as AuthUser;
     const need = this.reflector.getAllAndOverride<string[]>(PERMS, [ctx.getHandler(), ctx.getClass()]);

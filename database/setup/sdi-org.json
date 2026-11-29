@@ -1,0 +1,185 @@
+{
+  "_note": "Company structure loaded by:  cd /opt/sdi-hrms/deployment && docker compose exec api node backend/dist/cli/setup-org.js   (safe to run again – existing records are updated, never duplicated)",
+  "departments": [
+    "Management",
+    "Accounts",
+    "Administration",
+    "Construction"
+  ],
+  "designations": [
+    {
+      "name": "Founder",
+      "level": 1
+    },
+    {
+      "name": "Director",
+      "level": 2
+    },
+    {
+      "name": "Manager",
+      "level": 3
+    },
+    {
+      "name": "Accountant",
+      "level": 4
+    },
+    {
+      "name": "Supervisor",
+      "level": 5
+    },
+    {
+      "name": "Office Peon",
+      "level": 6
+    },
+    {
+      "name": "Driver",
+      "level": 6
+    }
+  ],
+  "projects": [
+    {
+      "name": "Divine Enclave",
+      "code": "DE",
+      "match": [
+        "divine",
+        "devin",
+        "diven"
+      ],
+      "site": "Divine Enclave",
+      "address": "Sanjan"
+    },
+    {
+      "name": "Shree Deshik Industrial Park",
+      "code": "SDIP",
+      "match": [
+        "industrial",
+        "ananta"
+      ],
+      "site": "Shree Deshik Industrial Park",
+      "address": "Kuchrva, Vapi"
+    },
+    {
+      "name": "Ayodhya Villa",
+      "code": "AV",
+      "match": [
+        "ayodhya",
+        "ayodya"
+      ],
+      "site": "Ayodhya Villa",
+      "address": "Namdha, Vapi"
+    },
+    {
+      "name": "Rukmani Heights",
+      "code": "RH",
+      "match": [
+        "rukmani",
+        "rukhmani"
+      ],
+      "site": "Rukmani Heights",
+      "address": "Daman"
+    }
+  ],
+  "extra_sites": [
+    {
+      "name": "Head Office",
+      "match": [
+        "head office",
+        "office"
+      ],
+      "address": ""
+    }
+  ],
+  "people": [
+    {
+      "who": "super_admin_account",
+      "first_name": "Anjanilal",
+      "last_name": "Tiwari",
+      "designation": "Manager",
+      "department": "Management",
+      "site": "Head Office",
+      "phone": "8200978399",
+      "attendance_exempt": true,
+      "_note": "the existing Super Admin login (created on the setup screen) is renamed; his daily attendance is marked with the Manager ID below"
+    },
+    {
+      "first_name": "Alex",
+      "last_name": "Tiwari",
+      "match": [
+        "alex tiwari"
+      ],
+      "designation": "Manager",
+      "department": "Management",
+      "site": "Head Office",
+      "role": "admin",
+      "login": "manager",
+      "phone": "8200978399"
+    },
+    {
+      "first_name": "Vipul",
+      "last_name": "Rathod",
+      "designation": "Founder",
+      "department": "Management",
+      "site": "Head Office",
+      "phone": "9909006007",
+      "role": "founder",
+      "attendance_exempt": true
+    },
+    {
+      "first_name": "Nikesh",
+      "last_name": "Ransinh",
+      "designation": "Director",
+      "department": "Management",
+      "site": "Head Office",
+      "phone": "7069078899",
+      "role": "director",
+      "attendance_exempt": true
+    },
+    {
+      "first_name": "Ajay",
+      "last_name": "Moriya",
+      "designation": "Accountant",
+      "department": "Accounts",
+      "site": "Head Office",
+      "phone": "9033737957",
+      "role": "accountant"
+    },
+    {
+      "first_name": "Ramesh",
+      "last_name": "Bhai",
+      "designation": "Office Peon",
+      "department": "Administration",
+      "site": "Head Office",
+      "phone": "9875222913",
+      "role": "employee"
+    },
+    {
+      "first_name": "Bhavin",
+      "last_name": "Bhandari",
+      "designation": "Driver",
+      "department": "Administration",
+      "site": "Head Office",
+      "phone": "9879794956",
+      "role": "employee"
+    },
+    {
+      "first_name": "Vansh",
+      "last_name": "Patel",
+      "designation": "Supervisor",
+      "department": "Construction",
+      "site": "Ayodhya Villa",
+      "project": "Ayodhya Villa",
+      "phone": "9313061762",
+      "role": "site_manager"
+    },
+    {
+      "first_name": "Krishna",
+      "last_name": "",
+      "designation": "Supervisor",
+      "department": "Construction",
+      "site": "Divine Enclave",
+      "project": "Divine Enclave",
+      "phone": "8433505979",
+      "role": "site_manager"
+    }
+  ]
+}

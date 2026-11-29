@@ -6,7 +6,7 @@ import { Audit } from '../core/audit';
 import { Notify } from '../core/notify';
 import { AuthUser, Perm, Public, User, signToken } from '../core/auth';
 import { idParam, pick } from '../core/validate';
-import { PERMISSIONS, SYSTEM_ROLES } from '@sdi/shared';
+import { PERMISSIONS, SYSTEM_ROLES, effectivePermissions } from '@sdi/shared';
 
 export function validatePassword(p: string) {
   if (typeof p !== 'string' || p.length < 10 || !/[A-Za-z]/.test(p) || !/\d/.test(p)) throw new BadRequestException('Password must be at least 10 characters and include letters and numbers');
@@ -116,9 +116,49 @@ export class AuthController {
     return this.db.q(`SELECT p.*, u.email, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name FROM password_reset_requests p JOIN users u ON u.id=p.user_id LEFT JOIN employees e ON e.id=u.employee_id WHERE p.status='pending' ORDER BY p.id`);
   }
 
+  // ---- (86) Per-person rights: switch single permissions ON/OFF for one user, optionally until a date
+  @Perm('roles.manage', 'audit.read') @Get('users/:id/permissions') async userPerms(@Param('id') id: string) {
+    const u = await this.db.one(`SELECT u.id, u.email, r.key role, r.name role_name, r.permissions role_permissions, e.first_name || ' ' || COALESCE(e.last_name,'') name, e.employee_code FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [idParam(id)]);
+    if (!u) throw new BadRequestException('Unknown user');
+    const ov = await this.db.q(`SELECT p.permission, p.mode, p.expires_at, p.created_at, g.email granted_by_email FROM user_permissions p LEFT JOIN users g ON g.id=p.granted_by WHERE p.user_id=$1 AND (p.expires_at IS NULL OR p.expires_at > now()) ORDER BY p.permission`, [u.id]);
+    const eff = effectivePermissions(u.role_permissions, ov.filter((o: any) => o.mode === 'grant').map((o: any) => o.permission), ov.filter((o: any) => o.mode === 'revoke').map((o: any) => o.permission));
+    return { ...u, overrides: ov, effective: eff, all: PERMISSIONS, locked: u.role === 'super_admin' };
+  }
+  @Perm('roles.manage') @Post('users/:id/permissions') async setUserPerm(@Param('id') id: string, @Body() b: any, @User() me: AuthUser) {
+    const d = pick(b, { permission: { type: 'string', required: true }, mode: { type: 'string', required: true, enum: ['grant', 'revoke', 'inherit'] }, expires_at: 'string' });
+    if (!(d.permission in PERMISSIONS)) throw new BadRequestException('Unknown permission');
+    if (d.expires_at && (isNaN(Date.parse(d.expires_at)) || Date.parse(d.expires_at) < Date.now())) throw new BadRequestException('expires_at must be a future date/time');
+    const uid = idParam(id); const t = await this.db.one('SELECT r.key role FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=$1', [uid]);
+    if (!t) throw new BadRequestException('Unknown user');
+    if (t.role === 'super_admin') throw new ForbiddenException('Super Admin always has every right');
+    if (uid === me.userId && me.role !== 'super_admin') throw new ForbiddenException('You cannot change your own rights');
+    if (d.mode === 'inherit') await this.db.q('DELETE FROM user_permissions WHERE user_id=$1 AND permission=$2', [uid, d.permission]);
+    else await this.db.q(`INSERT INTO user_permissions(user_id, permission, mode, expires_at, granted_by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (user_id, permission) DO UPDATE SET mode=EXCLUDED.mode, expires_at=EXCLUDED.expires_at, granted_by=EXCLUDED.granted_by, created_at=now()`, [uid, d.permission, d.mode, d.expires_at ?? null, me.userId]);
+    await this.audit.log(me, `permission.${d.mode}`, 'users', uid, null, { permission: d.permission, expires_at: d.expires_at ?? null });
+    return this.userPerms(String(uid));
+  }
+
   // ---- Users & roles (Module 24)
-  @Perm('roles.manage') @Get('users') users() {
-    return this.db.q(`SELECT u.id, u.email, u.is_active, u.last_login_at, u.must_change_password, r.key role, r.name role_name, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') employee_name FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN employees e ON e.id=u.employee_id ORDER BY u.id`);
+  @Perm('roles.manage', 'audit.read') @Get('users') users() {
+    return this.db.q(`SELECT u.id, u.email, u.is_active, u.last_login_at, u.must_change_password, r.key role, r.name role_name, e.employee_code, e.photo_file_id, e.phone, u.employee_id, (SELECT count(*)::int FROM user_permissions p WHERE p.user_id=u.id AND (p.expires_at IS NULL OR p.expires_at > now())) custom_rights, e.first_name || ' ' || COALESCE(e.last_name,'') employee_name FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN employees e ON e.id=u.employee_id ORDER BY u.id`);
+  }
+  /** (12) Logins for many employees at once. Employees without email log in with their Employee ID. Passwords are shown once. */
+  @Perm('roles.manage') @Post('users/bulk-create') async bulkCreate(@Body() b: any, @User() me: AuthUser) {
+    const ids: number[] | null = Array.isArray(b?.employee_ids) ? b.employee_ids.map((x: any) => idParam(String(x))) : null;
+    const roleKey = typeof b?.role_key === 'string' ? b.role_key : 'employee';
+    if (roleKey === 'super_admin') throw new ForbiddenException('Super Admin cannot be given in bulk');
+    const role = await this.db.one('SELECT id FROM roles WHERE key=$1', [roleKey]); if (!role) throw new BadRequestException('Unknown role');
+    const emps = await this.db.q(`SELECT e.id, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name, e.email, e.phone FROM employees e
+      WHERE e.status IN ('active','onboarding','on_notice') AND NOT EXISTS (SELECT 1 FROM users u WHERE u.employee_id=e.id) ${ids ? 'AND e.id = ANY($1::int[])' : ''} ORDER BY e.id`, ids ? [ids] : []);
+    const out: any[] = [];
+    for (const e of emps) {
+      const email = (e.email && !(await this.db.one('SELECT 1 FROM users WHERE lower(email)=lower($1)', [e.email]))) ? e.email : `${String(e.employee_code).toLowerCase()}@sdihrms.local`;
+      const pw = tempPassword();
+      await this.db.q('INSERT INTO users(email, password_hash, role_id, employee_id, must_change_password) VALUES ($1,$2,$3,$4,true)', [email, await bcrypt.hash(pw, 12), role.id, e.id]);
+      out.push({ employee_id: e.id, name: e.name.trim(), employee_code: e.employee_code, phone: e.phone, login: e.employee_code, temporary_password: pw });
+    }
+    await this.audit.log(me, 'users.bulk_create', 'users', null, null, { count: out.length, role: roleKey });
+    return { created: out.length, users: out, note: 'Login with Employee ID + temporary password. Each employee sets a new password at first login.' };
   }
   @Perm('roles.manage') @Post('users') async createUser(@Body() b: any, @User() me: AuthUser) {
     const d = pick(b, { email: { type: 'email', required: true }, role_key: { type: 'string', required: true }, employee_id: 'int' });
@@ -194,4 +234,6 @@ export class AuthController {
 
 export async function syncSystemRoles(db: Db) {
   for (const [key, r] of Object.entries(SYSTEM_ROLES)) await db.q('UPDATE roles SET permissions=$1 WHERE key=$2 AND is_system AND permissions = \'{}\'', [r.permissions, key]);
+  // "All except …" roles always follow the code, so new features reach them automatically
+  for (const key of ['admin', 'founder', 'director']) if (SYSTEM_ROLES[key]) await db.q('UPDATE roles SET permissions=$1 WHERE key=$2 AND is_system', [SYSTEM_ROLES[key].permissions, key]);
 }

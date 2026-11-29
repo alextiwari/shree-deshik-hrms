@@ -17,7 +17,7 @@ export class DashboardController {
   @Perm('attendance.read', 'employees.read') @Get('dashboard') async dash(@User() u: AuthUser) {
     const today = istDate(); const p: any[] = [];
     const scope = scopeFilter(u, 'e', p);
-    const emps = await this.db.q(`SELECT e.id FROM employees e WHERE e.status IN ('active','on_notice','onboarding') AND ${scope}`, p);
+    const emps = await this.db.q(`SELECT e.id FROM employees e WHERE e.status IN ('active','on_notice','onboarding') AND NOT e.attendance_exempt AND ${scope}`, p);
     let present = 0, absent = 0, onLeave = 0, late = 0, working = 0, off = 0, half = 0;
     for (const e of emps) {
       const d = (await this.calc.evaluate(e.id, today, today)).days[0];

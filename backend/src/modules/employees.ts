@@ -17,6 +17,7 @@ const PROFILE: Schema = {
   status: { type: 'string', enum: ['onboarding', 'active', 'on_notice', 'exited', 'suspended'] },
   company_id: 'int', department_id: 'int', designation_id: 'int', project_id: 'int', site_id: 'int', shift_id: 'int', reporting_manager_id: 'int', senior_id: 'int',
   attendance_policy_key: 'string', daily_hours: { type: 'number', min: 0.5, max: 24 }, weekly_hours: { type: 'number', min: 1, max: 168 }, monthly_hours: { type: 'number', min: 1, max: 744 },
+  attendance_exempt: 'bool', selfie_mode: { type: 'string', enum: ['required', 'optional', 'off'] },
   weekly_off_days: 'int[]', ifsc: 'string', bank_name: 'string', emergency_contact_name: 'string', emergency_contact_phone: 'string', photo_file_id: 'uuid', self_editable_fields: 'string[]',
 };
 const SALARY: Schema = { monthly_salary: { type: 'money', min: 0 }, salary_basis: { type: 'string', enum: ['monthly', 'daily', 'hourly'] }, daily_rate: { type: 'money', min: 0 }, hourly_rate: { type: 'money', min: 0 }, salary_policy_key: 'string' };
@@ -25,7 +26,7 @@ const SELF_ALLOWED = ['phone', 'address', 'emergency_contact_name', 'emergency_c
 
 const LIST = `SELECT e.id, e.employee_code, e.first_name, e.last_name, e.first_name || ' ' || COALESCE(e.last_name,'') full_name, e.email, e.phone, e.status, e.employment_type, e.joining_date,
   e.department_id, d.name department, e.designation_id, g.name designation, e.project_id, p.name project, e.site_id, s.name site, e.shift_id, sh.name shift, e.reporting_manager_id,
-  m.first_name || ' ' || COALESCE(m.last_name,'') manager_name, e.photo_file_id, e.gps_consent_at, e.gps_consent_revoked_at,
+  m.first_name || ' ' || COALESCE(m.last_name,'') manager_name, e.photo_file_id, e.attendance_exempt, e.selfie_mode, e.gps_consent_at, e.gps_consent_revoked_at,
   (SELECT r.key FROM users u JOIN roles r ON r.id=u.role_id WHERE u.employee_id=e.id) role
   FROM employees e LEFT JOIN departments d ON d.id=e.department_id LEFT JOIN designations g ON g.id=e.designation_id LEFT JOIN projects p ON p.id=e.project_id
   LEFT JOIN sites s ON s.id=e.site_id LEFT JOIN shifts sh ON sh.id=e.shift_id LEFT JOIN employees m ON m.id=e.reporting_manager_id`;

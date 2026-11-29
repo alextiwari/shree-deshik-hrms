@@ -61,6 +61,16 @@ export class AttendanceController implements OnModuleInit {
     return { hasLoc, geo, siteId };
   }
 
+  /** (43) Punch selfie rule for one employee: person → designation → department → site → company default. */
+  async selfieMode(eid: number, c: Q = this.db.pool): Promise<'required' | 'optional' | 'off'> {
+    const r = (await c.query(`SELECT e.selfie_mode,
+      (SELECT mode FROM selfie_rules WHERE scope='designation' AND designation_id=e.designation_id ORDER BY id DESC LIMIT 1) d,
+      (SELECT mode FROM selfie_rules WHERE scope='department' AND department_id=e.department_id ORDER BY id DESC LIMIT 1) p,
+      (SELECT mode FROM selfie_rules WHERE scope='site' AND site_id=e.site_id ORDER BY id DESC LIMIT 1) s FROM employees e WHERE e.id=$1`, [eid])).rows[0];
+    const def = (await this.settings('selfie')).required ? 'required' : 'optional';
+    return (r?.selfie_mode ?? r?.d ?? r?.p ?? r?.s ?? def) as any;
+  }
+
   /** Minutes already worked in closed sessions today (for the live timer in the app). */
   private async closedMinutes(attendanceId: number, c: Q) {
     return Number((await c.query(`SELECT COALESCE(sum(extract(epoch FROM out_at - in_at)/60),0)::int m FROM attendance_sessions WHERE attendance_id=$1 AND out_at IS NOT NULL`, [attendanceId])).rows[0].m);
@@ -71,8 +81,8 @@ export class AttendanceController implements OnModuleInit {
     const d = pick(b, { latitude: 'number', longitude: 'number', accuracy_m: { type: 'number', min: 0 }, selfie_file_id: 'uuid', duty_type: { type: 'string', enum: ['office', 'site', 'field', 'wfh'] }, device_info: 'string' });
     const emp = await this.db.one('SELECT e.*, e.gps_consent_at IS NOT NULL AND e.gps_consent_revoked_at IS NULL consent FROM employees e WHERE id=$1', [eid]);
     if (!['active', 'on_notice', 'onboarding'].includes(emp.status)) throw new ForbiddenException('Your employment status does not allow attendance marking');
-    const gps = await this.settings('gps'); const selfie = await this.settings('selfie'); const rem = await this.settings('punch_out_reminder');
-    if (selfie.required && !d.selfie_file_id) throw new BadRequestException('Selfie is required to punch in');
+    const gps = await this.settings('gps'); const rem = await this.settings('punch_out_reminder');
+    if ((await this.selfieMode(eid)) === 'required' && !d.selfie_file_id) throw new BadRequestException('Selfie is required to punch in');
     const now = new Date(); const workDate = istDate(now);
     return this.db.tx(async c => {
       const { hasLoc, geo, siteId } = await this.locate(emp, d, c);
@@ -116,8 +126,7 @@ export class AttendanceController implements OnModuleInit {
     const eid = requireEmployee(u);
     const d = pick(b, { latitude: 'number', longitude: 'number', accuracy_m: { type: 'number', min: 0 }, selfie_file_id: 'uuid', reason: 'text' });
     const emp = await this.db.one('SELECT e.*, e.gps_consent_at IS NOT NULL AND e.gps_consent_revoked_at IS NULL consent FROM employees e WHERE id=$1', [eid]);
-    const selfie = await this.settings('selfie');
-    if (selfie.required && !d.selfie_file_id) throw new BadRequestException('Selfie is required to punch out');
+    if ((await this.selfieMode(eid)) === 'required' && !d.selfie_file_id) throw new BadRequestException('Selfie is required to punch out');
     return this.db.tx(async c => {
       // open record: today, or yesterday for overnight shifts
       const a = (await c.query(`SELECT * FROM attendance WHERE employee_id=$1 AND punch_in_at IS NOT NULL AND punch_out_at IS NULL AND work_date >= $2::date - 1 ORDER BY work_date DESC LIMIT 1 FOR UPDATE`, [eid, istDate()])).rows[0];
@@ -159,10 +168,10 @@ export class AttendanceController implements OnModuleInit {
     const open = sessions.find((x: any) => !x.out_at) ?? null;
     const closed = a ? await this.closedMinutes(a.id, this.db.pool) : 0;
     const decl = a ? await this.db.q(`SELECT action, reason, created_at FROM punch_out_declarations WHERE attendance_id=$1 ORDER BY id DESC LIMIT 5`, [a.id]) : [];
-    const rem = await this.settings('punch_out_reminder'); const selfie = await this.settings('selfie');
+    const rem = await this.settings('punch_out_reminder'); const selfieMode = await this.selfieMode(eid); const photo = await this.settings('profile_photo');
     return { date, attendance: a, sessions, open_session: open, worked_closed_minutes: closed, punched_in: !!open, declarations: decl,
       reminder: { enabled: rem.enabled !== false, repeat_every_minutes: rem.repeat_every_minutes ?? 60, ask_reason_after_minutes: rem.ask_reason_after_minutes ?? 30, min_accuracy_m: rem.min_accuracy_m ?? 50 },
-      selfie_required: !!selfie.required, site: e.site_name,
+      selfie_required: selfieMode === 'required', selfie_mode: selfieMode, allow_gallery_photo: photo.allow_gallery !== false, site: e.site_name,
       gps: { consent: e.consent, session_active: !!s, last_update: s?.last_point_at ?? null, accuracy_m: s?.last_accuracy ?? null, freshness: s ? freshness(s.last_point_at ? new Date(s.last_point_at) : null) : 'unavailable' }, shift: { name: e.shift, start: e.start_time, end: e.end_time } };
   }
 
@@ -302,7 +311,7 @@ export class AttendanceController implements OnModuleInit {
 export async function dailyRegister(db: Db, calc: Calc, date: string, scopeSql = 'true', p: any[] = []) {
     const emps = await db.q(`SELECT e.id, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name, e.phone, e.photo_file_id, d.name department, g.name designation, s.name site, sh.start_time shift_start, sh.end_time shift_end
       FROM employees e LEFT JOIN departments d ON d.id=e.department_id LEFT JOIN designations g ON g.id=e.designation_id LEFT JOIN sites s ON s.id=e.site_id LEFT JOIN shifts sh ON sh.id=e.shift_id
-      WHERE e.status IN ('active','on_notice','onboarding') AND ${scopeSql} ORDER BY e.id`, p);
+      WHERE e.status IN ('active','on_notice','onboarding') AND NOT e.attendance_exempt AND ${scopeSql} ORDER BY e.id`, p);
     const att = new Map((await db.q(`SELECT a.*, si.name in_site_name FROM attendance a LEFT JOIN sites si ON si.id=a.in_site_id WHERE a.work_date=$1`, [date])).map((r: any) => [r.employee_id, r]));
     const decl = new Map((await db.q(`SELECT DISTINCT ON (x.attendance_id) x.attendance_id, x.action, x.reason, x.created_at FROM punch_out_declarations x JOIN attendance a ON a.id=x.attendance_id WHERE a.work_date=$1 ORDER BY x.attendance_id, x.id DESC`, [date])).map((r: any) => [r.attendance_id, r]));
     const out = [];

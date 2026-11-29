@@ -230,7 +230,8 @@ test('salary calculation, maker-checker approval, locking, payslip generation & 
   assert.equal((await api('acc', 'POST', `/payroll/runs/${run.id}/approve`)).status, 403, 'accountant lacks approve permission');
   const ap = await api('hr', 'POST', `/payroll/runs/${run.id}/approve`, {});
   if (ap.status === 400) ok(await api('hr', 'POST', `/payroll/runs/${run.id}/approve`, { acknowledge_warnings: true }), 'approve with acknowledged warnings'); else ok(ap);
-  ok(await api('acc', 'POST', `/payroll/runs/${run.id}/lock`));
+  assert.equal((await api('acc', 'POST', `/payroll/runs/${run.id}/lock`)).status, 403, 'accountant prepares, Manager/Director lock');
+  ok(await api('admin', 'POST', `/payroll/runs/${run.id}/lock`));
   assert.equal((await api('acc', 'POST', `/payroll/runs/${run.id}/recalculate`)).status, 400, 'locked run cannot be recalculated');
   const slips = ok(await api('ravi', 'GET', '/me/payslips')); assert.equal(slips[0].period, '2026-10');
   const pdf = await api('ravi', 'GET', `/payslips/${slips[0].id}.pdf`, undefined, true); assert.equal(pdf.status, 200); assert.equal(pdf.buf.subarray(0, 5).toString(), '%PDF-');
@@ -359,4 +360,67 @@ test('Super Admin can make anyone Admin (all rights); only Super Admin can creat
   const adm = users.find(u => u.email === 'admin@shreedeshik.demo');
   const r2 = await fetch(API + `/users/${adm.id}`, { method: 'PATCH', headers: { Authorization: `Bearer ${ravTok}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ is_active: false }) }); assert.equal(r2.status, 403, 'admin cannot touch super admin');
   ok(await api('admin', 'PATCH', `/users/${ravi.id}`, { role_key: 'employee' }));
+});
+
+test('Phase 1: per-person rights ON/OFF (with expiry), Founder role limits, bulk logins, selfie rules', async () => {
+  const users = ok(await api('admin', 'GET', '/users')); const ravi = users.find(u => u.email === 'ravi@shreedeshik.demo'); const admin = users.find(u => u.email === 'admin@shreedeshik.demo');
+  // grant one right for a limited time, then revoke, then back to role default
+  assert.equal((await api('ravi', 'GET', '/materials/stock')).status, 403);
+  ok(await api('admin', 'POST', `/users/${ravi.id}/permissions`, { permission: 'materials.read', mode: 'grant', expires_at: new Date(Date.now() + 86400000).toISOString() }));
+  ok(await api('ravi', 'GET', '/materials/stock'), 'granted right works immediately');
+  const view = ok(await api('admin', 'GET', `/users/${ravi.id}/permissions`)); assert.ok(view.effective.includes('materials.read') && view.overrides.length === 1);
+  ok(await api('admin', 'POST', `/users/${ravi.id}/permissions`, { permission: 'materials.read', mode: 'inherit' }));
+  assert.equal((await api('ravi', 'GET', '/materials/stock')).status, 403, 'removed');
+  assert.equal((await api('admin', 'POST', `/users/${admin.id}/permissions`, { permission: 'payroll.run', mode: 'revoke' })).status, 403, 'super admin cannot be reduced');
+  assert.equal((await api('admin', 'POST', `/users/${ravi.id}/permissions`, { permission: 'nope', mode: 'grant' })).status, 400);
+  // Founder: sees everything, approves, gives tasks — cannot add employees or give rights
+  ok(await api('admin', 'PATCH', `/users/${ravi.id}`, { role_key: 'founder' }));
+  const ft = ok(await api(null, 'POST', '/auth/login', { email: 'ravi@shreedeshik.demo', password: PW })).token;
+  const F = (m, p, b) => fetch(API + p, { method: m, headers: { Authorization: `Bearer ${ft}`, 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined });
+  assert.equal((await F('GET', '/dashboard')).status, 200); assert.equal((await F('GET', '/approvals/inbox')).status, 200); assert.equal((await F('GET', '/materials/stock')).status, 200);
+  assert.equal((await F('POST', '/employees', { first_name: 'X', joining_date: '2026-11-01' })).status, 403, 'founder cannot add employees');
+  assert.equal((await F('POST', `/users/${admin.id}/permissions`, { permission: 'roles.manage', mode: 'grant' })).status, 403, 'founder cannot give rights');
+  assert.equal((await F('PATCH', `/users/${ravi.id}`, { role_key: 'admin' })).status, 403);
+  ok(await api('admin', 'PATCH', `/users/${ravi.id}`, { role_key: 'employee' }));
+  // bulk logins
+  const e1 = ok(await api('admin', 'POST', '/employees', { first_name: 'Bulk', last_name: 'One', joining_date: '2026-11-01', phone: '9000000001' }));
+  const e2 = ok(await api('admin', 'POST', '/employees', { first_name: 'Bulk', last_name: 'Two', joining_date: '2026-11-01' }));
+  const bulk = ok(await api('admin', 'POST', '/users/bulk-create', { employee_ids: [e1.id, e2.id] })); assert.equal(bulk.created, 2);
+  const b1 = bulk.users.find(x => x.employee_id === e1.id); ok(await api(null, 'POST', '/auth/login', { email: b1.login, password: b1.temporary_password }), 'login with Employee ID');
+  assert.equal(ok(await api('admin', 'POST', '/users/bulk-create', { employee_ids: [e1.id] })).created, 0, 'no duplicates');
+  // selfie rules: person > designation > department > site > company default
+  const me = ok(await api('deepak', 'GET', '/auth/me')); const prof = ok(await api('admin', 'GET', `/employees/${me.employee.id}`));
+  ok(await api('admin', 'POST', '/m/selfie_rules', { scope: 'department', department_id: prof.department_id, mode: 'off' }));
+  assert.equal(ok(await api('deepak', 'GET', '/me/attendance/today')).selfie_mode, 'off');
+  ok(await api('admin', 'PATCH', `/employees/${me.employee.id}`, { selfie_mode: 'required' }));
+  const td = ok(await api('deepak', 'GET', '/me/attendance/today')); assert.equal(td.selfie_mode, 'required'); assert.equal(td.selfie_required, true);
+  assert.equal((await api('deepak', 'POST', '/me/attendance/punch-in', { latitude: 26.79, longitude: 82.2, accuracy_m: 5 })).status, 400, 'selfie required for this person');
+  ok(await api('admin', 'PATCH', `/employees/${me.employee.id}`, { selfie_mode: null }));
+});
+
+test('Phase 1: material stock per site — IN, USED, transfer with receipt & shortage, notifications, low stock, report', async () => {
+  const sites = ok(await api('admin', 'GET', '/m/sites')); const [A, B] = sites; const mats = ok(await api('admin', 'GET', '/m/materials')); const cem = mats.find(m => m.name.startsWith('Cement'));
+  ok(await api('admin', 'PATCH', `/m/materials/${cem.id}`, { min_stock: 100 }));
+  const bill = ok(await api('admin', 'POST', '/materials/files', form({}, png(30, 30, [200, 90, 40]), 'bill.png', 'image/png')));
+  const inn = ok(await api('admin', 'POST', '/materials/movements', { kind: 'in', material_id: cem.id, site_id: A.id, quantity: 500, rate: 380, supplier: 'UltraTech dealer', bill_file_id: bill.id }));
+  assert.equal(Number(inn.amount), 190000); assert.ok(inn.movement_no.startsWith('MAT-'));
+  ok(await api('admin', 'POST', '/materials/movements', { kind: 'used', material_id: cem.id, site_id: A.id, quantity: 50, note: 'Slab 3rd floor' }));
+  assert.equal((await api('admin', 'POST', '/materials/movements', { kind: 'used', material_id: cem.id, site_id: A.id, quantity: 9999 })).status, 409, 'cannot use more than stock');
+  const tr = ok(await api('admin', 'POST', '/materials/movements', { kind: 'transfer', material_id: cem.id, from_site_id: A.id, to_site_id: B.id, quantity: 200, vehicle_no: 'GJ15AB1234', driver_name: 'Bhavin' }));
+  assert.equal(tr.status, 'in_transit');
+  let st = ok(await api('admin', 'GET', '/materials/stock')); const qty = (sid) => st.find(s => s.id === sid).items.find(i => i.material_id === cem.id)?.qty ?? 0;
+  assert.equal(qty(A.id), 250, '500 − 50 − 200 sent'); assert.equal(qty(B.id), 0, 'not yet received'); assert.equal(st.find(s => s.id === B.id).incoming_transfers, 1);
+  assert.equal((await api('admin', 'POST', `/materials/movements/${tr.id}/receive`, { received_qty: 190 })).status, 400, 'shortage needs a reason');
+  ok(await api('admin', 'POST', `/materials/movements/${tr.id}/receive`, { received_qty: 190, received_note: '10 bags torn' }));
+  st = ok(await api('admin', 'GET', '/materials/stock')); assert.equal(qty(B.id), 190); assert.equal(qty(A.id), 250);
+  assert.equal((await api('admin', 'POST', `/materials/movements/${tr.id}/receive`, { received_qty: 190 })).status, 409, 'only once');
+  ok(await api('admin', 'POST', '/materials/movements', { kind: 'used', material_id: cem.id, site_id: A.id, quantity: 200 }));
+  const notes = ok(await api('admin', 'GET', '/me/notifications')).filter(n => n.category === 'material');
+  assert.ok(notes.some(n => n.title.includes('transfer')) && notes.some(n => n.title.includes('received')) && notes.some(n => n.title.startsWith('Low stock')), 'transfer, receipt and low-stock notifications');
+  const accN = ok(await api('acc', 'GET', '/me/notifications')).filter(n => n.category === 'material'); assert.ok(accN.length >= 3, 'accountant is notified');
+  assert.equal((await api('ravi', 'POST', '/materials/movements', { kind: 'in', material_id: cem.id, site_id: A.id, quantity: 1 })).status, 403, 'employees cannot enter material');
+  const rep = ok(await api('admin', 'GET', '/materials/report')); const ra = rep.rows.find(r => r.site === A.name && r.material === cem.name);
+  assert.equal(Number(ra.purchased), 500); assert.equal(Number(ra.used_out), 250); assert.equal(Number(ra.sent), 200); assert.equal(Number(ra.closing), 50);
+  const x = await api('admin', 'GET', '/materials/report?format=xlsx', undefined, true); assert.equal(x.status, 200); assert.equal(x.buf.subarray(0, 2).toString(), 'PK');
+  const mv = ok(await api('admin', 'GET', `/materials/movements?site_id=${B.id}`)); assert.ok(mv.some(m => m.id === tr.id && m.received_qty !== null));
 });
