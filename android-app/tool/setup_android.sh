@@ -14,7 +14,7 @@ python3 - "$M" <<'PY'
 import sys
 p=sys.argv[1]; s=open(p).read()
 perms = ["INTERNET","ACCESS_FINE_LOCATION","ACCESS_COARSE_LOCATION","ACCESS_BACKGROUND_LOCATION","FOREGROUND_SERVICE","FOREGROUND_SERVICE_LOCATION","POST_NOTIFICATIONS","CAMERA",
-         "RECEIVE_BOOT_COMPLETED","SCHEDULE_EXACT_ALARM","USE_EXACT_ALARM","VIBRATE","WAKE_LOCK","USE_FULL_SCREEN_INTENT","USE_BIOMETRIC","USE_FINGERPRINT"]
+         "RECEIVE_BOOT_COMPLETED","SCHEDULE_EXACT_ALARM","USE_EXACT_ALARM","VIBRATE","WAKE_LOCK","USE_FULL_SCREEN_INTENT","USE_BIOMETRIC","USE_FINGERPRINT","REQUEST_INSTALL_PACKAGES"]
 add = "".join(f'    <uses-permission android:name="android.permission.{x}"/>\n' for x in perms if f'android.permission.{x}"' not in s)
 s = s.replace("<application", add + "    <application", 1)
 s = s.replace('android:label="sdi_employee"', 'android:label="SDI HRMS"')

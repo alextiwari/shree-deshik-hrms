@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/api.dart';
+import '../core/updater.dart';
 import 'home.dart';
 import 'attendance.dart';
 import 'leave.dart';
@@ -8,10 +9,12 @@ import 'more.dart';
 import 'admin.dart';
 
 class Shell extends StatefulWidget { const Shell({super.key}); @override State<Shell> createState() => ShellState(); }
-class ShellState extends State<Shell> {
+class ShellState extends State<Shell> with WidgetsBindingObserver {
   int i = 0; String? sub; List perms = [];
   bool get showAdmin => perms.contains('*') || ['attendance.read', 'approvals.act', 'materials.read', 'employees.read', 'gps.view'].any(perms.contains);
-  @override void initState() { super.initState(); Api.I.get('/auth/me').then((m) { if (mounted) setState(() => perms = List.from(m['permissions'] ?? [])); }).catchError((_) {}); }
+  @override void dispose() { WidgetsBinding.instance.removeObserver(this); super.dispose(); }
+  @override void didChangeAppLifecycleState(AppLifecycleState st) { if (st == AppLifecycleState.resumed && mounted) Updater.check(context); }
+  @override void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) Future.delayed(const Duration(seconds: 2), () { if (mounted) Updater.check(context); }); }); Api.I.get('/auth/me').then((m) { if (mounted) setState(() => perms = List.from(m['permissions'] ?? [])); }).catchError((_) {}); }
   void go(int tab, [String? s]) => setState(() { i = tab; sub = s; });
   @override Widget build(BuildContext c) {
     final pages = [HomeScreen(go: go), AttendanceScreen(start: i == 1 ? sub : null), LeaveScreen(start: i == 2 ? sub : null), MoneyScreen(start: i == 3 ? sub : null), MoreScreen(start: i == 4 ? sub : null), if (showAdmin) AdminScreen(perms: perms)];

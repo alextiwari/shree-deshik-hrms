@@ -70,9 +70,9 @@ jobs:
           git checkout --orphan shots-tmp && git rm -rq --cached . && git add -f android-app/test/goldens/*.png && git commit -qm "App screenshots ${GITHUB_SHA::7}" && git push -qf origin HEAD:app-shots
           git checkout -q -f ${GITHUB_SHA}
       # Server URL: set repo variable API_URL (Settings → Secrets and variables → Actions → Variables). Users can also change it on the login screen.
-      - run: flutter build apk --release --dart-define=API_URL=${{ vars.API_URL || 'https://sdihrms.com' }}
+      - run: flutter build apk --release --build-name=1.1.${{ github.run_number }} --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --dart-define=API_URL=${{ vars.API_URL || 'https://sdihrms.com' }}
         working-directory: android-app
-      - run: flutter build appbundle --release --dart-define=API_URL=${{ vars.API_URL || 'https://sdihrms.com' }}
+      - run: flutter build appbundle --release --build-name=1.1.${{ github.run_number }} --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --dart-define=API_URL=${{ vars.API_URL || 'https://sdihrms.com' }}
         working-directory: android-app
       - run: |
           mkdir -p ../dist-android

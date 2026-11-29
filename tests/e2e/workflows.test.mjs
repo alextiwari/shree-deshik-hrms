@@ -424,3 +424,15 @@ test('Phase 1: material stock per site — IN, USED, transfer with receipt & sho
   const x = await api('admin', 'GET', '/materials/report?format=xlsx', undefined, true); assert.equal(x.status, 200); assert.equal(x.buf.subarray(0, 2).toString(), 'PK');
   const mv = ok(await api('admin', 'GET', `/materials/movements?site_id=${B.id}`)); assert.ok(mv.some(m => m.id === tr.id && m.received_qty !== null));
 });
+
+test('auto update: app version for phones, mandatory policy, Update-now request (Super Admin only)', async () => {
+  const fs = await import('node:fs'); const dir = (process.env.STORAGE_DIR || '/tmp/sdi-storage') + '/public'; fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(dir + '/app-version.json', JSON.stringify({ build: 21, version: '1.1.21', tag: 'v1.0.0-preview.21' }));
+  let v = ok(await api(null, 'GET', '/public/app-version')); assert.equal(v.build, 21); assert.equal(v.min_build, 0); assert.equal(v.apk_url, '/download/SDI-Employee.apk');
+  ok(await api('admin', 'POST', '/updates/app-policy', { force_latest: true, notes: 'Material stock' }));
+  v = ok(await api(null, 'GET', '/public/app-version')); assert.equal(v.min_build, 21, 'older apps must update'); assert.equal(v.notes, 'Material stock');
+  ok(await api('admin', 'POST', '/updates/app-policy', { force_latest: false, min_build: 0 }));
+  assert.equal((await api('hr', 'POST', '/updates/request')).status, 403);
+  ok(await api('admin', 'POST', '/updates/request')); assert.equal(ok(await api('admin', 'GET', '/updates/status')).update_requested, true);
+  fs.rmSync((process.env.STORAGE_DIR || '/tmp/sdi-storage') + '/.update-now', { force: true });
+});

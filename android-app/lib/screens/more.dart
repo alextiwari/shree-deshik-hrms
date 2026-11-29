@@ -7,6 +7,7 @@ import '../core/location.dart';
 import '../core/reminders.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
+import '../core/updater.dart';
 import 'common.dart';
 import 'login.dart';
 
@@ -73,13 +74,14 @@ class _S extends State<MoreScreen> {
           item(Icons.dark_mode_outlined, 'Dark mode', onTap: _theme, trailing: Text(Brand.mode.value == ThemeMode.dark ? 'Dark' : Brand.mode.value == ThemeMode.light ? 'Light' : 'Auto', style: TextStyle(color: muted))),
           if (bio || fp) item(Icons.fingerprint, 'Fingerprint login', trailing: Switch(value: fp, activeColor: Brand.orange, onChanged: _toggleFingerprint)),
           item(Icons.key_outlined, 'Change password', onTap: _changePassword),
+          item(Icons.system_update_outlined, 'Check for update', onTap: () => Updater.check(context, manual: true), trailing: Text('v${Updater.appVersion}', style: TextStyle(color: muted))),
           item(Icons.logout, 'Log out', color: Brand.err, trailing: const SizedBox.shrink(), onTap: () async {
             final all = await showDialog<String>(context: c, builder: (c) => AlertDialog(title: const Text('Log out?'), content: const Text('Keep your photo and fingerprint login on this phone for next time?'), actions: [
               TextButton(onPressed: () => Navigator.pop(c, 'all'), child: const Text('Remove everything')), FilledButton(onPressed: () => Navigator.pop(c, 'keep'), child: const Text('Keep & log out'))]));
             if (all == null) return; await Tracker.I.stop(); await Reminders.cancelPunchOutAlarms(); await Api.I.setToken(null); if (all == 'all') { await Session.I.disableFingerprint(); await Session.I.forget(); }
             if (mounted) Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false); }),
         ]))),
-        const SizedBox(height: 14), Text('SDI HRMS · ${Brand.company}', style: TextStyle(fontSize: 11.5, color: muted)),
+        const SizedBox(height: 14), Text('SDI HRMS v${Updater.appVersion} · ${Brand.company}', style: TextStyle(fontSize: 11.5, color: muted)),
       ])))),
     ]);
   }
