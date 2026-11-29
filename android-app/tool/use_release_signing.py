@@ -20,5 +20,5 @@ for g in glob.glob('android/app/build.gradle*'):
     else:
         head = "def keyProps = new Properties()\ndef kf = rootProject.file('key.properties')\nif (kf.exists()) { keyProps.load(new FileInputStream(kf)) }\n"
         cfg = "    signingConfigs {\n        sdiRelease {\n            storeFile file(keyProps['storeFile'])\n            storePassword keyProps['storePassword']\n            keyAlias keyProps['keyAlias']\n            keyPassword keyProps['keyPassword']\n        }\n    }\n"
-        s = s.replace('android {', head + 'android {', 1).replace('    buildTypes {', cfg + '    buildTypes {', 1).replace('signingConfig signingConfigs.debug', 'signingConfig signingConfigs.sdiRelease')
+        s = s.replace('android {', head + 'android {', 1).replace('    buildTypes {', cfg + '    buildTypes {', 1).replace('signingConfig = signingConfigs.debug', 'signingConfig = signingConfigs.sdiRelease').replace('signingConfig signingConfigs.debug', 'signingConfig signingConfigs.sdiRelease')
     open(g, 'w').write(s); print('release signing applied to', g)
