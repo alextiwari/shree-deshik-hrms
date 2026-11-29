@@ -22,7 +22,9 @@ services:
       CORS_ORIGINS: https://${DOMAIN},tauri://localhost,http://tauri.localhost,https://tauri.localhost
       PUBLIC_BASE_URL: https://${DOMAIN}
     volumes: [storage:/data/storage]
+    ports: ["127.0.0.1:4000:4000"]   # local only; public access via Nginx (below) or CloudPanel reverse proxy
   nginx:
+    profiles: ["proxy"]   # started only on plain servers; skipped when CloudPanel provides Nginx + SSL
     image: nginx:1.27-alpine
     restart: unless-stopped
     depends_on: [api]
