@@ -26,6 +26,8 @@ const WORK: FieldDef[] = [
   { name: 'attendance_policy_key', label: 'Attendance policy key', hint: 'Blank = "default". Versioned rules in Salary & Attendance Rules' },
   { name: 'daily_hours', label: 'Daily hours (override)', type: 'number', step: '0.25', hint: 'Employee-specific requirement; blank = from shift' }, { name: 'weekly_hours', label: 'Weekly hours', type: 'number', step: '0.5' }, { name: 'monthly_hours', label: 'Monthly hours', type: 'number' },
   { name: 'weekly_off_days', label: 'Weekly off days (individual)', type: 'days', full: true },
+  { name: 'selfie_mode', label: 'Punch selfie', type: 'select', options: [['', 'Follow group / company rule'], ['required', 'Required'], ['optional', 'Optional'], ['off', 'Off (no camera)']], hint: 'Group rules: System Settings → Selfie rules' },
+  { name: 'attendance_exempt', label: 'No attendance needed (owner / director)', type: 'bool', hint: 'Not counted as absent; not in daily reports' },
 ];
 const SALARY: FieldDef[] = [
   { name: 'salary_basis', label: 'Salary basis', type: 'select', options: [['monthly', 'Monthly'], ['daily', 'Daily rate'], ['hourly', 'Hourly rate']] },
@@ -80,7 +82,7 @@ function NewEmployee({ onClose, onSaved }: any) {
   return <Modal size="lg" title="Add employee" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={save}>Create employee</button></>}>
     <ErrorBox e={err} /><p className="muted small" style={{ marginTop: 0 }}>Employee ID (SDI-xxxx) is generated automatically. Leave balances are allocated from leave-type quotas.</p>
     <FormFields fields={[...PROFILE.slice(0, 9), ...ORG, ...WORK.slice(0, 1), WORK[5], ...(can('salary.edit') ? [SALARY[0], { ...SALARY[1], showIf: undefined }] : [])]} value={v} onChange={setV} />
-    <div className="form mt"><FormFields fields={[{ name: 'create_login', label: 'Create app login (needs email)', type: 'bool' }, ...(can('roles.manage') ? [{ name: 'role_key', label: 'Role', type: 'select' as const, options: [['employee', 'Employee'], ['admin', 'Admin (all rights)'], ['site_manager', 'Site Manager'], ['department_head', 'Department Head'], ['accountant', 'Accountant'], ['hr_manager', 'HR Manager'], ['super_admin', 'Super Admin']] as [any, string][] }] : [])]} value={v} onChange={setV} /></div>
+    <div className="form mt"><FormFields fields={[{ name: 'create_login', label: 'Create app login (needs email)', type: 'bool' }, ...(can('roles.manage') ? [{ name: 'role_key', label: 'Role', type: 'select' as const, options: [['employee', 'Employee'], ['admin', 'Admin (all rights)'], ['founder', 'Founder'], ['director', 'Director'], ['site_manager', 'Site Manager / Supervisor'], ['department_head', 'Department Head'], ['accountant', 'Accountant'], ['hr_manager', 'HR Manager'], ['super_admin', 'Super Admin']] as [any, string][] }] : [])]} value={v} onChange={setV} /></div>
   </Modal>;
 }
 
