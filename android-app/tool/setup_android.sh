@@ -4,6 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -d android ] || flutter create --platforms=android --org com.shreedeshik --project-name sdi_employee .
+rm -f test/widget_test.dart   # template test refers to the template app, not ours
 M=android/app/src/main/AndroidManifest.xml
 python3 - "$M" <<'PY'
 import sys,re

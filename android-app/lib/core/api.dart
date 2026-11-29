@@ -10,7 +10,7 @@ class Api {
   static final Api I = Api._();
   static const _store = FlutterSecureStorage();
   /// Set at build time: flutter build apk --dart-define=API_URL=https://hrms.yourcompany.com
-  static const String defaultServer = String.fromEnvironment('API_URL', defaultValue: 'https://hrms.example.com');
+  static const String defaultServer = String.fromEnvironment('API_URL', defaultValue: 'https://sdihrms.com');
   String server = defaultServer;
   String? token;
 

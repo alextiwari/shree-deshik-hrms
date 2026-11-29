@@ -22,6 +22,9 @@ async function bootstrap() {
   // Optionally serve the built admin web (static export) from the same origin
   const web = process.env.WEB_DIR || path.resolve(__dirname, '../../admin-web/out');
   if (fs.existsSync(web)) app.useStaticAssets(web, { extensions: ['html'] });
+  // Public downloads (e.g. the Android APK) at https://<domain>/download/<file>; files live in <storage>/public
+  const pub = path.join(config.storageDir, 'public'); fs.mkdirSync(pub, { recursive: true });
+  app.useStaticAssets(pub, { prefix: '/download/', index: false, setHeaders: (res: any, f: string) => { if (f.endsWith('.apk')) { res.setHeader('Content-Type', 'application/vnd.android.package-archive'); res.setHeader('Content-Disposition', 'attachment; filename="SDI-Employee.apk"'); } } });
   await app.listen(config.port, '0.0.0.0');
   console.log(`SDI HRMS API listening on :${config.port}`);
 }

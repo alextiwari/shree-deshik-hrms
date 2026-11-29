@@ -44,15 +44,15 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: subosito/flutter-action@v2
-        with: { flutter-version: "3.24.5", channel: stable }
+        with: { flutter-version: "3.27.4", channel: stable }
       - run: ./tool/setup_android.sh && flutter pub get
         working-directory: android-app
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
         working-directory: android-app
       # Server URL: set repo variable API_URL (Settings → Secrets and variables → Actions → Variables). Users can also change it on the login screen.
-      - run: flutter build apk --release --dart-define=API_URL=${{ vars.API_URL || 'https://hrms.example.com' }}
+      - run: flutter build apk --release --dart-define=API_URL=${{ vars.API_URL || 'https://sdihrms.com' }}
         working-directory: android-app
-      - run: flutter build appbundle --release --dart-define=API_URL=${{ vars.API_URL || 'https://hrms.example.com' }}
+      - run: flutter build appbundle --release --dart-define=API_URL=${{ vars.API_URL || 'https://sdihrms.com' }}
         working-directory: android-app
       - run: |
           mkdir -p ../dist-android
@@ -74,7 +74,7 @@ jobs:
         with:
           tag_name: v1.0.0-preview.${{ github.run_number }}
           name: Shree Deshik HRMS 1.0.0-preview (build ${{ github.run_number }})
-          prerelease: true
+          prerelease: false
           body: |
             Download below:
             - SDI-Employee.apk — install directly on Android phones
