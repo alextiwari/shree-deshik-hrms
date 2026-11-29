@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:local_auth/local_auth.dart';
@@ -21,6 +21,7 @@ class Session {
   }
   bool get known => code != null;
   bool get fingerprintOn => deviceId != null && _deviceSecret != null;
+  @visibleForTesting void fakeDevice() { deviceId = 1; _deviceSecret = 'test'; }
 
   /// Save profile after login, and cache the profile photo for the login screen.
   Future<void> remember(Map me, String loginId) async {
@@ -40,7 +41,7 @@ class Session {
   Future<bool> canUseBiometrics() async { try { return await _auth.isDeviceSupported() && (await _auth.getAvailableBiometrics()).isNotEmpty; } catch (_) { return false; } }
   Future<bool> verify(String reason) async {
     try { return await _auth.authenticate(localizedReason: reason, options: const AuthenticationOptions(biometricOnly: false, stickyAuth: true)); }
-    on PlatformException { return false; }
+    catch (_) { return false; }
   }
 
   /// Turn on fingerprint login (needs the current password once).

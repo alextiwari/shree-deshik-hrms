@@ -13,6 +13,8 @@ class Api {
   static const String defaultServer = String.fromEnvironment('API_URL', defaultValue: 'https://sdihrms.com');
   String server = defaultServer;
   String? token;
+  /// Replaceable HTTP client (tests use a mock).
+  http.Client client = http.Client();
 
   Future<void> load() async {
     server = await _store.read(key: 'server') ?? defaultServer;
@@ -32,17 +34,17 @@ class Api {
     final msg = body is Map ? (body['errors'] is List ? (body['errors'] as List).join('\n') : body['message']?.toString()) : null;
     throw ApiException(r.statusCode, msg ?? 'Request failed (${r.statusCode})');
   }
-  Future<dynamic> get(String p) async => _handle(await http.get(_u(p), headers: _h).timeout(const Duration(seconds: 30)));
-  Future<dynamic> post(String p, [Object? b]) async => _handle(await http.post(_u(p), headers: _h, body: jsonEncode(b ?? {})).timeout(const Duration(seconds: 30)));
-  Future<dynamic> patch(String p, Object b) async => _handle(await http.patch(_u(p), headers: _h, body: jsonEncode(b)).timeout(const Duration(seconds: 30)));
+  Future<dynamic> get(String p) async => _handle(await client.get(_u(p), headers: _h).timeout(const Duration(seconds: 30)));
+  Future<dynamic> post(String p, [Object? b]) async => _handle(await client.post(_u(p), headers: _h, body: jsonEncode(b ?? {})).timeout(const Duration(seconds: 30)));
+  Future<dynamic> patch(String p, Object b) async => _handle(await client.patch(_u(p), headers: _h, body: jsonEncode(b)).timeout(const Duration(seconds: 30)));
   Future<dynamic> upload(String p, File f, {Map<String, String> fields = const {}}) async {
     final req = http.MultipartRequest('POST', _u(p))..headers.addAll({if (token != null) 'Authorization': 'Bearer $token'})..fields.addAll(fields);
     req.files.add(await http.MultipartFile.fromPath('file', f.path));
-    return _handle(await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 120))));
+    return _handle(await http.Response.fromStream(await client.send(req).timeout(const Duration(seconds: 120))));
   }
   /// Downloads an authorized file (e.g. payslip PDF) to app documents and returns its path.
   Future<String> download(String p, String name) async {
-    final r = await http.get(_u(p), headers: _h);
+    final r = await client.get(_u(p), headers: _h);
     if (r.statusCode != 200) throw ApiException(r.statusCode, 'Download failed');
     final dir = await getApplicationDocumentsDirectory();
     final f = File('${dir.path}/$name'); await f.writeAsBytes(r.bodyBytes); return f.path;

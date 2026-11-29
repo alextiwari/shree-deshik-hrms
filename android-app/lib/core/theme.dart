@@ -33,7 +33,7 @@ class Brand {
     final muted = dark ? const Color(0xFF93A0B5) : const Color(0xFF6B7689);
     final scheme = ColorScheme.fromSeed(seedColor: orange, brightness: br).copyWith(primary: orange, onPrimary: Colors.white, secondary: navy, onSecondary: Colors.white,
       surface: surface, onSurface: text, outline: border, outlineVariant: border, onSurfaceVariant: muted, error: err, surfaceContainerHighest: dark ? const Color(0xFF1A2438) : const Color(0xFFEEF1F6));
-    return ThemeData(useMaterial3: true, brightness: br, colorScheme: scheme, scaffoldBackgroundColor: bg, fontFamily: 'Roboto',
+    return ThemeData(useMaterial3: true, brightness: br, colorScheme: scheme, scaffoldBackgroundColor: bg, fontFamily: 'Roboto', fontFamilyFallback: const ['NotoSansDevanagari'],
       appBarTheme: AppBarTheme(backgroundColor: surface, foregroundColor: text, elevation: 0, scrolledUnderElevation: 0, centerTitle: false, titleTextStyle: TextStyle(color: text, fontSize: 22, fontWeight: FontWeight.w700)),
       cardTheme: CardTheme(elevation: 0, color: surface, margin: EdgeInsets.zero, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: border))),
       dividerTheme: DividerThemeData(color: border, space: 1, thickness: 1),

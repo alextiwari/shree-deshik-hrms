@@ -59,6 +59,16 @@ jobs:
           python3 tool/use_release_signing.py
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
         working-directory: android-app
+      # Real app screenshots (sample data) → branch "app-shots" for review
+      - name: App screenshots
+        working-directory: android-app
+        continue-on-error: true
+        run: |
+          mkdir -p test/fonts && curl -sfL -o test/fonts/NotoSansDevanagari.ttf "https://github.com/google/fonts/raw/main/ofl/notosansdevanagari/NotoSansDevanagari%5Bwdth,wght%5D.ttf" || true
+          flutter test --update-goldens test/screens_test.dart
+          cd .. && git config user.name "ci" && git config user.email "ci@users.noreply.github.com"
+          git checkout --orphan shots-tmp && git rm -rq --cached . && git add -f android-app/test/goldens/*.png && git commit -qm "App screenshots ${GITHUB_SHA::7}" && git push -qf origin HEAD:app-shots
+          git checkout -q -f ${GITHUB_SHA}
       # Server URL: set repo variable API_URL (Settings → Secrets and variables → Actions → Variables). Users can also change it on the login screen.
       - run: flutter build apk --release --dart-define=API_URL=${{ vars.API_URL || 'https://sdihrms.com' }}
         working-directory: android-app

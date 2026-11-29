@@ -13,7 +13,7 @@ import 'login.dart';
 
 class MoreScreen extends StatefulWidget { final String? start; const MoreScreen({super.key, this.start}); @override State<MoreScreen> createState() => _S(); }
 class _S extends State<MoreScreen> {
-  final player = AudioPlayer(); int k = 0;
+  late final player = AudioPlayer(); int k = 0;
   static const sections = {'profile': 'My profile & documents', 'assets': 'My assets', 'tasks': 'My tasks', 'worklog': 'Daily work log', 'sounds': 'Sounds & ringtones', 'notifications': 'Notifications'};
   @override void didUpdateWidget(MoreScreen o) { super.didUpdateWidget(o); if (widget.start != null && widget.start != o.start && sections.containsKey(widget.start)) WidgetsBinding.instance.addPostFrameCallback((_) => open(widget.start!)); }
   void open(String s) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: Text(sections[s]!)), body: Constrained(child: _section(s)))));

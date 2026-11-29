@@ -13,7 +13,7 @@ import 'common.dart';
 
 class HomeScreen extends StatefulWidget { final void Function(int, [String?]) go; const HomeScreen({super.key, required this.go}); @override State<HomeScreen> createState() => _S(); }
 class _S extends State<HomeScreen> with WidgetsBindingObserver {
-  Map? me, today, month; List ann = []; bool busy = false; String busyText = ''; final player = AudioPlayer(); Map<String, String> sounds = {}; Timer? tick;
+  Map? me, today, month; List ann = []; bool busy = false; String busyText = ''; late final player = AudioPlayer(); Map<String, String> sounds = {}; Timer? tick;
 
   @override void initState() {
     super.initState(); WidgetsBinding.instance.addObserver(this); load();

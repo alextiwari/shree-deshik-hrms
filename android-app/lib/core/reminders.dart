@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -62,7 +61,8 @@ class Reminders {
       AndroidNotificationAction('still_working', 'Still working', showsUserInterface: true, cancelNotification: true)]);
 
   /// Schedule the shift-end alarm and hourly repeats. Call after punch-in and whenever the app opens while punched in.
-  static Future<void> schedulePunchOutAlarms(DateTime firstRing, {int everyMinutes = 60}) async {
+  static Future<void> schedulePunchOutAlarms(DateTime firstRing, {int everyMinutes = 60}) async { try { await _schedule(firstRing, everyMinutes); } catch (e) { debugPrint('alarm scheduling failed: $e'); } }
+  static Future<void> _schedule(DateTime firstRing, int everyMinutes) async {
     await cancelPunchOutAlarms();
     final now = DateTime.now();
     var t = firstRing; if (t.isBefore(now)) { final passed = now.difference(t).inMinutes ~/ everyMinutes + 1; t = t.add(Duration(minutes: passed * everyMinutes)); }
@@ -73,9 +73,10 @@ class Reminders {
         androidScheduleMode: AndroidScheduleMode.alarmClock, uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime, payload: 'punch_out_alarm');
     }
   }
-  static Future<void> cancelPunchOutAlarms() async { for (var i = 0; i < alarmCount; i++) { await _n.cancel(alarmBase + i); } }
+  static Future<void> cancelPunchOutAlarms() async { try { for (var i = 0; i < alarmCount; i++) { await _n.cancel(alarmBase + i); } } catch (_) {} }
   /// Opening the app silences the ringing alarm (it is cancelled; the next hourly one stays scheduled).
-  static Future<void> stopAlarmSound() async {
+  static Future<void> stopAlarmSound() async { try { await _stop(); } catch (_) {} }
+  static Future<void> _stop() async {
     final active = await _n.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.getActiveNotifications() ?? [];
     for (final a in active) { if (a.id != null && a.id! >= alarmBase && a.id! < alarmBase + alarmCount) await _n.cancel(a.id!); }
   }
