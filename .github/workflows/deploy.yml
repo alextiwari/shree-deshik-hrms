@@ -1,0 +1,45 @@
+name: Deploy to sdihrms.com (manual)
+# Runs ONLY when started by hand (Actions → "Deploy to sdihrms.com" → Run workflow). Never on push.
+# Secrets needed (Settings → Secrets and variables → Actions):
+#   SSH_HOST  – server IP or name        SSH_USER – usually root
+#   SSH_KEY   – private SSH key  (or SSH_PASSWORD – the server password)
+#   SSH_PORT  – optional, default 22
+on:
+  workflow_dispatch:
+    inputs:
+      confirm: { description: 'Type DEPLOY to update the live server', required: true }
+concurrency: { group: production-deploy, cancel-in-progress: false }
+jobs:
+  deploy:
+    if: ${{ github.event.inputs.confirm == 'DEPLOY' }}
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Connect
+        env: { KEY: '${{ secrets.SSH_KEY }}', PASS: '${{ secrets.SSH_PASSWORD }}', HOST: '${{ secrets.SSH_HOST }}', USER: '${{ secrets.SSH_USER }}', PORT: '${{ secrets.SSH_PORT }}' }
+        run: |
+          [ -n "$HOST" ] && [ -n "$USER" ] || { echo "::error::Add SSH_HOST and SSH_USER secrets"; exit 1; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keyscan -p "${PORT:-22}" "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          if [ -n "$KEY" ]; then printf '%s\n' "$KEY" > ~/.ssh/id && chmod 600 ~/.ssh/id; echo "SSH=ssh -i $HOME/.ssh/id -p ${PORT:-22}" >> $GITHUB_ENV
+          elif [ -n "$PASS" ]; then sudo apt-get install -y sshpass >/dev/null; echo "SSHPASS=$PASS" >> $GITHUB_ENV; echo "SSH=sshpass -e ssh -p ${PORT:-22}" >> $GITHUB_ENV
+          else echo "::error::Add SSH_KEY or SSH_PASSWORD secret"; exit 1; fi
+          echo "TARGET=$USER@$HOST" >> $GITHUB_ENV
+      - name: Back up the database first
+        run: $SSH $TARGET 'cd /opt/sdi-hrms/deployment && docker compose exec -T backup /bin/sh /backup.sh'
+      - name: Copy the new code (keeps the server's .env, data and backups)
+        run: |
+          rsync -az --delete -e "$SSH" \
+            --exclude '.git/' --exclude 'deployment/.env' --exclude 'node_modules/' --exclude '**/node_modules/' \
+            ./ $TARGET:/opt/sdi-hrms/
+      - name: Rebuild and restart
+        run: |
+          $SSH $TARGET 'set -e; cd /opt/sdi-hrms/deployment
+            if docker compose --profile proxy ps --services --status running | grep -qx nginx; then P="--profile proxy"; else P=""; fi
+            docker compose $P up -d --build
+            for i in $(seq 1 40); do docker compose exec -T api wget -qO- http://localhost:4000/api/health >/dev/null 2>&1 && exit 0; sleep 3; done
+            docker compose logs --tail=80 api; exit 1'
+      - name: Check the live site
+        run: |
+          for i in $(seq 1 20); do curl -fsS https://sdihrms.com/api/health && exit 0; sleep 3; done; exit 1
