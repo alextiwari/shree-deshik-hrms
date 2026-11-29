@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../core/api.dart';
+import '../core/theme.dart';
 import 'common.dart';
 
 const kinds = {'full_day': 'Full day', 'half_day': 'Half day', 'hourly': 'Hourly', 'emergency': 'Emergency', 'late_arrival': 'Late coming', 'early_departure': 'Early going', 'short_break': 'Short break', 'wfh': 'WFH'};
@@ -26,7 +27,7 @@ class _S extends State<LeaveScreen> {
         })),
         Padding(padding: const EdgeInsets.fromLTRB(14, 14, 14, 0), child: Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           FilledButton.icon(onPressed: () => _apply(c, 'full_day'), icon: const Icon(Icons.add), label: const Text('Apply for leave / permission')), const SizedBox(height: 14),
-          SegmentedButton<String>(showSelectedIcon: false, segments: const [ButtonSegment(value: 'all', label: Text('All')), ButtonSegment(value: 'leave', label: Text('Leave')), ButtonSegment(value: 'permission', label: Text('Permission')), ButtonSegment(value: 'emergency', label: Text('Emergency'))], selected: {filter}, onSelectionChanged: (v) => setState(() => filter = v.first)),
+          SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [for (final e in const {'all': 'All', 'leave': 'Leave', 'permission': 'Permission', 'emergency': 'Emergency'}.entries) Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(e.value), selected: filter == e.key, showCheckmark: false, selectedColor: Brand.orange.withValues(alpha: .15), labelStyle: TextStyle(fontWeight: FontWeight.w700, color: filter == e.key ? Brand.orange : null), onSelected: (_) => setState(() => filter = e.key)))])),
           const SizedBox(height: 14), const Section('My requests'),
           Card(child: Column(children: [if (reqs.isEmpty) const Padding(padding: EdgeInsets.all(22), child: Text('No requests yet')),
             for (final l in reqs) ListTile(
