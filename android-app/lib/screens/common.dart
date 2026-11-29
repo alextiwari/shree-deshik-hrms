@@ -85,5 +85,5 @@ class _LoaderState<T> extends State<Loader<T>> {
 class AdaptiveGrid extends StatelessWidget {
   final List<Widget> children; final double minTile; const AdaptiveGrid({super.key, required this.children, this.minTile = 82});
   @override Widget build(BuildContext c) => LayoutBuilder(builder: (c, box) { final cols = (box.maxWidth / minTile).floor().clamp(3, 6);
-    return GridView.count(crossAxisCount: cols, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 14, crossAxisSpacing: 4, childAspectRatio: .86, children: children); });
+    return GridView(gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: cols, mainAxisSpacing: 12, crossAxisSpacing: 4, mainAxisExtent: 92), shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), children: children); });
 }
