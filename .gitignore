@@ -10,3 +10,4 @@ key.properties
 .demo-uploads/
 .demo-logs/
 .demo-seeded
+*.tsbuildinfo
