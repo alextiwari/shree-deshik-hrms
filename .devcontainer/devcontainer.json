@@ -1,0 +1,17 @@
+{
+  "name": "Shree Deshik HRMS – live demo",
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "app",
+  "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
+  "forwardPorts": [3000],
+  "portsAttributes": {
+    "3000": { "label": "HRMS demo (admin web)", "onAutoForward": "openBrowser" },
+    "4000": { "label": "API (internal)", "onAutoForward": "silent" },
+    "3001": { "label": "admin web (internal)", "onAutoForward": "silent" },
+    "5432": { "label": "PostgreSQL (internal)", "onAutoForward": "silent" }
+  },
+  "hostRequirements": { "cpus": 2, "memory": "4gb" },
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "postStartCommand": "bash .devcontainer/start.sh",
+  "customizations": { "codespaces": { "openFiles": [".devcontainer/DEMO.md"] } }
+}

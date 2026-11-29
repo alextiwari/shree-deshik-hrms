@@ -19,15 +19,26 @@ export class ReportsController {
     const team = await this.ctx.teamIds(u);
     const scope = team ? 'AND e.id = ANY($2)' : '';
     const p = team ? [today, team] : [today];
-    const total = (await this.db.one(`SELECT count(*)::int n FROM employees e WHERE e.status IN ('Active','Notice period') ${team ? 'AND e.id = ANY($1)' : ''}`, team ? [team] : []))!.n;
+    const active = await this.db.query(`SELECT e.id FROM employees e WHERE e.status IN ('Active','Notice period') ${team ? 'AND e.id = ANY($1)' : ''}`, team ? [team] : []);
+    const total = active.length;
     const att = await this.db.query(`SELECT a.employee_id, a.punch_in_at, a.punch_out_at FROM attendance_records a JOIN employees e ON e.id=a.employee_id WHERE a.work_date=$1 AND a.punch_in_at IS NOT NULL ${scope}`, p);
     let late = 0;
     for (const a of att) {
       const s = await this.ctx.shiftFor(a.employee_id, today);
       if (s) { const [h, m] = s.start.split(':').map(Number); if (localMinutes(new Date(a.punch_in_at).toISOString(), today) > h * 60 + m + s.graceMinutes) late += 1; }
     }
-    const onLeave = (await this.db.one(`SELECT count(DISTINCT ld.employee_id)::int n FROM leave_request_days ld JOIN leave_requests r ON r.id=ld.request_id JOIN employees e ON e.id=ld.employee_id
-      WHERE ld.leave_date=$1 AND r.status='approved' AND ld.day_fraction >= 0.5 ${scope}`, p))!.n;
+    const leaveRows = await this.db.query(`SELECT DISTINCT ld.employee_id FROM leave_request_days ld JOIN leave_requests r ON r.id=ld.request_id JOIN employees e ON e.id=ld.employee_id
+      WHERE ld.leave_date=$1 AND r.status='approved' AND ld.day_fraction >= 0.5 ${scope}`, p);
+    const onLeave = leaveRows.length;
+    // weekly off / holiday today is not "absent" – same rule as the attendance calendar and payroll
+    const seen = new Set<number>([...att.map((a: any) => Number(a.employee_id)), ...leaveRows.map((r: any) => Number(r.employee_id))]);
+    let offToday = 0;
+    for (const e of active) {
+      if (seen.has(Number(e.id))) continue;
+      const s = await this.ctx.shiftFor(e.id, today);
+      const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+      if ((s && s.weeklyOffs.includes(weekday)) || (await this.ctx.holidays(e.id, today, today)).has(today)) offToday += 1;
+    }
     const pendingLeave = (await this.db.one(`SELECT count(*)::int n, count(*) FILTER (WHERE r.is_emergency)::int em FROM leave_requests r JOIN employees e ON e.id=r.employee_id WHERE r.status IN ('pending','in_review') ${team ? 'AND e.id = ANY($1)' : ''}`, team ? [team] : []))!;
     const pendingCorr = (await this.db.one(`SELECT count(*)::int n FROM attendance_corrections c JOIN employees e ON e.id=c.employee_id WHERE c.status='pending' ${team ? 'AND e.id = ANY($1)' : ''}`, team ? [team] : []))!.n;
     const projects = await this.db.query(`SELECT p.id, p.name, p.location, count(e.id)::int AS deployed, count(a.id)::int AS present FROM projects p
@@ -51,7 +62,7 @@ export class ReportsController {
       recoveries: can(u.role, 'assets.recovery.decide') ? await n(`SELECT count(*)::int n FROM asset_assignments WHERE recovery_status='proposed' AND recovery_proposed_by<>$1`, [u.id]) : 0,
       exits: can(u.role, 'exits.manage') ? await n(`SELECT count(*)::int n FROM employee_exits WHERE status='submitted'`) : 0,
     };
-    return { date: today, total, present: att.length, working, late, onLeave, absent: Math.max(0, total - att.length - onLeave), pendingLeave: pendingLeave.n, emergencyPending: pendingLeave.em,
+    return { date: today, total, present: att.length, working, late, onLeave, offToday, absent: Math.max(0, total - att.length - onLeave - offToday), pendingLeave: pendingLeave.n, emergencyPending: pendingLeave.em,
       pendingCorrections: pendingCorr, projects, week, payroll, gps, approvals };
   }
 

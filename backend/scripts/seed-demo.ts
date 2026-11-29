@@ -127,7 +127,8 @@ async function main() {
   await req('priya', { leaveTypeId: L.EL, durationType: 'multi_day', startDate: addDays(nx, 7), endDate: addDays(nx, 9), reason: 'Sister’s wedding' });
   const p = await req('neha', { leaveTypeId: L.SL, durationType: 'full_day', startDate: nx, reason: 'Doctor appointment' });
   await call('kiran', `/leave/requests/${p.id}/approve`, { comment: 'Get well soon' }); // now waiting for HR
-  await call('rahul', '/leave/emergency', { startDate: today, reason: 'Father admitted to hospital', submittedVia: 'android' });
+  const emDay = dow(today) === 0 ? addDays(today, 1) : today; // Sunday is a weekly off – the demo then shows tomorrow's emergency leave
+  await call('rahul', '/leave/emergency', { startDate: emDay, reason: 'Father admitted to hospital', submittedVia: 'android' });
   await req('suresh', { leaveTypeId: L.UL, durationType: 'hourly', startDate: nx, startTime: '14:00', hours: 2, reason: 'Electricity bill office' });
 
   // ---------------- Phase 3 demo data (all through the API) ----------------

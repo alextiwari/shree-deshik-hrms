@@ -357,6 +357,16 @@ describe('Module 24 – reports, exports, dashboard', () => {
       if (f === 'pdf') expect(res.body.subarray(0, 4).toString()).toBe('%PDF');
     }
   });
+  test('dashboard: weekly off / holiday is not counted as absent', async () => {
+    const before = (await api().get('/api/v1/dashboard/summary').set(as('owner')).expect(200)).body;
+    expect(before.present + before.onLeave + before.offToday + before.absent).toBe(before.total);
+    const h = (await pg.query(`INSERT INTO holidays (holiday_date, name) VALUES ($1,'Dashboard test holiday') ON CONFLICT DO NOTHING RETURNING id`, [today])).rows[0];
+    try {
+      const d = (await api().get('/api/v1/dashboard/summary').set(as('owner')).expect(200)).body;
+      expect(d.absent).toBe(0); // everyone not present and not on leave is on holiday today
+      expect(d.offToday).toBe(d.total - d.present - d.onLeave);
+    } finally { if (h) await pg.query('DELETE FROM holidays WHERE id=$1', [h.id]); }
+  });
   test('dashboard shows live GPS and what is waiting for me', async () => {
     const s = (await api().get('/api/v1/dashboard/summary').set(as('vikram')).expect(200)).body;
     expect(s.gps).toEqual({ sessions: 0, live: 0 }); // every session in this test has ended (punch-out, consent withdrawn, maximum duration)

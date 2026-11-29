@@ -1,0 +1,14 @@
+# Demo only – throw-away passwords inside a private Codespace. Never use these settings on a real server.
+services:
+  app:
+    image: mcr.microsoft.com/devcontainers/javascript-node:1-20-bookworm
+    volumes: ['../..:/workspaces:cached']
+    command: sleep infinity
+    network_mode: service:db
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment: { POSTGRES_USER: hrms, POSTGRES_PASSWORD: hrms, POSTGRES_DB: sdi_hrms_demo }
+    volumes: ['sdi-demo-db:/var/lib/postgresql/data']
+volumes:
+  sdi-demo-db:

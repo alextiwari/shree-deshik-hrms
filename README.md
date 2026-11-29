@@ -3,6 +3,9 @@
 
 One integrated repository: one PostgreSQL database, one NestJS API, one payroll engine – used by the Windows desktop admin, the web dashboard and the Android employee app.
 
+## Try the live demo (GitHub Codespaces)
+Open **https://codespaces.new/alextiwari/shree-deshik-hrms/tree/phase4-this-chat** → *Create codespace*. First start takes ~5–8 minutes (installs, builds, loads demo data); the admin web then opens on port 3000. Logins and notes: `.devcontainer/DEMO.md` (password `Demo#Pass2026`, demo data only).
+
 ## Delivered so far (tested)
 - **Phase 1:** Modules 1, 2, 3, 4, 6, 7, 8 and the security base of 24.
 - **Phase 2:** Modules 9, 10, 11, 12, notifications, dashboard, and the production **admin web** (Next.js) on the live API.
