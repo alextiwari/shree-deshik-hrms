@@ -80,7 +80,7 @@ function NewEmployee({ onClose, onSaved }: any) {
   return <Modal size="lg" title="Add employee" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={save}>Create employee</button></>}>
     <ErrorBox e={err} /><p className="muted small" style={{ marginTop: 0 }}>Employee ID (SDI-xxxx) is generated automatically. Leave balances are allocated from leave-type quotas.</p>
     <FormFields fields={[...PROFILE.slice(0, 9), ...ORG, ...WORK.slice(0, 1), WORK[5], ...(can('salary.edit') ? [SALARY[0], { ...SALARY[1], showIf: undefined }] : [])]} value={v} onChange={setV} />
-    <div className="form mt"><FormFields fields={[{ name: 'create_login', label: 'Create app login (needs email)', type: 'bool' }, ...(can('roles.manage') ? [{ name: 'role_key', label: 'Role', type: 'select' as const, options: [['employee', 'Employee'], ['site_manager', 'Site Manager'], ['department_head', 'Department Head'], ['accountant', 'Accountant'], ['hr_manager', 'HR Manager'], ['super_admin', 'Super Admin']] as [any, string][] }] : [])]} value={v} onChange={setV} /></div>
+    <div className="form mt"><FormFields fields={[{ name: 'create_login', label: 'Create app login (needs email)', type: 'bool' }, ...(can('roles.manage') ? [{ name: 'role_key', label: 'Role', type: 'select' as const, options: [['employee', 'Employee'], ['admin', 'Admin (all rights)'], ['site_manager', 'Site Manager'], ['department_head', 'Department Head'], ['accountant', 'Accountant'], ['hr_manager', 'HR Manager'], ['super_admin', 'Super Admin']] as [any, string][] }] : [])]} value={v} onChange={setV} /></div>
   </Modal>;
 }
 

@@ -45,76 +45,125 @@ export class AttendanceController implements OnModuleInit {
     return d;
   }
 
+  /** Location check shared by punch-in and punch-out: punching is allowed from anywhere; the exact point, accuracy and distance from the site are recorded. */
+  private async locate(emp: any, d: any, c: Q) {
+    const hasLoc = d.latitude != null && d.longitude != null;
+    if (hasLoc && !validCoordinate(d.latitude, d.longitude)) throw new BadRequestException('Invalid GPS coordinates');
+    if (hasLoc && !emp.consent) throw new ForbiddenException('Location consent is required before your location can be recorded. Enable it in the app.');
+    let geo: any = null; let siteId: number | null = null;
+    if (hasLoc) {
+      const gps = await this.settings('gps');
+      const sites = (await c.query(`SELECT id, latitude lat, longitude lng, geofence_radius_m radius_m FROM sites WHERE is_active AND latitude IS NOT NULL`)).rows.map((x: any) => ({ ...x, lat: Number(x.lat), lng: Number(x.lng) }));
+      const assigned = sites.find((x: any) => x.id === emp.site_id);
+      const target = assigned ?? nearestSite({ lat: d.latitude, lng: d.longitude }, sites)?.site;
+      if (target) { geo = geofenceCheck({ lat: d.latitude, lng: d.longitude, accuracy_m: d.accuracy_m }, target, gps.accuracy_tolerance_m ?? 0); siteId = target.id; }
+    }
+    return { hasLoc, geo, siteId };
+  }
+
+  /** Minutes already worked in closed sessions today (for the live timer in the app). */
+  private async closedMinutes(attendanceId: number, c: Q) {
+    return Number((await c.query(`SELECT COALESCE(sum(extract(epoch FROM out_at - in_at)/60),0)::int m FROM attendance_sessions WHERE attendance_id=$1 AND out_at IS NOT NULL`, [attendanceId])).rows[0].m);
+  }
+
   @Post('me/attendance/punch-in') async punchIn(@Body() b: any, @User() u: AuthUser) {
     const eid = requireEmployee(u);
     const d = pick(b, { latitude: 'number', longitude: 'number', accuracy_m: { type: 'number', min: 0 }, selfie_file_id: 'uuid', duty_type: { type: 'string', enum: ['office', 'site', 'field', 'wfh'] }, device_info: 'string' });
     const emp = await this.db.one('SELECT e.*, e.gps_consent_at IS NOT NULL AND e.gps_consent_revoked_at IS NULL consent FROM employees e WHERE id=$1', [eid]);
     if (!['active', 'on_notice', 'onboarding'].includes(emp.status)) throw new ForbiddenException('Your employment status does not allow attendance marking');
-    const gps = await this.settings('gps'); const selfie = await this.settings('selfie');
-    const hasLoc = d.latitude != null && d.longitude != null;
-    if (hasLoc && !validCoordinate(d.latitude, d.longitude)) throw new BadRequestException('Invalid GPS coordinates');
-    if (hasLoc && !emp.consent) throw new ForbiddenException('Location consent is required before your location can be recorded. Enable it in the app.');
-    if (selfie.required && !d.selfie_file_id) throw new BadRequestException('Selfie verification is required');
-    let geo: any = null; let siteId: number | null = null;
-    if (hasLoc) {
-      const sites = (await this.db.q(`SELECT id, latitude lat, longitude lng, geofence_radius_m radius_m FROM sites WHERE is_active AND latitude IS NOT NULL`)).map(s => ({ ...s, lat: Number(s.lat), lng: Number(s.lng) }));
-      const assigned = sites.find(s => s.id === emp.site_id);
-      const target = assigned ?? nearestSite({ lat: d.latitude, lng: d.longitude }, sites)?.site;
-      if (target) { geo = geofenceCheck({ lat: d.latitude, lng: d.longitude, accuracy_m: d.accuracy_m }, target, gps.accuracy_tolerance_m ?? 0); siteId = target.id; }
-    }
-    if (gps.geofence_required_for_punch && d.duty_type !== 'field' && d.duty_type !== 'wfh') {
-      if (!hasLoc) throw new BadRequestException('Location is required to mark attendance');
-      if (!geo?.within) throw new BadRequestException(`You are ${geo ? geo.distance_m + ' m' : 'far'} from your assigned site. Move inside the site area or request field duty.`);
-    }
+    const gps = await this.settings('gps'); const selfie = await this.settings('selfie'); const rem = await this.settings('punch_out_reminder');
+    if (selfie.required && !d.selfie_file_id) throw new BadRequestException('Selfie is required to punch in');
     const now = new Date(); const workDate = istDate(now);
     return this.db.tx(async c => {
-      const exist = (await c.query('SELECT * FROM attendance WHERE employee_id=$1 AND work_date=$2', [eid, workDate])).rows[0];
-      if (exist?.punch_in_at) throw new ConflictException('You have already punched in today');
-      const a = (await c.query(`INSERT INTO attendance(employee_id, work_date, punch_in_at, in_lat, in_lng, in_accuracy_m, in_within_geofence, in_site_id, in_selfie_file_id, duty_type, device_info, source)
-        VALUES ($1,$2,now(),$3,$4,$5,$6,$7,$8,$9,$10,'mobile') ON CONFLICT (employee_id, work_date) DO UPDATE SET punch_in_at=now() RETURNING *`,
-        [eid, workDate, d.latitude ?? null, d.longitude ?? null, d.accuracy_m ?? null, geo?.within ?? null, siteId, d.selfie_file_id ?? null, d.duty_type ?? 'office', d.device_info ?? null])).rows[0];
+      const { hasLoc, geo, siteId } = await this.locate(emp, d, c);
+      if (gps.geofence_required_for_punch && d.duty_type !== 'field' && d.duty_type !== 'wfh') {
+        if (!hasLoc) throw new BadRequestException('Location is required to mark attendance');
+        if (!geo?.within) throw new BadRequestException(`You are ${geo ? geo.distance_m + ' m' : 'far'} from your assigned site. Move inside the site area or request field duty.`);
+      }
+      const open = (await c.query('SELECT 1 FROM attendance_sessions WHERE employee_id=$1 AND out_at IS NULL', [eid])).rowCount;
+      if (open) throw new ConflictException('You are already punched in');
+      const exist = (await c.query('SELECT * FROM attendance WHERE employee_id=$1 AND work_date=$2 FOR UPDATE', [eid, workDate])).rows[0];
+      let a: any; let seq = 1;
+      if (exist?.punch_in_at) {
+        // Punched out earlier today (e.g. by mistake) → start a new session; the gap is not counted as work
+        if (rem.allow_multiple_sessions === false) throw new ConflictException('You have already punched in and out today. Ask HR for a correction.');
+        await this.assertNotLocked(workDate, c);
+        const gap = exist.punch_out_at ? Math.max(0, Math.round((now.getTime() - new Date(exist.punch_out_at).getTime()) / 60000)) : 0;
+        a = (await c.query(`UPDATE attendance SET punch_out_at=NULL, out_lat=NULL, out_lng=NULL, out_accuracy_m=NULL, out_within_geofence=NULL, out_selfie_file_id=NULL, out_distance_m=NULL, gap_minutes=gap_minutes+$2, session_count=session_count+1, updated_at=now() WHERE id=$1 RETURNING *`, [exist.id, gap])).rows[0];
+        seq = a.session_count;
+      } else {
+        a = (await c.query(`INSERT INTO attendance(employee_id, work_date, punch_in_at, in_lat, in_lng, in_accuracy_m, in_within_geofence, in_site_id, in_distance_m, in_selfie_file_id, duty_type, device_info, source, session_count)
+          VALUES ($1,$2,now(),$3,$4,$5,$6,$7,$8,$9,$10,$11,'mobile',1) ON CONFLICT (employee_id, work_date) DO UPDATE SET punch_in_at=now(), session_count=1 RETURNING *`,
+          [eid, workDate, d.latitude ?? null, d.longitude ?? null, d.accuracy_m ?? null, geo?.within ?? null, siteId, geo?.distance_m ?? null, d.selfie_file_id ?? null, d.duty_type ?? 'office', d.device_info ?? null])).rows[0];
+      }
+      await c.query(`INSERT INTO attendance_sessions(attendance_id, employee_id, seq, in_at, in_lat, in_lng, in_accuracy_m, in_within_geofence, in_site_id, in_distance_m, in_selfie_file_id) VALUES ($1,$2,$3,now(),$4,$5,$6,$7,$8,$9,$10)`,
+        [a.id, eid, seq, d.latitude ?? null, d.longitude ?? null, d.accuracy_m ?? null, geo?.within ?? null, siteId, geo?.distance_m ?? null, d.selfie_file_id ?? null]);
       const day = await this.recompute(a.id, c);
       let session = null;
       if (emp.consent) {
         session = (await c.query(`INSERT INTO gps_sessions(employee_id, attendance_id) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING id`, [eid, a.id])).rows[0] ?? null;
         if (session && hasLoc) { await c.query(`INSERT INTO gps_points(session_id, employee_id, latitude, longitude, accuracy_m, recorded_at, nearest_site_id) VALUES ($1,$2,$3,$4,$5,now(),$6)`, [session.id, eid, d.latitude, d.longitude, d.accuracy_m ?? null, siteId]); await c.query('UPDATE gps_sessions SET point_count=1 WHERE id=$1', [session.id]); }
       }
-      await c.query(`INSERT INTO attendance_history(attendance_id, changed_by, change_type, after) VALUES ($1,$2,'punch_in',$3)`, [a.id, u.userId, JSON.stringify({ at: a.punch_in_at, geo })]);
+      await c.query(`INSERT INTO attendance_history(attendance_id, changed_by, change_type, after) VALUES ($1,$2,'punch_in',$3)`, [a.id, u.userId, JSON.stringify({ at: now, session: seq, geo, lat: d.latitude, lng: d.longitude, accuracy_m: d.accuracy_m })]);
       this.live.emit('dashboard', 'attendance', { employee_id: eid, type: 'in' });
-      if (hasLoc && session) this.live.emit('gps', 'gps:update', { employee_id: eid, lat: d.latitude, lng: d.longitude, accuracy_m: d.accuracy_m, at: new Date() });
-      return { attendance_id: a.id, work_date: workDate, punch_in_at: a.punch_in_at, geofence: geo, late_minutes: day.late_minutes, tracking: session ? 'started' : emp.consent ? 'already_active' : 'not_consented', sound_event: greetingFor(now) === 'good_afternoon' ? 'good_afternoon' : 'good_morning', success_sound: 'attendance_success' };
+      if (hasLoc && session) this.live.emit('gps', 'gps:update', { employee_id: eid, lat: d.latitude, lng: d.longitude, accuracy_m: d.accuracy_m, at: now });
+      return { attendance_id: a.id, work_date: workDate, punch_in_at: a.punch_in_at, session_seq: seq, session_in_at: now, worked_before_minutes: await this.closedMinutes(a.id, c), geofence: geo, late_minutes: day.late_minutes,
+        tracking: session ? 'started' : emp.consent ? 'already_active' : 'not_consented', sound_event: seq > 1 ? 'attendance_success' : greetingFor(now) === 'good_afternoon' ? 'good_afternoon' : 'good_morning', success_sound: 'attendance_success' };
     });
   }
 
   @Post('me/attendance/punch-out') async punchOut(@Body() b: any, @User() u: AuthUser) {
     const eid = requireEmployee(u);
-    const d = pick(b, { latitude: 'number', longitude: 'number', accuracy_m: { type: 'number', min: 0 }, selfie_file_id: 'uuid' });
-    const hasLoc = d.latitude != null && d.longitude != null;
-    if (hasLoc && !validCoordinate(d.latitude, d.longitude)) throw new BadRequestException('Invalid GPS coordinates');
+    const d = pick(b, { latitude: 'number', longitude: 'number', accuracy_m: { type: 'number', min: 0 }, selfie_file_id: 'uuid', reason: 'text' });
+    const emp = await this.db.one('SELECT e.*, e.gps_consent_at IS NOT NULL AND e.gps_consent_revoked_at IS NULL consent FROM employees e WHERE id=$1', [eid]);
+    const selfie = await this.settings('selfie');
+    if (selfie.required && !d.selfie_file_id) throw new BadRequestException('Selfie is required to punch out');
     return this.db.tx(async c => {
       // open record: today, or yesterday for overnight shifts
       const a = (await c.query(`SELECT * FROM attendance WHERE employee_id=$1 AND punch_in_at IS NOT NULL AND punch_out_at IS NULL AND work_date >= $2::date - 1 ORDER BY work_date DESC LIMIT 1 FOR UPDATE`, [eid, istDate()])).rows[0];
-      if (!a) throw new ConflictException('No open punch-in found. Request an attendance correction if needed.');
-      const consent = (await c.query('SELECT gps_consent_at IS NOT NULL AND gps_consent_revoked_at IS NULL ok FROM employees WHERE id=$1', [eid])).rows[0].ok;
-      let within: boolean | null = null;
-      if (hasLoc && consent && a.in_site_id) { const s = (await c.query('SELECT latitude lat, longitude lng, geofence_radius_m radius_m, id FROM sites WHERE id=$1', [a.in_site_id])).rows[0]; if (s?.lat != null) within = geofenceCheck({ lat: d.latitude, lng: d.longitude }, { id: s.id, lat: Number(s.lat), lng: Number(s.lng), radius_m: s.radius_m }).within; }
-      const row = (await c.query(`UPDATE attendance SET punch_out_at=now(), out_lat=$2, out_lng=$3, out_accuracy_m=$4, out_within_geofence=$5, out_selfie_file_id=$6, updated_at=now() WHERE id=$1 RETURNING *`,
-        [a.id, consent ? d.latitude ?? null : null, consent ? d.longitude ?? null : null, consent ? d.accuracy_m ?? null : null, within, d.selfie_file_id ?? null])).rows[0];
+      if (!a) throw new ConflictException('You are not punched in. Punch in first.');
+      const { geo } = await this.locate(emp, d, c);
+      const lat = emp.consent ? d.latitude ?? null : null, lng = emp.consent ? d.longitude ?? null : null, acc = emp.consent ? d.accuracy_m ?? null : null;
+      const row = (await c.query(`UPDATE attendance SET punch_out_at=now(), out_lat=$2, out_lng=$3, out_accuracy_m=$4, out_within_geofence=$5, out_distance_m=$6, out_selfie_file_id=$7, updated_at=now() WHERE id=$1 RETURNING *`,
+        [a.id, lat, lng, acc, geo?.within ?? null, geo?.distance_m ?? null, d.selfie_file_id ?? null])).rows[0];
+      await c.query(`UPDATE attendance_sessions SET out_at=now(), out_lat=$2, out_lng=$3, out_accuracy_m=$4, out_within_geofence=$5, out_distance_m=$6, out_selfie_file_id=$7 WHERE employee_id=$1 AND out_at IS NULL`,
+        [eid, lat, lng, acc, geo?.within ?? null, geo?.distance_m ?? null, d.selfie_file_id ?? null]);
+      if (d.reason) await c.query(`INSERT INTO punch_out_declarations(employee_id, attendance_id, action, reason) VALUES ($1,$2,'reason',$3)`, [eid, a.id, d.reason]);
       const day = await this.recompute(a.id, c);
-      // Stop work-session tracking after punch-out (Module 5)
       const sess = (await c.query(`UPDATE gps_sessions SET status='ended', ended_at=now() WHERE employee_id=$1 AND status='active' RETURNING id`, [eid])).rows;
-      await c.query(`INSERT INTO attendance_history(attendance_id, changed_by, change_type, after) VALUES ($1,$2,'punch_out',$3)`, [a.id, u.userId, JSON.stringify({ at: row.punch_out_at })]);
+      await c.query(`INSERT INTO attendance_history(attendance_id, changed_by, change_type, after, reason) VALUES ($1,$2,'punch_out',$3,$4)`, [a.id, u.userId, JSON.stringify({ at: row.punch_out_at, geo, lat, lng, accuracy_m: acc }), d.reason ?? null]);
       this.live.emit('dashboard', 'attendance', { employee_id: eid, type: 'out' }); this.live.emit('gps', 'gps:stopped', { employee_id: eid });
-      return { attendance_id: a.id, punch_out_at: row.punch_out_at, worked_minutes: day.worked_minutes, day_status: day.status, overtime_minutes: day.overtime_minutes, tracking: sess.length ? 'stopped' : 'none', sound_event: 'checkout_thanks' };
+      return { attendance_id: a.id, punch_out_at: row.punch_out_at, worked_minutes: day.worked_minutes, day_status: day.status, overtime_minutes: day.overtime_minutes, geofence: geo, tracking: sess.length ? 'stopped' : 'none', sound_event: 'checkout_thanks', can_punch_in_again: true };
     });
+  }
+
+  /** Punch-out reminder response from the app: "still working" (snooze) or a reason for not punching out after shift end. */
+  @Post('me/attendance/punch-out-reminder') async reminder(@Body() b: any, @User() u: AuthUser) {
+    const eid = requireEmployee(u);
+    const d = pick(b, { action: { type: 'string', required: true, enum: ['still_working', 'reason', 'forgot'] }, reason: 'text' });
+    if (d.action === 'reason' && !d.reason) throw new BadRequestException('Please write the reason');
+    const a = await this.db.one(`SELECT id FROM attendance WHERE employee_id=$1 AND work_date >= $2::date - 1 ORDER BY work_date DESC LIMIT 1`, [eid, istDate()]);
+    const r = (await this.db.q(`INSERT INTO punch_out_declarations(employee_id, attendance_id, action, reason) VALUES ($1,$2,$3,$4) RETURNING *`, [eid, a?.id ?? null, d.action, d.reason ?? null]))[0];
+    this.live.emit('dashboard', 'attendance', { employee_id: eid, type: 'declaration' });
+    const rem = await this.settings('punch_out_reminder');
+    return { ...r, next_reminder_minutes: rem.repeat_every_minutes ?? 60 };
   }
 
   @Get('me/attendance/today') async today(@User() u: AuthUser) {
     const eid = requireEmployee(u); const date = istDate();
-    const a = await this.db.one('SELECT * FROM attendance WHERE employee_id=$1 AND work_date=$2', [eid, date]);
+    // the open record may belong to yesterday (overnight shift)
+    const a = await this.db.one(`SELECT * FROM attendance WHERE employee_id=$1 AND (work_date=$2 OR (work_date=$2::date - 1 AND punch_in_at IS NOT NULL AND punch_out_at IS NULL)) ORDER BY work_date DESC LIMIT 1`, [eid, date]);
     const s = await this.db.one(`SELECT gs.*, (SELECT max(recorded_at) FROM gps_points p WHERE p.session_id=gs.id) last_point_at, (SELECT accuracy_m FROM gps_points p WHERE p.session_id=gs.id ORDER BY recorded_at DESC LIMIT 1) last_accuracy FROM gps_sessions gs WHERE employee_id=$1 AND status='active'`, [eid]);
-    const e = await this.db.one(`SELECT gps_consent_at IS NOT NULL AND gps_consent_revoked_at IS NULL consent, sh.name shift, sh.start_time, sh.end_time FROM employees e LEFT JOIN shifts sh ON sh.id=e.shift_id WHERE e.id=$1`, [eid]);
-    return { date, attendance: a, gps: { consent: e.consent, session_active: !!s, last_update: s?.last_point_at ?? null, accuracy_m: s?.last_accuracy ?? null, freshness: s ? freshness(s.last_point_at ? new Date(s.last_point_at) : null) : 'unavailable' }, shift: { name: e.shift, start: e.start_time, end: e.end_time } };
+    const e = await this.db.one(`SELECT gps_consent_at IS NOT NULL AND gps_consent_revoked_at IS NULL consent, sh.name shift, sh.start_time, sh.end_time, si.name site_name FROM employees e LEFT JOIN shifts sh ON sh.id=e.shift_id LEFT JOIN sites si ON si.id=e.site_id WHERE e.id=$1`, [eid]);
+    const sessions = a ? await this.db.q(`SELECT id, seq, in_at, out_at, in_accuracy_m, out_accuracy_m, in_within_geofence, out_within_geofence, in_distance_m, out_distance_m FROM attendance_sessions WHERE attendance_id=$1 ORDER BY seq`, [a.id]) : [];
+    const open = sessions.find((x: any) => !x.out_at) ?? null;
+    const closed = a ? await this.closedMinutes(a.id, this.db.pool) : 0;
+    const decl = a ? await this.db.q(`SELECT action, reason, created_at FROM punch_out_declarations WHERE attendance_id=$1 ORDER BY id DESC LIMIT 5`, [a.id]) : [];
+    const rem = await this.settings('punch_out_reminder'); const selfie = await this.settings('selfie');
+    return { date, attendance: a, sessions, open_session: open, worked_closed_minutes: closed, punched_in: !!open, declarations: decl,
+      reminder: { enabled: rem.enabled !== false, repeat_every_minutes: rem.repeat_every_minutes ?? 60, ask_reason_after_minutes: rem.ask_reason_after_minutes ?? 30, min_accuracy_m: rem.min_accuracy_m ?? 50 },
+      selfie_required: !!selfie.required, site: e.site_name,
+      gps: { consent: e.consent, session_active: !!s, last_update: s?.last_point_at ?? null, accuracy_m: s?.last_accuracy ?? null, freshness: s ? freshness(s.last_point_at ? new Date(s.last_point_at) : null) : 'unavailable' }, shift: { name: e.shift, start: e.start_time, end: e.end_time } };
   }
 
   @Get('me/attendance') async mine(@Query('period') period: string, @User() u: AuthUser) { const eid = requireEmployee(u); const r = await this.calc.periodDays(eid, periodParam(period)); return this.summarize(r); }
@@ -136,12 +185,7 @@ export class AttendanceController implements OnModuleInit {
   @Perm('attendance.read') @Get('attendance/daily') async daily(@Query('date') date: string, @User() u: AuthUser) {
     date = date || istDate(); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequestException('date must be YYYY-MM-DD');
     const p: any[] = [];
-    const emps = await this.db.q(`SELECT e.id, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name, d.name department, s.name site FROM employees e LEFT JOIN departments d ON d.id=e.department_id LEFT JOIN sites s ON s.id=e.site_id WHERE e.status IN ('active','on_notice','onboarding') AND ${scopeFilter(u, 'e', p)} ORDER BY e.id`, p);
-    const out = [];
-    for (const e of emps) {
-      const ev = await this.calc.evaluate(e.id, date, date); const d = ev.days[0];
-      out.push({ ...e, status: d.status, punch_in_at: d.punch_in_at ?? null, punch_out_at: d.punch_out_at ?? null, worked_minutes: d.worked_minutes, late_minutes: d.late_minutes, overtime_minutes: d.overtime_minutes, in_within_geofence: d.in_within_geofence ?? null, duty_type: d.duty_type ?? null, attendance_id: d.attendance_id ?? null, notes: d.notes, currently_working: !!d.punch_in_at && !d.punch_out_at });
-    }
+    const out = await dailyRegister(this.db, this.calc, date, scopeFilter(u, 'e', p), p);
     return out;
   }
 
@@ -172,6 +216,8 @@ export class AttendanceController implements OnModuleInit {
     const r = (await c.query(`SELECT 1 FROM payroll_runs WHERE status='locked' AND $1::date BETWEEN period_start AND period_end`, [date])).rowCount;
     if (r) throw new ConflictException('Payroll for this period is locked. Changes require an authorized adjustment in a later period.');
   }
+  @Perm('attendance.read') @Get('attendance/:id/sessions') sessions(@Param('id') id: string) { return this.db.q(`SELECT * FROM attendance_sessions WHERE attendance_id=$1 ORDER BY seq`, [idParam(id)]); }
+  @Perm('attendance.read') @Get('attendance/:id/declarations') declarations(@Param('id') id: string) { return this.db.q(`SELECT * FROM punch_out_declarations WHERE attendance_id=$1 ORDER BY id`, [idParam(id)]); }
   @Perm('attendance.read') @Get('attendance/:id/history') history(@Param('id') id: string) { return this.db.q(`SELECT h.*, u.email FROM attendance_history h LEFT JOIN users u ON u.id=h.changed_by WHERE attendance_id=$1 ORDER BY id`, [idParam(id)]); }
 
   // Corrections (Module 4)
@@ -250,4 +296,21 @@ export class AttendanceController implements OnModuleInit {
     return this.db.q(`SELECT e.id employee_id, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name, count(gs.id) sessions, COALESCE(sum(gs.distance_m),0) distance_m, COALESCE(sum(gs.point_count),0) points, min(gs.started_at) first_start, max(gs.ended_at) last_end
       FROM employees e JOIN gps_sessions gs ON gs.employee_id=e.id AND (gs.started_at + interval '330 minutes')::date=$1 WHERE ${scopeFilter(u, 'e', p)} GROUP BY e.id ORDER BY e.id`, p);
   }
+}
+
+/** Daily register for every active employee (status, punches, selfies, location, declarations). Used by the admin screens and the WhatsApp report. */
+export async function dailyRegister(db: Db, calc: Calc, date: string, scopeSql = 'true', p: any[] = []) {
+    const emps = await db.q(`SELECT e.id, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name, e.phone, e.photo_file_id, d.name department, g.name designation, s.name site, sh.start_time shift_start, sh.end_time shift_end
+      FROM employees e LEFT JOIN departments d ON d.id=e.department_id LEFT JOIN designations g ON g.id=e.designation_id LEFT JOIN sites s ON s.id=e.site_id LEFT JOIN shifts sh ON sh.id=e.shift_id
+      WHERE e.status IN ('active','on_notice','onboarding') AND ${scopeSql} ORDER BY e.id`, p);
+    const att = new Map((await db.q(`SELECT a.*, si.name in_site_name FROM attendance a LEFT JOIN sites si ON si.id=a.in_site_id WHERE a.work_date=$1`, [date])).map((r: any) => [r.employee_id, r]));
+    const decl = new Map((await db.q(`SELECT DISTINCT ON (x.attendance_id) x.attendance_id, x.action, x.reason, x.created_at FROM punch_out_declarations x JOIN attendance a ON a.id=x.attendance_id WHERE a.work_date=$1 ORDER BY x.attendance_id, x.id DESC`, [date])).map((r: any) => [r.attendance_id, r]));
+    const out = [];
+    for (const e of emps) {
+      const ev = await calc.evaluate(e.id, date, date); const d = ev.days[0]; const a: any = att.get(e.id);
+      out.push({ ...e, status: d.status, punch_in_at: d.punch_in_at ?? null, punch_out_at: d.punch_out_at ?? null, worked_minutes: d.worked_minutes, late_minutes: d.late_minutes, late_waived: d.late_waived, overtime_minutes: d.overtime_minutes, in_within_geofence: d.in_within_geofence ?? null, duty_type: d.duty_type ?? null, attendance_id: d.attendance_id ?? null, notes: d.notes, currently_working: !!d.punch_in_at && !d.punch_out_at,
+        in_lat: a?.in_lat ?? null, in_lng: a?.in_lng ?? null, in_accuracy_m: a?.in_accuracy_m ?? null, in_distance_m: a?.in_distance_m ?? null, in_site_name: a?.in_site_name ?? null, out_lat: a?.out_lat ?? null, out_lng: a?.out_lng ?? null, out_accuracy_m: a?.out_accuracy_m ?? null, out_within_geofence: a?.out_within_geofence ?? null,
+        in_selfie_file_id: a?.in_selfie_file_id ?? null, out_selfie_file_id: a?.out_selfie_file_id ?? null, session_count: a?.session_count ?? 0, gap_minutes: a?.gap_minutes ?? 0, declaration: a ? decl.get(a.id) ?? null : null });
+    }
+    return out;
 }

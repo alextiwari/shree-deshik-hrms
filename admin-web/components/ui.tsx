@@ -17,15 +17,28 @@ export function Modal({ title, onClose, children, footer, size }: { title: React
     <div className="modal-h"><h2>{title}</h2><button className="iconbtn right" onClick={onClose} aria-label="Close"><X size={16} /></button></div>
     <div className="modal-b">{children}</div>{footer && <div className="modal-f">{footer}</div>}</div></div>;
 }
-export function Stat({ icon, label, value, sub, color = 'var(--c-primary)' }: { icon: ReactNode; label: string; value: ReactNode; sub?: ReactNode; color?: string }) {
-  return <div className="card stat"><div className="ic" style={{ background: `color-mix(in srgb, ${color} 13%, transparent)`, color }}>{icon}</div><div><div className="v">{value}</div><div className="l">{label}</div>{sub && <div className="sub">{sub}</div>}</div></div>;
+export function Stat({ icon, label, value, sub, color = 'var(--c-primary)', onClick }: { icon: ReactNode; label: string; value: ReactNode; sub?: ReactNode; color?: string; onClick?: () => void }) {
+  return <div className={`card stat${onClick ? ' click' : ''}`} onClick={onClick} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? e => (e.key === 'Enter' || e.key === ' ') && onClick() : undefined} title={onClick ? 'Click to see the list' : undefined}><div className="ic" style={{ background: `color-mix(in srgb, ${color} 13%, transparent)`, color }}>{icon}</div><div><div className="v">{value}</div><div className="l">{label}</div>{sub && <div className="sub">{sub}</div>}</div></div>;
 }
 export function Tabs({ tabs, value, onChange }: { tabs: [string, string][]; value: string; onChange: (v: string) => void }) {
   return <div className="tabs">{tabs.map(([k, l]) => <button key={k} className={value === k ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>)}</div>;
 }
-export function Person({ name, sub }: { name: string; sub?: ReactNode }) {
+export function Avatar({ name, photo, size = 'sm' }: { name: string; photo?: string | null; size?: 'sm' | 'md' | 'lg' }) {
   const ini = (name || '?').split(' ').filter(Boolean).map(s => s[0]).slice(0, 2).join('').toUpperCase();
-  return <div className="person"><div className="avatar sm">{ini}</div><div><b>{name}</b>{sub && <small>{sub}</small>}</div></div>;
+  return photo ? <img className={`avatar ${size}`} src={fileUrl(photo)} alt={name} loading="lazy" style={{ objectFit: 'cover' }} /> : <div className={`avatar ${size}`}>{ini}</div>;
+}
+export function Person({ name, sub, photo }: { name: string; sub?: ReactNode; photo?: string | null }) {
+  return <div className="person"><Avatar name={name} photo={photo} /><div><b>{name}</b>{sub && <small>{sub}</small>}</div></div>;
+}
+/** Small selfie thumbnail that opens full size in a new tab. */
+export function Selfie({ id, label }: { id?: string | null; label?: string }) {
+  if (!id) return null;
+  return <a href={fileUrl(id)} target="_blank" rel="noreferrer" title={label ?? 'Selfie – click to enlarge'} onClick={e => e.stopPropagation()}><img src={fileUrl(id)} alt={label ?? 'selfie'} loading="lazy" className="selfie" /></a>;
+}
+/** Google Maps link for a recorded punch location. */
+export function MapLink({ lat, lng, acc }: { lat?: any; lng?: any; acc?: any }) {
+  if (lat == null || lng == null) return null;
+  return <a className="small" href={`https://www.google.com/maps?q=${lat},${lng}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>📍 map{acc != null ? ` ±${Math.round(Number(acc))} m` : ''}</a>;
 }
 export function PageHead({ title, sub, children }: { title: string; sub?: ReactNode; children?: ReactNode }) {
   return <div className="pagehead"><div><h1>{title}</h1>{sub && <p>{sub}</p>}</div>{children && <div className="actions">{children}</div>}</div>;
@@ -41,7 +54,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 /** Hook: load data from API with reload & error state */
-import { get } from '@/lib/api';
+import { get, fileUrl } from '@/lib/api';
 export function useLoad<T = any>(path: string | null, deps: any[] = []) {
   const [data, setData] = useState<T | null>(null); const [error, setError] = useState<any>(null); const [loading, setLoading] = useState(true);
   const reload = useCallback(async () => { if (!path) { setLoading(false); return; } setLoading(true); try { setData(await get<T>(path)); setError(null); } catch (e) { setError(e); } finally { setLoading(false); } }, [path]);

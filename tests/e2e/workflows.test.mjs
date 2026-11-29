@@ -93,6 +93,25 @@ test('GPS consent is required, geofence evaluated, tracking stops after punch-ou
   const route = ok(await api('admin', 'GET', `/gps/route?employee_id=${ids.deepak}`)); assert.ok(route.points.length >= 3 && route.distance_m > 0);
 });
 
+test('Punched out by mistake → punch in again the same day; timer resumes; reminder replies recorded; dashboard lists names', async () => {
+  const far = { latitude: 26.9000, longitude: 82.3000, accuracy_m: 6 };   // ~15 km from site: punching is still allowed, distance recorded
+  const t0 = ok(await api('deepak', 'GET', '/me/attendance/today')); assert.equal(t0.punched_in, false); assert.equal(t0.sessions.length, 1);
+  const again = ok(await api('deepak', 'POST', '/me/attendance/punch-in', far), 're-punch-in after early punch-out');
+  assert.equal(again.session_seq, 2); assert.ok(again.worked_before_minutes >= 0); assert.equal(again.geofence.within, false); assert.ok(again.geofence.distance_m > 1000);
+  assert.equal((await api('deepak', 'POST', '/me/attendance/punch-in', far)).status, 409, 'cannot open two sessions');
+  const t1 = ok(await api('deepak', 'GET', '/me/attendance/today')); assert.equal(t1.punched_in, true); assert.equal(t1.sessions.length, 2); assert.ok(t1.open_session && !t1.open_session.out_at);
+  assert.equal((await api('deepak', 'POST', '/me/attendance/punch-out-reminder', { action: 'reason' })).status, 400, 'reason text required');
+  ok(await api('deepak', 'POST', '/me/attendance/punch-out-reminder', { action: 'still_working' }));
+  ok(await api('deepak', 'POST', '/me/attendance/punch-out-reminder', { action: 'reason', reason: 'Slab casting at site, staying till 9 PM' }));
+  const daily1 = ok(await api('admin', 'GET', '/attendance/daily')); const dd = daily1.find(x => x.id === ids.deepak);
+  assert.equal(dd.currently_working, true); assert.equal(dd.session_count, 2); assert.equal(dd.declaration.action, 'reason'); assert.ok(dd.designation !== undefined && 'photo_file_id' in dd);
+  const out2 = ok(await api('deepak', 'POST', '/me/attendance/punch-out', { ...far, reason: 'Work finished' }));
+  assert.equal(out2.can_punch_in_again, true);
+  const sess = ok(await api('admin', 'GET', `/attendance/${out2.attendance_id}/sessions`)); assert.equal(sess.length, 2); assert.ok(sess.every(x => x.out_at));
+  const decl = ok(await api('admin', 'GET', `/attendance/${out2.attendance_id}/declarations`)); assert.ok(decl.length >= 3);
+  const dash = ok(await api('admin', 'GET', '/dashboard')); assert.ok(dash.present >= 1);
+});
+
 test('different working-hour policies per employee (no fixed 8 hours)', async () => {
   const sunita = ok(await api('admin', 'GET', `/attendance/monthly?period=2026-10&employee_id=${ids.sunita}`)); assert.equal(sunita.required_daily_minutes, 510, 'employee-specific 8.5h');
   const anjali = ok(await api('admin', 'GET', `/attendance/monthly?period=2026-10&employee_id=${ids.anjali}`)); assert.equal(anjali.required_daily_minutes, 360, '6h field shift');
@@ -295,4 +314,49 @@ test('tasks, work logs, dashboard KPIs, reports export', async () => {
   const csv = await api('admin', 'GET', '/reports/attendance-monthly?period=2026-10&format=csv', undefined, true); assert.equal(csv.status, 200); assert.match(csv.buf.toString().split('\n')[0], /employee_code/);
   const xl = await api('admin', 'GET', '/reports/payroll-register?format=xlsx', undefined, true); assert.equal(xl.buf.subarray(0, 2).toString(), 'PK');
   const ex = await api('hr', 'GET', '/employees-export.xlsx', undefined, true); assert.equal(ex.status, 200);
+});
+
+test('fingerprint (trusted device) login, set password without old one, forgot-password request to HR', async () => {
+  assert.equal((await api('mohit', 'POST', '/auth/devices', { password: 'wrong-password-1', device_name: 'Test phone' })).status, 400);
+  const dev = ok(await api('mohit', 'POST', '/auth/devices', { password: PW, device_name: 'Test phone' }));
+  const t = ok(await api(null, 'POST', '/auth/device-login', { device_id: dev.device_id, device_secret: dev.device_secret })); assert.ok(t.token);
+  assert.equal((await api(null, 'POST', '/auth/device-login', { device_id: dev.device_id, device_secret: 'x' + dev.device_secret })).status, 401, 'wrong secret refused');
+  assert.equal((await api(null, 'POST', '/auth/device-set-password', { device_id: dev.device_id, device_secret: dev.device_secret, new_password: 'short' })).status, 400);
+  ok(await api(null, 'POST', '/auth/device-set-password', { device_id: dev.device_id, device_secret: dev.device_secret, new_password: 'NewPass-2026-mohit' }));
+  ok(await api(null, 'POST', '/auth/login', { email: 'mohit@shreedeshik.demo', password: 'NewPass-2026-mohit' }), 'new password works');
+  const f = ok(await api(null, 'POST', '/auth/forgot-password', { login: 'sunita@shreedeshik.demo' })); assert.ok(f.ok);
+  ok(await api(null, 'POST', '/auth/forgot-password', { login: 'nobody@nowhere.test' }), 'same answer for unknown accounts');
+  const reqs = ok(await api('admin', 'GET', '/password-reset-requests')); const r = reqs.find(x => x.email === 'sunita@shreedeshik.demo'); assert.ok(r);
+  const notes = ok(await api('admin', 'GET', '/me/notifications')); assert.ok(notes.some(n => n.category === 'password_reset'));
+  ok(await api('admin', 'POST', `/users/${r.user_id}/reset-password`));
+  assert.ok(!ok(await api('admin', 'GET', '/password-reset-requests')).some(x => x.email === 'sunita@shreedeshik.demo'), 'resolved by reset');
+});
+
+
+test('WhatsApp daily report: numbers + times saved, PDF with signed public link, manual share links, safe without API token', async () => {
+  assert.equal((await api('hr', 'PUT', '/whatsapp-report/settings', { enabled: true })).status, 403, 'only settings managers');
+  assert.equal((await api('admin', 'PUT', '/whatsapp-report/settings', { times: ['25:00'] })).status, 400);
+  assert.equal((await api('admin', 'PUT', '/whatsapp-report/settings', { recipients: [{ name: 'X', phone: 'abc' }] })).status, 400);
+  const cfg = ok(await api('admin', 'PUT', '/whatsapp-report/settings', { enabled: true, recipients: [{ name: 'Owner', phone: '98250 12345' }, { name: 'Manager', phone: '+91 99099 88776' }], times: ['19:00', '10:30'], access_token: 'EAAtest-secret-token', phone_number_id: '123' }));
+  assert.deepEqual(cfg.times, ['10:30', '19:00']); assert.equal(cfg.has_token, true); assert.equal(cfg.access_token_enc, undefined, 'token never returned');
+  const all = ok(await api('admin', 'GET', '/settings')); assert.ok(!all.some(s => s.key === 'whatsapp_report'), 'not exposed in generic settings');
+  const pv = ok(await api('admin', 'GET', '/whatsapp-report/preview')); assert.equal(pv.share.length, 2); assert.ok(pv.share[0].url.startsWith('https://wa.me/919825012345?text='));
+  assert.ok(pv.text.includes('Present') && pv.counts.total > 0);
+  const link = new URL(pv.pdf_link, 'http://x'); const pdf = await api(null, 'GET', link.pathname.replace(/^\/api/, '') + link.search, undefined, true);
+  assert.equal(pdf.status, 200); assert.equal(pdf.buf.subarray(0, 4).toString(), '%PDF');
+  assert.equal((await api(null, 'GET', link.pathname.replace(/^\/api/, '') + '?exp=9999999999&sig=bad', undefined, true)).status, 404, 'unsigned link refused');
+  ok(await api('admin', 'PUT', '/whatsapp-report/settings', { access_token: null }));
+  const sent = ok(await api('admin', 'POST', '/whatsapp-report/send-now', {})); assert.ok(sent.results.every(r => r.status === 'skipped'), 'no API token → nothing sent, logged');
+  const log = ok(await api('admin', 'GET', '/whatsapp-report/log')); assert.ok(log.length >= 2);
+});
+
+test('Super Admin can make anyone Admin (all rights); only Super Admin can create Super Admins', async () => {
+  const users = ok(await api('admin', 'GET', '/users')); const ravi = users.find(u => u.email === 'ravi@shreedeshik.demo'); const hrU = users.find(u => u.email === 'hr@shreedeshik.demo');
+  ok(await api('admin', 'PATCH', `/users/${ravi.id}`, { role_key: 'admin' }));
+  const ravTok = ok(await api(null, 'POST', '/auth/login', { email: 'ravi@shreedeshik.demo', password: PW })).token;
+  const me = await fetch(API + '/auth/me', { headers: { Authorization: `Bearer ${ravTok}` } }).then(r => r.json()); assert.ok(me.permissions.includes('roles.manage') && me.permissions.includes('payroll.run'));
+  const r1 = await fetch(API + `/users/${hrU.id}`, { method: 'PATCH', headers: { Authorization: `Bearer ${ravTok}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ role_key: 'super_admin' }) }); assert.equal(r1.status, 403, 'admin cannot create super admin');
+  const adm = users.find(u => u.email === 'admin@shreedeshik.demo');
+  const r2 = await fetch(API + `/users/${adm.id}`, { method: 'PATCH', headers: { Authorization: `Bearer ${ravTok}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ is_active: false }) }); assert.equal(r2.status, 403, 'admin cannot touch super admin');
+  ok(await api('admin', 'PATCH', `/users/${ravi.id}`, { role_key: 'employee' }));
 });

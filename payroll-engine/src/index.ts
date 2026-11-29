@@ -60,7 +60,7 @@ export interface EmployeeInfo {
   weekly_off_days: number[];
 }
 
-export interface Punch { punch_in_at: Date | null; punch_out_at: Date | null; duty_type?: string }
+export interface Punch { punch_in_at: Date | null; punch_out_at: Date | null; duty_type?: string; /** minutes between multiple punch sessions on the same day (not worked) */ gap_minutes?: number }
 
 export interface Permission { kind: 'late_arrival' | 'early_departure' | 'hourly' | 'short_break'; minutes: number; is_paid: boolean }
 
@@ -151,7 +151,7 @@ export function evaluateDay(args: {
     return res;
   }
 
-  const worked = Math.max(0, Math.round((punch!.punch_out_at!.getTime() - punch!.punch_in_at!.getTime()) / 60000) - (shift?.break_minutes ?? 0));
+  const worked = Math.max(0, Math.round((punch!.punch_out_at!.getTime() - punch!.punch_in_at!.getTime()) / 60000) - (shift?.break_minutes ?? 0) - Math.max(0, punch!.gap_minutes ?? 0));
   res.worked_minutes = worked;
   const paidPermMinutes = perms.filter(p => p.kind === 'hourly' || p.kind === 'short_break').filter(p => p.is_paid).reduce((a, p) => a + p.minutes, 0);
   res.credited_minutes = worked + paidPermMinutes;

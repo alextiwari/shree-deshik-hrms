@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { Db } from '../core/db';
 import { Audit } from '../core/audit';
+import { Notify } from '../core/notify';
 import { AuthUser, Perm, Public, User, signToken } from '../core/auth';
 import { idParam, pick } from '../core/validate';
 import { PERMISSIONS, SYSTEM_ROLES } from '@sdi/shared';
@@ -14,7 +15,7 @@ export function tempPassword() { return 'Sdi-' + crypto.randomBytes(6).toString(
 
 @Controller()
 export class AuthController {
-  constructor(private db: Db, private audit: Audit) {}
+  constructor(private db: Db, private audit: Audit, private notify: Notify) {}
 
   @Public() @Get('setup/status') async status() { const n = await this.db.one('SELECT count(*)::int n FROM users'); return { needs_setup: n.n === 0 }; }
 
@@ -62,6 +63,59 @@ export class AuthController {
     await this.audit.log(u, 'auth.change_password', 'users', u.userId); return { ok: true };
   }
 
+  // ---- Fingerprint login (trusted device). The secret lives only in the phone's biometric-protected storage; the server keeps a hash.
+  @Post('auth/devices') async addDevice(@Body() b: any, @User() u: AuthUser) {
+    const d = pick(b, { password: { type: 'string', required: true }, device_name: 'string' });
+    const row = await this.db.one('SELECT password_hash FROM users WHERE id=$1', [u.userId]);
+    if (!(await bcrypt.compare(d.password, row.password_hash))) throw new BadRequestException('Password is incorrect');
+    const secret = crypto.randomBytes(32).toString('base64url');
+    const r = (await this.db.q('INSERT INTO trusted_devices(user_id, secret_hash, device_name) VALUES ($1,$2,$3) RETURNING id', [u.userId, crypto.createHash('sha256').update(secret).digest('hex'), d.device_name ?? null]))[0];
+    await this.audit.log(u, 'auth.device_added', 'users', u.userId, null, { device_id: r.id, device_name: d.device_name });
+    return { device_id: r.id, device_secret: secret };
+  }
+  private async device(b: any) {
+    const d = pick(b, { device_id: { type: 'int', required: true }, device_secret: { type: 'string', required: true } });
+    const dev = await this.db.one(`SELECT t.*, u.is_active, u.locked_until FROM trusted_devices t JOIN users u ON u.id=t.user_id WHERE t.id=$1 AND t.revoked_at IS NULL`, [d.device_id]);
+    const ok = dev && dev.is_active && crypto.timingSafeEqual(Buffer.from(dev.secret_hash), Buffer.from(crypto.createHash('sha256').update(d.device_secret).digest('hex')));
+    if (!ok) throw new UnauthorizedException('Fingerprint login is no longer valid on this phone. Login with your password.');
+    await this.db.q('UPDATE trusted_devices SET last_used_at=now() WHERE id=$1', [dev.id]);
+    return dev;
+  }
+  @Public() @Post('auth/device-login') async deviceLogin(@Body() b: any) {
+    const dev = await this.device(b);
+    await this.db.q('UPDATE users SET last_login_at=now(), failed_logins=0, locked_until=NULL WHERE id=$1', [dev.user_id]);
+    await this.audit.log(null, 'auth.login_fingerprint', 'users', dev.user_id);
+    return { token: signToken(dev.user_id) };
+  }
+  /** Forgot password but fingerprint works: set a new password without the old one (proved by the biometric-protected device secret). */
+  @Public() @Post('auth/device-set-password') async deviceSetPassword(@Body() b: any) {
+    const dev = await this.device(b); const d = pick(b, { new_password: { type: 'string', required: true } });
+    validatePassword(d.new_password);
+    await this.db.q('UPDATE users SET password_hash=$1, must_change_password=false, failed_logins=0, locked_until=NULL WHERE id=$2', [await bcrypt.hash(d.new_password, 12), dev.user_id]);
+    await this.db.q(`UPDATE password_reset_requests SET status='resolved', resolved_at=now() WHERE user_id=$1 AND status='pending'`, [dev.user_id]);
+    await this.audit.log(null, 'auth.password_set_fingerprint', 'users', dev.user_id); return { ok: true, token: signToken(dev.user_id) };
+  }
+  @Get('auth/devices') myDevices(@User() u: AuthUser) { return this.db.q('SELECT id, device_name, created_at, last_used_at FROM trusted_devices WHERE user_id=$1 AND revoked_at IS NULL ORDER BY id DESC', [u.userId]); }
+  @Post('auth/devices/:id/revoke') async revokeDevice(@Param('id') id: string, @User() u: AuthUser) { await this.db.q('UPDATE trusted_devices SET revoked_at=now() WHERE id=$1 AND user_id=$2', [idParam(id), u.userId]); return { ok: true }; }
+
+  /** Forgot password from the login screen: HR/Admin get a notification and reset with one click. Always answers the same way (no account probing). */
+  @Public() @Post('auth/forgot-password') async forgot(@Body() b: any) {
+    const d = pick(b, { login: { type: 'string', required: true } });
+    const u = await this.db.one(`SELECT u.id, u.email, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE u.is_active AND (lower(u.email)=lower($1) OR upper(e.employee_code)=upper($1))`, [d.login.trim()]);
+    if (u) {
+      const r = await this.db.q(`INSERT INTO password_reset_requests(user_id) VALUES ($1) ON CONFLICT DO NOTHING RETURNING id`, [u.id]);
+      if (r.length) {
+        const admins = (await this.db.q(`SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.is_active AND ('*' = ANY(r.permissions) OR 'roles.manage' = ANY(r.permissions))`)).map((x: any) => x.id);
+        await this.notify.send(admins, 'Password reset request', `${u.name ?? u.email} (${u.employee_code ?? u.email}) forgot the password. Open Users, Roles & Permissions → Reset.`, 'password_reset', { type: 'users', id: u.id });
+        await this.audit.log(null, 'auth.forgot_password', 'users', u.id);
+      }
+    }
+    return { ok: true, message: 'Request sent to HR. You will get a new temporary password from HR.' };
+  }
+  @Perm('roles.manage') @Get('password-reset-requests') resetRequests() {
+    return this.db.q(`SELECT p.*, u.email, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name FROM password_reset_requests p JOIN users u ON u.id=p.user_id LEFT JOIN employees e ON e.id=u.employee_id WHERE p.status='pending' ORDER BY p.id`);
+  }
+
   // ---- Users & roles (Module 24)
   @Perm('roles.manage') @Get('users') users() {
     return this.db.q(`SELECT u.id, u.email, u.is_active, u.last_login_at, u.must_change_password, r.key role, r.name role_name, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') employee_name FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN employees e ON e.id=u.employee_id ORDER BY u.id`);
@@ -69,6 +123,7 @@ export class AuthController {
   @Perm('roles.manage') @Post('users') async createUser(@Body() b: any, @User() me: AuthUser) {
     const d = pick(b, { email: { type: 'email', required: true }, role_key: { type: 'string', required: true }, employee_id: 'int' });
     const role = await this.db.one('SELECT id FROM roles WHERE key=$1', [d.role_key]); if (!role) throw new BadRequestException('Unknown role');
+    if (d.role_key === 'super_admin' && me.role !== 'super_admin') throw new ForbiddenException('Only the Super Admin can make someone Super Admin');
     const pw = tempPassword();
     const u = (await this.db.q(`INSERT INTO users(email, password_hash, role_id, employee_id, must_change_password) VALUES ($1,$2,$3,$4,true) RETURNING id, email`, [d.email, await bcrypt.hash(pw, 12), role.id, d.employee_id ?? null]))[0];
     await this.audit.log(me, 'create', 'users', u.id, null, { email: d.email, role: d.role_key });
@@ -77,12 +132,18 @@ export class AuthController {
   @Perm('roles.manage') @Patch('users/:id') async updateUser(@Param('id') id: string, @Body() b: any, @User() me: AuthUser) {
     const d = pick(b, { role_key: 'string', is_active: 'bool' }, true); const uid = idParam(id);
     if (uid === me.userId && (d.is_active === false || (d.role_key && d.role_key !== me.role))) throw new BadRequestException('You cannot deactivate or demote your own account');
-    if (d.role_key) { const r = await this.db.one('SELECT id FROM roles WHERE key=$1', [d.role_key]); if (!r) throw new BadRequestException('Unknown role'); await this.db.q('UPDATE users SET role_id=$1 WHERE id=$2', [r.id, uid]); }
+    const target = await this.db.one('SELECT r.key FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=$1', [uid]); if (!target) throw new BadRequestException('Unknown user');
+    if (target.key === 'super_admin' && me.role !== 'super_admin') throw new ForbiddenException('Only the Super Admin can change a Super Admin account');
+    if (d.role_key) { const r = await this.db.one('SELECT id FROM roles WHERE key=$1', [d.role_key]); if (!r) throw new BadRequestException('Unknown role');
+      if (d.role_key === 'super_admin' && me.role !== 'super_admin') throw new ForbiddenException('Only the Super Admin can make someone Super Admin');
+      if (target.key === 'super_admin' && d.role_key !== 'super_admin' && (await this.db.one(`SELECT count(*)::int n FROM users u JOIN roles r ON r.id=u.role_id WHERE r.key='super_admin' AND u.is_active`)).n <= 1) throw new BadRequestException('At least one active Super Admin is required');
+      await this.db.q('UPDATE users SET role_id=$1 WHERE id=$2', [r.id, uid]); }
     if (d.is_active != null) await this.db.q('UPDATE users SET is_active=$1 WHERE id=$2', [d.is_active, uid]);
     await this.audit.log(me, 'update', 'users', uid, null, d); return { ok: true };
   }
   @Perm('roles.manage') @Post('users/:id/reset-password') async reset(@Param('id') id: string, @User() me: AuthUser) {
     const pw = tempPassword(); await this.db.q('UPDATE users SET password_hash=$1, must_change_password=true, failed_logins=0, locked_until=NULL WHERE id=$2', [await bcrypt.hash(pw, 12), idParam(id)]);
+    await this.db.q(`UPDATE password_reset_requests SET status='resolved', resolved_at=now(), resolved_by=$2 WHERE user_id=$1 AND status='pending'`, [idParam(id), me.userId]);
     await this.audit.log(me, 'reset_password', 'users', id); return { temporary_password: pw };
   }
   @Perm('roles.manage') @Get('roles') roles() { return this.db.q('SELECT r.*, (SELECT count(*) FROM users u WHERE u.role_id=r.id) user_count FROM roles r ORDER BY r.id'); }
@@ -103,7 +164,7 @@ export class AuthController {
   }
 
   // ---- Settings & audit
-  @Perm('settings.manage') @Get('settings') settings() { return this.db.q('SELECT * FROM system_settings ORDER BY key'); }
+  @Perm('settings.manage') @Get('settings') settings() { return this.db.q(`SELECT * FROM system_settings WHERE key <> 'whatsapp_report' ORDER BY key`); }
   @Perm('settings.manage') @Patch('settings/:key') async setSetting(@Param('key') key: string, @Body() b: any, @User() me: AuthUser) {
     if (!b || !('value' in b)) throw new BadRequestException('value required');
     const before = await this.db.one('SELECT * FROM system_settings WHERE key=$1', [key]); if (!before) throw new BadRequestException('Unknown setting');

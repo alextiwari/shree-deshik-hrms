@@ -50,7 +50,7 @@ export class Calc {
         days.push({ date, status: isHoliday ? 'holiday' : isWeeklyOff ? 'weekly_off' : leave?.fraction === 1 ? 'on_leave' : p ? 'present' : 'absent', required_minutes: 0, worked_minutes: p?.worked_minutes ?? 0, credited_minutes: 0, late_minutes: p?.late_minutes ?? 0, early_minutes: 0, overtime_minutes: 0, late_waived: false, early_waived: false, leave: leave ?? undefined, notes: [cfgErr ?? 'No attendance policy configured'], attendance_id: p?.id, punch_in_at: p?.punch_in_at, punch_out_at: p?.punch_out_at });
         continue;
       }
-      let r = evaluateDay({ date, policy: att.rules as AttendancePolicyRules, employee: info, shift, punch: p ? { punch_in_at: p.punch_in_at ? new Date(p.punch_in_at) : null, punch_out_at: p.punch_out_at ? new Date(p.punch_out_at) : null } : null, isHoliday, isWeeklyOff, leave, permissions: perms });
+      let r = evaluateDay({ date, policy: att.rules as AttendancePolicyRules, employee: info, shift, punch: p ? { punch_in_at: p.punch_in_at ? new Date(p.punch_in_at) : null, punch_out_at: p.punch_out_at ? new Date(p.punch_out_at) : null, gap_minutes: p.gap_minutes ?? 0 } : null, isHoliday, isWeeklyOff, leave, permissions: perms });
       if (wfh && (r.status === 'absent')) r = { ...r, status: 'present', credited_minutes: r.required_minutes, notes: [...r.notes, 'Approved work from home'] };
       // Future dates are not "absent" yet
       if (date > todayIst && !p && r.status === 'absent') r = { ...r, status: 'upcoming' as any, notes: [...r.notes, 'Upcoming day'] };

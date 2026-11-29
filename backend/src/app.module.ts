@@ -19,9 +19,10 @@ import { AssetsController } from './modules/assets';
 import { StudioController } from './modules/studio';
 import { WorkController } from './modules/work';
 import { DashboardController } from './modules/dashboard';
+import { WhatsAppController, WhatsAppReport } from './modules/whatsapp';
 
 @Module({
-  controllers: [AuthController, MastersController, EmployeesController, AttendanceController, LeaveController, PayrollController, ExpensesController, AssetsController, StudioController, WorkController, DashboardController],
-  providers: [Db, Audit, Files, Live, Notify, Approvals, Calc, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ErrorFilter }],
+  controllers: [AuthController, MastersController, EmployeesController, AttendanceController, LeaveController, PayrollController, ExpensesController, AssetsController, StudioController, WorkController, DashboardController, WhatsAppController],
+  providers: [Db, Audit, Files, Live, Notify, Approvals, Calc, WhatsAppReport, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ErrorFilter }],
 })
 export class AppModule {}

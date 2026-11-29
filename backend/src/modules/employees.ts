@@ -68,6 +68,7 @@ export class EmployeesController {
         if (!data.email) throw new BadRequestException('Email is required to create a login');
         const roleKey = login.role_key || 'employee';
         if (roleKey !== 'employee' && !can(u, 'roles.manage')) throw new ForbiddenException('Only role managers can grant admin roles');
+        if (roleKey === 'super_admin' && u.role !== 'super_admin') throw new ForbiddenException('Only the Super Admin can make someone Super Admin');
         const pw = tempPassword();
         await c.query(`INSERT INTO users(email, password_hash, role_id, employee_id, must_change_password) VALUES ($1,$2,(SELECT id FROM roles WHERE key=$3),$4,true)`, [data.email, await bcrypt.hash(pw, 12), roleKey, e.id]);
         account = { login: data.email, employee_id_login: e.employee_code, temporary_password: pw };

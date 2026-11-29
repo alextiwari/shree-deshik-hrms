@@ -15,6 +15,8 @@ export type Permission = keyof typeof PERMISSIONS;
 const all = Object.keys(PERMISSIONS) as Permission[];
 export const SYSTEM_ROLES: Record<string, { name: string; permissions: string[] }> = {
   super_admin: { name: 'Super Admin', permissions: ['*'] },
+  /** Given by the Super Admin: every right (including editing other users' rights) except creating/changing Super Admins. */
+  admin: { name: 'Admin', permissions: [...all] },
   hr_manager: { name: 'HR Manager', permissions: all.filter(p => !['roles.manage', 'settings.manage', 'payroll.lock', 'payments.record', 'branding.manage'].includes(p)) },
   accountant: { name: 'Accountant', permissions: ['employees.read', 'employees.sensitive', 'attendance.read', 'payroll.run', 'payroll.lock', 'expenses.read_all', 'expenses.review', 'payments.record', 'ledger.read', 'allowances.manage', 'approvals.act', 'reports.read', 'assets.manage'] },
   site_manager: { name: 'Site Manager', permissions: ['employees.read', 'attendance.read', 'attendance.manage', 'gps.view', 'approvals.act', 'tasks.manage', 'assets.manage', 'reports.read', 'expenses.read_all'] },
