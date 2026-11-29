@@ -1,22 +1,27 @@
 import 'package:flutter/material.dart';
+import '../core/api.dart';
 import 'home.dart';
 import 'attendance.dart';
 import 'leave.dart';
 import 'money.dart';
 import 'more.dart';
+import 'admin.dart';
 
 class Shell extends StatefulWidget { const Shell({super.key}); @override State<Shell> createState() => ShellState(); }
 class ShellState extends State<Shell> {
-  int i = 0; String? sub;
+  int i = 0; String? sub; List perms = [];
+  bool get showAdmin => perms.contains('*') || ['attendance.read', 'approvals.act', 'materials.read', 'employees.read', 'gps.view'].any(perms.contains);
+  @override void initState() { super.initState(); Api.I.get('/auth/me').then((m) { if (mounted) setState(() => perms = List.from(m['permissions'] ?? [])); }).catchError((_) {}); }
   void go(int tab, [String? s]) => setState(() { i = tab; sub = s; });
   @override Widget build(BuildContext c) {
-    final pages = [HomeScreen(go: go), AttendanceScreen(start: i == 1 ? sub : null), LeaveScreen(start: i == 2 ? sub : null), MoneyScreen(start: i == 3 ? sub : null), MoreScreen(start: i == 4 ? sub : null)];
-    return Scaffold(body: IndexedStack(index: i, children: pages),
-      bottomNavigationBar: NavigationBar(selectedIndex: i, onDestinationSelected: (x) => go(x), destinations: const [
-        NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
-        NavigationDestination(icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month), label: 'Attendance'),
-        NavigationDestination(icon: Icon(Icons.flight_takeoff), label: 'Leave'),
-        NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet), label: 'Money'),
-        NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Me')]));
+    final pages = [HomeScreen(go: go), AttendanceScreen(start: i == 1 ? sub : null), LeaveScreen(start: i == 2 ? sub : null), MoneyScreen(start: i == 3 ? sub : null), MoreScreen(start: i == 4 ? sub : null), if (showAdmin) AdminScreen(perms: perms)];
+    return Scaffold(body: IndexedStack(index: i.clamp(0, pages.length - 1), children: pages),
+      bottomNavigationBar: NavigationBar(selectedIndex: i.clamp(0, pages.length - 1), onDestinationSelected: (x) => go(x), labelBehavior: NavigationDestinationLabelBehavior.alwaysShow, destinations: [
+        const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
+        const NavigationDestination(icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month), label: 'Attendance'),
+        const NavigationDestination(icon: Icon(Icons.flight_takeoff), label: 'Leave'),
+        const NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet), label: 'Money'),
+        const NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Me'),
+        if (showAdmin) const NavigationDestination(icon: Icon(Icons.admin_panel_settings_outlined), selectedIcon: Icon(Icons.admin_panel_settings), label: 'Admin')]));
   }
 }

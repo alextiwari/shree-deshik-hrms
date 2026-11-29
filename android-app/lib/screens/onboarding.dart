@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import '../core/api.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
@@ -29,7 +28,8 @@ class _S extends State<Onboarding> {
     password = n1.text; setState(() => mustChange = false); if (mounted) toast(context, 'Password changed ✓');
   });
   Future<void> takePhoto() => run(() async {
-    final x = await ImagePicker().pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, imageQuality: 75, maxWidth: 900);
+    bool gallery = true; try { gallery = (await Api.I.get('/me/attendance/today'))['allow_gallery_photo'] != false; } catch (_) {}
+    if (!mounted) return; final x = await pickProfilePhoto(context, allowGallery: gallery);
     if (x == null) return;
     final f = await Api.I.upload('/me/photo', File(x.path)); await Session.I.cachePhoto(f['id']); setState(() => needPhoto = false);
   });
@@ -55,7 +55,7 @@ class _S extends State<Onboarding> {
     }
     if (needPhoto) {
       return page(Icons.face_retouching_natural, Brand.blue, 'PROFILE PHOTO', 'Take your profile photo', 'यह photo HR / Admin system में आपकी profile पर और login screen पर दिखेगी। सामने वाले camera से साफ़ photo लें।', [
-        FilledButton.icon(onPressed: busy ? null : takePhoto, icon: const Icon(Icons.photo_camera_front), label: Text(busy ? 'Uploading…' : 'Open camera')),
+        FilledButton.icon(onPressed: busy ? null : takePhoto, icon: const Icon(Icons.photo_camera_front), label: Text(busy ? 'Uploading…' : 'Add photo')),
         TextButton(onPressed: () { setState(() => needPhoto = false); _maybeDone(); }, child: const Text('Later'))]);
     }
     if (needBio) {

@@ -7,7 +7,6 @@ import '../core/location.dart';
 import '../core/reminders.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
-import 'package:image_picker/image_picker.dart';
 import 'common.dart';
 import 'login.dart';
 
@@ -21,7 +20,8 @@ class _S extends State<MoreScreen> {
   @override void initState() { super.initState(); Session.I.canUseBiometrics().then((v) { if (mounted) setState(() => bio = v); }); }
 
   Future<void> _changePhoto() async {
-    final x = await ImagePicker().pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, imageQuality: 75, maxWidth: 900); if (x == null) return;
+    bool gallery = true; try { gallery = (await Api.I.get('/me/attendance/today'))['allow_gallery_photo'] != false; } catch (_) {}
+    if (!mounted) return; final x = await pickProfilePhoto(context, allowGallery: gallery); if (x == null) return;
     try { final f = await Api.I.upload('/me/photo', File(x.path)); await Session.I.cachePhoto(f['id']); if (mounted) { setState(() {}); toast(context, 'Profile photo updated ✓'); } } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
   }
   Future<void> _changePassword() async {

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:image_picker/image_picker.dart';
 import '../core/theme.dart';
 
 final _inr = NumberFormat.currency(locale: 'en_IN', symbol: '₹ ', decimalDigits: 0);
@@ -86,4 +87,13 @@ class AdaptiveGrid extends StatelessWidget {
   final List<Widget> children; final double minTile; const AdaptiveGrid({super.key, required this.children, this.minTile = 82});
   @override Widget build(BuildContext c) => LayoutBuilder(builder: (c, box) { final cols = (box.maxWidth / minTile).floor().clamp(3, 6);
     return GridView(gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: cols, mainAxisSpacing: 12, crossAxisSpacing: 4, mainAxisExtent: 92), shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), children: children); });
+}
+
+/// (42) Profile photo from camera or gallery (gallery can be switched off by the admin).
+Future<XFile?> pickProfilePhoto(BuildContext context, {bool allowGallery = true}) async {
+  final src = !allowGallery ? ImageSource.camera : await showModalBottomSheet<ImageSource>(context: context, builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    ListTile(leading: const Icon(Icons.photo_camera_front), title: const Text('Take photo with camera'), onTap: () => Navigator.pop(c, ImageSource.camera)),
+    ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Choose from gallery'), onTap: () => Navigator.pop(c, ImageSource.gallery)), const SizedBox(height: 8)])));
+  if (src == null) return null;
+  return ImagePicker().pickImage(source: src, preferredCameraDevice: CameraDevice.front, imageQuality: 80, maxWidth: 1000, maxHeight: 1000);
 }

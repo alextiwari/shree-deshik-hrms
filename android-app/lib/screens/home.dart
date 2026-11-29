@@ -105,11 +105,11 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
         if (ok != true) return; if (r.text.trim().isNotEmpty) reason = r.text.trim();
       }
     }
-    setState(() { busy = true; busyText = 'Opening camera…'; });
+    setState(() { busy = true; busyText = today?['selfie_mode'] == 'off' ? 'Getting location…' : 'Opening camera…'; });
     try {
-      String? selfieId;
-      final x = await ImagePicker().pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, imageQuality: 60, maxWidth: 900);
-      if (x == null) { if (today?['selfie_required'] == true) throw ApiException(0, 'Selfie is required to punch ${goingIn ? 'in' : 'out'}'); }
+      String? selfieId; final mode = (today?['selfie_mode'] ?? (today?['selfie_required'] == true ? 'required' : 'optional')) as String;
+      final x = mode == 'off' ? null : await ImagePicker().pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, imageQuality: 60, maxWidth: 900);
+      if (x == null && mode == 'required') throw ApiException(0, 'Selfie is required to punch ${goingIn ? 'in' : 'out'}');
       final consent = today?['gps']?['consent'] == true;
       if (!consent) { await Api.I.post('/me/gps-consent', {'granted': true}); }
       setState(() => busyText = 'Getting exact location…');

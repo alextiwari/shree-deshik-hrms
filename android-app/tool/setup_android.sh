@@ -36,6 +36,14 @@ if 'ScheduledNotificationReceiver' not in s:
         </receiver>
 '''
     s = s.replace("    </application>", rec + "    </application>", 1)
+# url_launcher: phone calls, maps, WhatsApp (Android 11+ package visibility)
+if '<queries>' not in s:
+    q = '''    <queries>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>
+        <intent><action android:name="android.intent.action.DIAL" /><data android:scheme="tel" /></intent>
+    </queries>
+'''
+    s = s.replace("</manifest>", q + "</manifest>", 1)
 open(p,'w').write(s)
 PY
 

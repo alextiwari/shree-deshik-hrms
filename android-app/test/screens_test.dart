@@ -12,9 +12,16 @@ import 'package:sdi_employee/core/session.dart';
 import 'package:sdi_employee/core/theme.dart';
 import 'package:sdi_employee/screens/login.dart';
 import 'package:sdi_employee/screens/onboarding.dart';
+import 'package:sdi_employee/screens/common.dart';
 import 'package:sdi_employee/screens/shell.dart';
+import 'package:sdi_employee/screens/admin.dart';
+
+class MaterialsPageHost extends StatelessWidget { const MaterialsPageHost({super.key}); @override Widget build(BuildContext c) => const MaterialsPage(canWrite: true); }
+class PeopleListHost extends StatelessWidget { PeopleListHost({super.key}); @override Widget build(BuildContext c) => const DashboardCardsHost(); }
+class DashboardCardsHost extends StatelessWidget { const DashboardCardsHost({super.key}); @override Widget build(BuildContext c) => Scaffold(body: Loader<List>(load: () async => List.from(await Api.I.get('/attendance/daily')), builder: (c, d, _) => PeopleList(title: 'Present today', rows: d.cast<Map>().where((r) => r['punch_in_at'] != null).toList()))); }
 
 String iso(DateTime d) => d.toUtc().toIso8601String();
+List mePerms = [];
 
 Future<void> loadFonts() async {
   final root = Platform.environment['FLUTTER_ROOT'] ?? '';
@@ -50,7 +57,18 @@ http.Client mockServer() {
     '/me/payslips': [{'id': 9, 'period': '2026-10', 'gross': 33000, 'net': 28450}],
     '/public/branding': {'company_name': 'Shree Deshik Infra', 'tagline': 'YOUR FUTURE, OUR FOUNDATION'},
   };
+  final daily = [for (final (i, n) in [('Vansh Patel', 'Supervisor'), ('Krishna', 'Supervisor'), ('Ajay Moriya', 'Accountant'), ('Ramesh Bhai', 'Office Peon'), ('Bhavin Bhandari', 'Driver')].indexed)
+    {'id': i + 1, 'name': n.$1, 'employee_code': 'SDI-000${i + 4}', 'designation': n.$2, 'site': i < 2 ? (i == 0 ? 'Ayodhya Villa' : 'Divine Enclave') : 'Head Office', 'phone': '98000000${i}0', 'status': i == 4 ? 'absent' : 'present',
+     'punch_in_at': i == 4 ? null : iso(today.add(Duration(hours: 9, minutes: 10 + i * 7))), 'currently_working': i != 4, 'late_minutes': i == 3 ? 12 : 0, 'in_within_geofence': i != 1, 'in_distance_m': i == 1 ? 640 : 5, 'session_count': i == 0 ? 2 : 1}];
+  routes['/dashboard'] = {'total_employees': 9, 'present': 4, 'absent': 1, 'on_leave': 1, 'late': 1, 'currently_working': 4};
+  routes['/attendance/daily'] = daily;
+  routes['/approvals/inbox'] = [{'id': 1, 'request_type': 'leave', 'title': 'Leave 4–5 Dec – Vansh Patel (SDI-0008)', 'summary': {'kind': 'full day', 'days': 2, 'reason': 'Family function'}}, {'id': 2, 'request_type': 'expense', 'title': 'Expense ₹ 850 – Krishna (SDI-0009)', 'summary': {'purpose': 'Fuel – site visit', 'bills': 1}}];
+  routes['/materials/stock'] = [{'id': 1, 'name': 'Ayodhya Villa', 'low_count': 0, 'incoming_transfers': 0, 'items': [{'material_id': 1, 'name': 'Cement (OPC 53)', 'unit': 'bag', 'qty': 300, 'low': false}, {'material_id': 3, 'name': 'TMT Steel 12 mm', 'unit': 'kg', 'qty': 1850, 'low': false}, {'material_id': 7, 'name': 'Red bricks', 'unit': 'nos', 'qty': 1200, 'low': true}]},
+    {'id': 2, 'name': 'Divine Enclave', 'low_count': 0, 'incoming_transfers': 1, 'items': [{'material_id': 1, 'name': 'Cement (OPC 53)', 'unit': 'bag', 'qty': 120, 'low': false}]}, {'id': 3, 'name': 'Rukmani Heights', 'low_count': 0, 'incoming_transfers': 0, 'items': []}];
+  routes['/materials/movements?status=in_transit'] = [{'id': 9, 'kind': 'transfer', 'material': 'Cement (OPC 53)', 'unit': 'bag', 'quantity': '200', 'from_site': 'Ayodhya Villa', 'to_site': 'Divine Enclave', 'vehicle_no': 'GJ15 AB 1234', 'status': 'in_transit', 'movement_date': '$period-${now.day.toString().padLeft(2, '0')}'}];
+  routes['/materials/movements'] = [routes['/materials/movements?status=in_transit'][0], {'id': 8, 'kind': 'in', 'material': 'Cement (OPC 53)', 'unit': 'bag', 'quantity': '500', 'site': 'Ayodhya Villa', 'status': 'done', 'movement_date': '$period-01', 'created_by_name': 'Ajay Moriya'}];
   return MockClient((req) async {
+    if (req.url.path.endsWith('/auth/me')) { final m = Map<String, dynamic>.from(routes['/auth/me']); m['permissions'] = mePerms; return http.Response(jsonEncode(m), 200, headers: {'content-type': 'application/json; charset=utf-8'}); }
     final key = req.url.path.replaceFirst('/api', '') + (req.url.query.isEmpty ? '' : '?${req.url.query}');
     final body = routes[key] ?? routes[req.url.path.replaceFirst('/api', '')];
     return http.Response(jsonEncode(body ?? {}), body == null ? 404 : 200, headers: {'content-type': 'application/json; charset=utf-8'});
@@ -87,6 +105,15 @@ void main() {
       }
     });
   }
+  testWidgets('admin section', (t) async {
+    t.view.physicalSize = const Size(390, 844) * 3; t.view.devicePixelRatio = 3; addTearDown(t.view.reset);
+    mePerms = ['*'];
+    for (final (i, n) in [(5, '11_admin')]) { await shot(t, const Shell(), n, then: () async { await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); await t.pump(); await t.tap(find.byType(NavigationDestination).at(i)); await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); }); }
+    await shot(t, Builder(builder: (_) => const MaterialsPageHost()), '12_material_stock');
+    await shot(t, Builder(builder: (_) => const ApprovalsPage()), '13_approvals');
+    await shot(t, Builder(builder: (_) => PeopleListHost()), '14_present_list');
+    mePerms = [];
+  });
   testWidgets('tablet', (t) async {
     t.view.physicalSize = const Size(800, 1280) * 2; t.view.devicePixelRatio = 2; addTearDown(t.view.reset);
     await shot(t, const Shell(), '10_home_tablet');
