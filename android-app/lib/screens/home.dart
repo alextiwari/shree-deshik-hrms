@@ -1,75 +1,215 @@
+import 'dart:async';
+import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import '../core/api.dart';
 import '../core/location.dart';
 import '../core/reminders.dart';
+import '../core/session.dart';
 import '../core/theme.dart';
 import 'common.dart';
 
 class HomeScreen extends StatefulWidget { final void Function(int, [String?]) go; const HomeScreen({super.key, required this.go}); @override State<HomeScreen> createState() => _S(); }
-class _S extends State<HomeScreen> {
-  Map? me, today; List ann = []; bool busy = false; final player = AudioPlayer(); Map<String, String> sounds = {};
-  @override void initState() { super.initState(); load(); }
+class _S extends State<HomeScreen> with WidgetsBindingObserver {
+  Map? me, today, month; List ann = []; bool busy = false; String busyText = ''; final player = AudioPlayer(); Map<String, String> sounds = {}; Timer? tick;
+
+  @override void initState() {
+    super.initState(); WidgetsBinding.instance.addObserver(this); load();
+    tick = Timer.periodic(const Duration(seconds: 30), (_) { if (mounted) setState(() {}); });
+    Reminders.pendingAction.addListener(_onAlarmAction);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onAlarmAction());
+  }
+  @override void dispose() { WidgetsBinding.instance.removeObserver(this); tick?.cancel(); Reminders.pendingAction.removeListener(_onAlarmAction); super.dispose(); }
+  @override void didChangeAppLifecycleState(AppLifecycleState s) { if (s == AppLifecycleState.resumed) { Reminders.stopAlarmSound(); load(); } }
+
   Future<void> load() async {
     try {
-      final r = await Future.wait([Api.I.get('/auth/me'), Api.I.get('/me/attendance/today'), Api.I.get('/me/announcements'), Api.I.get('/me/audio')]);
+      final period = DateFormat('yyyy-MM').format(DateTime.now());
+      final r = await Future.wait([Api.I.get('/auth/me'), Api.I.get('/me/attendance/today'), Api.I.get('/me/announcements'), Api.I.get('/me/audio'), Api.I.get('/me/attendance?period=$period').catchError((_) => null)]);
       final audio = r[3] as Map; final lib = audio['library'] as List;
       for (final e in audio['events'] as List) { final c = lib.where((l) => l['id'] == e['clip_id']).toList(); if (c.isNotEmpty && e['muted'] != true) sounds[e['event_key']] = c.first['file_id']; }
-      setState(() { me = r[0] as Map; today = r[1] as Map; ann = r[2] as List; });
+      if (!mounted) return;
+      setState(() { me = r[0] as Map; today = r[1] as Map; ann = r[2] as List; month = r[4] as Map?; });
+      final pid = me?['employee']?['photo_file_id']; if (pid != null && Session.I.photo == null) { Session.I.cachePhoto(pid).then((_) { if (mounted) setState(() {}); }); }
       if (today?['gps']?['session_active'] == true && !Tracker.I.running) Tracker.I.start();
+      await _syncAlarms();
       Reminders.syncToday();
     } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
   }
-  Future<void> play(String ev) async { final f = sounds[ev]; if (f == null) return; try { await player.play(UrlSource(Api.I.fileUrl(f))); } catch (_) {} }
-  Future<void> punch() async {
-    setState(() => busy = true);
+
+  bool get punchedIn => today?['punched_in'] == true;
+  DateTime? get firstIn => today?['attendance']?['punch_in_at'] == null ? null : DateTime.parse(today!['attendance']['punch_in_at']).toLocal();
+  /// End of today's shift (overnight shifts end tomorrow). Without a shift: 9 hours after the first punch-in.
+  DateTime? get shiftEnd {
+    final s = today?['shift']; final fi = firstIn;
+    if (s?['end'] != null && s?['start'] != null) {
+      final e = (s['end'] as String).split(':'), st = (s['start'] as String).split(':'); final base = fi ?? DateTime.now();
+      var end = DateTime(base.year, base.month, base.day, int.parse(e[0]), int.parse(e[1]));
+      if (int.parse(e[0]) * 60 + int.parse(e[1]) <= int.parse(st[0]) * 60 + int.parse(st[1])) end = end.add(const Duration(days: 1));
+      return end;
+    }
+    return fi?.add(const Duration(hours: 9));
+  }
+  int get workedMinutes => firstIn == null ? 0 : (punchedIn ? DateTime.now() : DateTime.parse(today!['attendance']['punch_out_at'] ?? DateTime.now().toIso8601String()).toLocal()).difference(firstIn!).inMinutes;
+  bool get shiftOver => punchedIn && shiftEnd != null && DateTime.now().isAfter(shiftEnd!);
+
+  Future<void> _syncAlarms() async {
+    final rem = today?['reminder']; if (rem?['enabled'] == false || !punchedIn || shiftEnd == null) { await Reminders.cancelPunchOutAlarms(); return; }
+    final decl = (today?['declarations'] as List?) ?? []; final every = (rem?['repeat_every_minutes'] ?? 60) as int;
+    var first = shiftEnd!;
+    final lastStill = decl.where((d) => d['action'] == 'still_working' || d['action'] == 'reason').map((d) => DateTime.parse(d['created_at']).toLocal()).fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a);
+    if (lastStill != null && lastStill.isAfter(first)) first = lastStill.add(Duration(minutes: every));
+    await Reminders.schedulePunchOutAlarms(first, everyMinutes: every);
+  }
+
+  void _onAlarmAction() {
+    final a = Reminders.pendingAction.value; if (a == null || !mounted) return; Reminders.pendingAction.value = null;
+    if (a == 'still_working') { _declare('still_working'); } else { _shiftOverSheet(); }
+  }
+  Future<void> _declare(String action, [String? reason]) async {
+    try { final r = await Api.I.post('/me/attendance/punch-out-reminder', {'action': action, if (reason != null) 'reason': reason});
+      final mins = (r['next_reminder_minutes'] ?? 60) as int; await Reminders.schedulePunchOutAlarms(DateTime.now().add(Duration(minutes: mins)), everyMinutes: mins);
+      if (mounted) toast(context, action == 'still_working' ? 'OK – we will remind you again in ${mins ~/ 60 > 0 ? '${mins ~/ 60} hour' : '$mins min'}' : 'Reason saved ✓');
+      load();
+    } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
+  }
+  Future<void> _shiftOverSheet() async {
+    if (!punchedIn) return;
+    final reason = TextEditingController();
+    final choice = await showModalBottomSheet<String>(context: context, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Center(child: IconBox(Icons.alarm_on, Brand.orange, size: 64)), const SizedBox(height: 10),
+      const Text('Shift is over', textAlign: TextAlign.center, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
+      Text('Shift ended at ${shiftEnd == null ? '—' : DateFormat('hh:mm a').format(shiftEnd!)}. Punch out now, or tell us why you are still working.\nआपका समय पूरा हो गया – punch out करें या कारण लिखें।', textAlign: TextAlign.center, style: TextStyle(color: Theme.of(c).colorScheme.onSurfaceVariant)),
+      const SizedBox(height: 16), FilledButton.icon(onPressed: () => Navigator.pop(c, 'out'), icon: const Icon(Icons.logout), label: const Text('Punch out now')), const SizedBox(height: 8),
+      OutlinedButton.icon(onPressed: () => Navigator.pop(c, 'still'), icon: const Icon(Icons.timelapse), label: const Text('Still working – remind me in 1 hour')), const SizedBox(height: 14),
+      TextField(controller: reason, maxLines: 2, decoration: const InputDecoration(labelText: 'Reason for staying late (optional)', hintText: 'e.g. slab casting at site till 9 PM')), const SizedBox(height: 8),
+      TextButton.icon(onPressed: () => Navigator.pop(c, 'reason'), icon: const Icon(Icons.edit_note), label: const Text('Save reason'))])));
+    if (choice == 'out') { await punch(reason: reason.text.trim().isEmpty ? null : reason.text.trim()); }
+    else if (choice == 'still') { await _declare('still_working'); if (reason.text.trim().isNotEmpty) await _declare('reason', reason.text.trim()); }
+    else if (choice == 'reason' && reason.text.trim().isNotEmpty) { await _declare('reason', reason.text.trim()); }
+  }
+
+  Future<void> play(String? ev) async { if (ev == null) return; final f = sounds[ev]; if (f == null) return; try { await player.play(UrlSource(Api.I.fileUrl(f))); } catch (_) {} }
+
+  /// Selfie → accurate GPS → punch. Works from anywhere; the place, accuracy and distance from site are recorded.
+  Future<void> punch({String? reason}) async {
+    if (busy) return; final goingIn = !punchedIn;
+    if (!goingIn && reason == null && shiftOver) {
+      final mins = DateTime.now().difference(shiftEnd!).inMinutes; final ask = (today?['reminder']?['ask_reason_after_minutes'] ?? 30) as int;
+      if (mins >= ask && ((today?['declarations'] as List?) ?? []).where((d) => d['action'] == 'reason').isEmpty) {
+        final r = TextEditingController();
+        final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: const Text('Why so late?'), content: TextField(controller: r, maxLines: 2, decoration: const InputDecoration(hintText: 'Reason for punching out late (optional)')),
+          actions: [TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Skip')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Punch out'))]));
+        if (ok != true) return; if (r.text.trim().isNotEmpty) reason = r.text.trim();
+      }
+    }
+    setState(() { busy = true; busyText = 'Opening camera…'; });
     try {
-      final consent = today?['gps']?['consent'] == true; final pos = consent ? await Tracker.current() : null;
-      final body = <String, dynamic>{ if (pos != null) ...{'latitude': pos.latitude, 'longitude': pos.longitude, 'accuracy_m': pos.accuracy}};
-      final a = today?['attendance'];
-      if (a == null || a['punch_in_at'] == null) {
+      String? selfieId;
+      final x = await ImagePicker().pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, imageQuality: 60, maxWidth: 900);
+      if (x == null) { if (today?['selfie_required'] == true) throw ApiException(0, 'Selfie is required to punch ${goingIn ? 'in' : 'out'}'); }
+      final consent = today?['gps']?['consent'] == true;
+      if (!consent) { await Api.I.post('/me/gps-consent', {'granted': true}); }
+      setState(() => busyText = 'Getting exact location…');
+      final pos = await Tracker.accurate(goodEnoughM: ((today?['reminder']?['min_accuracy_m'] ?? 50) as num).toDouble().clamp(10, 100) * .6, onProgress: (a) { if (mounted) setState(() => busyText = 'Location accuracy ±${a.round()} m…'); });
+      if (x != null) { setState(() => busyText = 'Uploading selfie…'); selfieId = (await Api.I.upload('/me/selfie', File(x.path)))['id']; }
+      setState(() => busyText = goingIn ? 'Punching in…' : 'Punching out…');
+      final body = <String, dynamic>{ if (pos != null) ...{'latitude': pos.latitude, 'longitude': pos.longitude, 'accuracy_m': pos.accuracy}, if (selfieId != null) 'selfie_file_id': selfieId, if (reason != null) 'reason': reason };
+      if (goingIn) {
         final r = await Api.I.post('/me/attendance/punch-in', {...body, 'duty_type': 'site'});
         await play(r['sound_event']); Future.delayed(const Duration(milliseconds: 1400), () => play('attendance_success'));
         if (r['tracking'] == 'started') await Tracker.I.start();
-        final g = r['geofence']; if (mounted) toast(context, 'Punched in ${hhmm(r['punch_in_at'])}${g == null ? '' : g['within'] == true ? ' · inside site' : ' · ${g['distance_m']} m from site'}');
+        final g = r['geofence']; final again = (r['session_seq'] ?? 1) > 1;
+        if (mounted) toast(context, '${again ? 'Punched in again' : 'Punched in'} ${hhmm(r['session_in_at'] ?? r['punch_in_at'])}${g == null ? '' : g['within'] == true ? ' · inside site ✓' : ' · ${_dist(g['distance_m'])} from site'}${pos == null ? ' · location off' : ' · ±${pos.accuracy.round()} m'}');
       } else {
-        final r = await Api.I.post('/me/attendance/punch-out', body); await Tracker.I.stop(); await play('checkout_thanks');
-        if (mounted) toast(context, 'Punched out · tracking ${r['tracking']}');
+        final r = await Api.I.post('/me/attendance/punch-out', body); await Tracker.I.stop(); await Reminders.cancelPunchOutAlarms(); await play('checkout_thanks');
+        if (mounted) toast(context, 'Punched out ✓ · worked ${hm((r['worked_minutes'] ?? 0) as int)} · you can punch in again today if needed');
       }
       await load();
-    } catch (e) { if (mounted) toast(context, e.toString(), error: true); } finally { if (mounted) setState(() => busy = false); }
+    } catch (e) { if (mounted) toast(context, e.toString(), error: true); } finally { if (mounted) setState(() { busy = false; busyText = ''; }); }
   }
+  String _dist(dynamic m) { final d = (m as num?)?.toInt() ?? 0; return d > 999 ? '${(d / 1000).toStringAsFixed(1)} km' : '$d m'; }
+
   @override Widget build(BuildContext c) {
-    final t = Theme.of(c); final e = me?['employee']; final a = today?['attendance']; final gps = today?['gps'];
-    final inDone = a?['punch_in_at'] != null, outDone = a?['punch_out_at'] != null;
-    final h = DateTime.now().hour; final greet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-    Widget tile(IconData i, String l, int tab, [String? s]) => InkWell(onTap: () => widget.go(tab, s), child: Column(children: [Container(width: 52, height: 52, decoration: BoxDecoration(color: t.colorScheme.primary.withOpacity(.1), borderRadius: BorderRadius.circular(16)), child: Icon(i, color: t.colorScheme.primary)), const SizedBox(height: 6), Text(l, style: const TextStyle(fontSize: 11.5), textAlign: TextAlign.center)]));
+    final t = Theme.of(c); final dark = t.brightness == Brightness.dark; final muted = t.colorScheme.onSurfaceVariant;
+    final e = me?['employee']; final a = today?['attendance']; final sessions = (today?['sessions'] as List?) ?? []; final gps = today?['gps'];
+    final h = DateTime.now().hour; final greet = h < 12 ? 'Good morning ☀️' : h < 17 ? 'Good afternoon 🌤️' : 'Good evening 🌙';
+    final name = '${e?['first_name'] ?? Session.I.name ?? ''} ${e?['last_name'] ?? ''}'.trim();
+    final shift = today?['shift']; final shiftTxt = shift?['start'] == null ? 'No shift assigned – ask HR' : '${shift['name'] ?? 'Shift'} · ${_t(shift['start'])} – ${_t(shift['end'])}';
+    final late = ((a?['late_minutes'] ?? 0) as num) > 0; final done = a != null && !punchedIn && a['punch_out_at'] != null;
+    final open = today?['open_session'];
+    final lastGeo = open != null ? open['in_within_geofence'] : (sessions.isNotEmpty ? sessions.last['out_within_geofence'] ?? sessions.last['in_within_geofence'] : null);
+    final lastDist = open != null ? open['in_distance_m'] : (sessions.isNotEmpty ? sessions.last['out_distance_m'] ?? sessions.last['in_distance_m'] : null);
+    final sum = month?['summary'];
+
+    Widget tile(IconData i, String l, Color col, VoidCallback onTap) => InkWell(borderRadius: BorderRadius.circular(16), onTap: onTap, child: Column(mainAxisSize: MainAxisSize.min, children: [IconBox(i, col, size: 50), const SizedBox(height: 7), Text(l, textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600))]));
+    Widget stat(String v, String l, Color col) => Expanded(child: Container(padding: const EdgeInsets.symmetric(vertical: 10), decoration: BoxDecoration(color: col.withValues(alpha: dark ? .18 : .1), borderRadius: BorderRadius.circular(14)), child: Column(children: [Text(v, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: col)), Text(l, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: col))])));
+
+    final ring = SizedBox(width: 128, height: 128, child: Stack(alignment: Alignment.center, children: [
+      SizedBox(width: 128, height: 128, child: CircularProgressIndicator(value: punchedIn && shiftEnd != null && firstIn != null ? (workedMinutes / shiftEnd!.difference(firstIn!).inMinutes.clamp(1, 100000)).clamp(0.0, 1.0) : 0, strokeWidth: 7, backgroundColor: t.colorScheme.outline, color: Brand.orange)),
+      Material(color: Colors.transparent, child: InkWell(customBorder: const CircleBorder(), onTap: busy ? null : () => punch(), child: Ink(width: 108, height: 108, decoration: BoxDecoration(shape: BoxShape.circle,
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: punchedIn ? const [Brand.navy2, Brand.navy] : const [Brand.orange, Brand.orangeDeep]),
+        boxShadow: [BoxShadow(color: (punchedIn ? Brand.navy : Brand.orange).withValues(alpha: .4), blurRadius: 18, offset: const Offset(0, 8))]),
+        child: busy ? const Center(child: SizedBox(width: 30, height: 30, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3)))
+          : Column(mainAxisAlignment: MainAxisAlignment.center, children: [const Icon(Icons.fingerprint, color: Colors.white, size: 34), const SizedBox(height: 2),
+            Text(punchedIn ? 'PUNCH OUT' : done ? 'PUNCH IN\nAGAIN' : 'PUNCH IN', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13.5, letterSpacing: .4, height: 1.1)),
+            if (punchedIn) Text('${hm(workedMinutes)} worked', style: const TextStyle(color: Colors.white70, fontSize: 10))]))))]));
+
+    final punchCard = Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Today · ${DateFormat('EEE, d MMM').format(DateTime.now())}', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)), Text(shiftTxt, style: TextStyle(fontSize: 12, color: muted))])),
+        if (a != null) chip(late ? 'late' : 'on time', icon: late ? Icons.schedule : Icons.check_circle_outline)]),
+      const SizedBox(height: 14),
+      Row(children: [ring, const SizedBox(width: 14), Expanded(child: Column(children: [
+        _timeBox(c, Icons.login, 'First punch in', a?['punch_in_at'] == null ? '— : —' : hhmm(a['punch_in_at'])),
+        const SizedBox(height: 8),
+        _timeBox(c, Icons.logout, punchedIn ? 'Punch out' : 'Last punch out', punchedIn || a?['punch_out_at'] == null ? '— : —' : hhmm(a['punch_out_at']))]))]),
+      if (busy && busyText.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(busyText, textAlign: TextAlign.center, style: TextStyle(color: muted, fontSize: 12.5))),
+      const SizedBox(height: 12),
+      Container(padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9), decoration: BoxDecoration(color: (lastGeo == true ? Brand.ok : lastGeo == false ? Brand.warn : Colors.blueGrey).withValues(alpha: dark ? .18 : .1), borderRadius: BorderRadius.circular(12)),
+        child: Row(children: [Icon(lastGeo == true ? Icons.where_to_vote : Icons.location_on_outlined, size: 17, color: lastGeo == true ? Brand.ok : lastGeo == false ? Brand.warn : Colors.blueGrey), const SizedBox(width: 7),
+          Expanded(child: Text(gps?['consent'] != true ? 'Location not allowed – it will be asked when you punch' : lastGeo == true ? 'Inside site${today?['site'] != null ? ' · ${today!['site']}' : ''}' : lastGeo == false ? 'Outside site · ${_dist(lastDist)} away${today?['site'] != null ? ' from ${today!['site']}' : ''}' : punchedIn ? 'Location recorded at punch' : 'Your exact location is recorded when you punch',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: lastGeo == true ? Brand.ok : lastGeo == false ? Brand.warn : muted)))])),
+      if (sessions.length > 1) ...[const SizedBox(height: 12), Text('Punches today (${sessions.length})', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)), const SizedBox(height: 4),
+        for (final s in sessions) Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Row(children: [Container(width: 22, height: 22, alignment: Alignment.center, decoration: BoxDecoration(color: Brand.navy.withValues(alpha: .1), borderRadius: BorderRadius.circular(7)), child: Text('${s['seq']}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800))), const SizedBox(width: 8),
+          Expanded(child: Text('${hhmm(s['in_at'])} → ${s['out_at'] == null ? 'working' : hhmm(s['out_at'])}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
+          Text(s['in_within_geofence'] == true ? 'inside' : s['in_within_geofence'] == false ? _dist(s['in_distance_m']) : '', style: TextStyle(fontSize: 11.5, color: muted))]))],
+    ])));
+
+    final overCard = shiftOver ? Card(color: Brand.orange.withValues(alpha: dark ? .18 : .08), child: InkWell(borderRadius: BorderRadius.circular(20), onTap: _shiftOverSheet, child: Padding(padding: const EdgeInsets.all(14), child: Row(children: [const IconBox(Icons.alarm_on, Brand.orange), const SizedBox(width: 12),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Shift over – punch out?', style: TextStyle(fontWeight: FontWeight.w800)), Text('Tap to punch out, or say you are still working', style: TextStyle(fontSize: 12, color: muted))])), const Icon(Icons.chevron_right)])))) : null;
+
     return RefreshIndicator(onRefresh: load, child: ListView(padding: EdgeInsets.zero, children: [
-      Container(padding: EdgeInsets.fromLTRB(20, MediaQuery.of(c).padding.top + 16, 20, 56), decoration: BoxDecoration(color: t.colorScheme.secondary, borderRadius: const BorderRadius.vertical(bottom: Radius.circular(26))),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [ClipRRect(borderRadius: BorderRadius.circular(9), child: Container(color: Colors.white, padding: const EdgeInsets.all(3), child: Image.asset('assets/logo.png', width: 30, height: 30))), const SizedBox(width: 10),
-            Expanded(child: Text(Brand.company.toUpperCase(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, letterSpacing: 1))),
-            IconButton(onPressed: () => widget.go(4, 'notifications'), icon: const Icon(Icons.notifications_none, color: Colors.white))]),
-          const SizedBox(height: 14), Text('$greet,', style: const TextStyle(color: Colors.white70)),
-          Text('${e?['first_name'] ?? ''} ${e?['last_name'] ?? ''}', style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
-          Text('${e?['employee_code'] ?? ''} · ${e?['designation'] ?? ''} · ${e?['site'] ?? ''}', style: const TextStyle(color: Colors.white70, fontSize: 12))])),
-      Transform.translate(offset: const Offset(0, -40), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Column(children: [
-        Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [Expanded(child: Text('Shift ${today?['shift']?['start']?.toString().substring(0, 5) ?? '--'} – ${today?['shift']?['end']?.toString().substring(0, 5) ?? '--'}', style: const TextStyle(fontWeight: FontWeight.w600))), if (a?['in_within_geofence'] != null) chip(a['in_within_geofence'] == true ? 'inside site' : 'outside site')]),
-          const SizedBox(height: 10),
-          Row(children: [Expanded(child: _box('Punch in', hhmm(a?['punch_in_at']))), const SizedBox(width: 8), Expanded(child: _box('Punch out', hhmm(a?['punch_out_at'])))]),
-          const SizedBox(height: 12),
-          outDone ? const Text('✓ Attendance complete for today', textAlign: TextAlign.center) : FilledButton(onPressed: busy ? null : punch, style: FilledButton.styleFrom(backgroundColor: inDone ? t.colorScheme.secondary : t.colorScheme.primary), child: Text(busy ? 'Getting location…' : inDone ? 'PUNCH OUT' : 'PUNCH IN', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
-          const SizedBox(height: 10),
-          Row(children: [Icon(Icons.location_on, size: 16, color: gps?['consent'] == true ? Colors.green : Colors.grey), const SizedBox(width: 6),
-            Expanded(child: Text(gps?['consent'] == true ? 'Location: ${gps?['session_active'] == true ? 'active during work session' : 'off duty'}${gps?['last_update'] != null ? ' · ${hhmm(gps?['last_update'])}${gps?['accuracy_m'] != null ? ' · ±${(gps!['accuracy_m'] as num).round()} m' : ''}' : ''}' : 'Location consent not given', style: const TextStyle(fontSize: 12))),
-            if (gps?['consent'] != true) TextButton(onPressed: () async { await Api.I.post('/me/gps-consent', {'granted': true}); load(); }, child: const Text('Allow'))]),
+      Container(decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Brand.navy, Brand.navy2, Brand.navy3])),
+        padding: EdgeInsets.fromLTRB(18, MediaQuery.of(c).padding.top + 8, 12, 78),
+        child: Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [ClipRRect(borderRadius: BorderRadius.circular(11), child: Container(color: Colors.white, padding: const EdgeInsets.all(4), child: Image.asset('assets/logo.png', width: 30, height: 30))), const SizedBox(width: 10),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(Brand.company.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, letterSpacing: .8, fontSize: 13.5)), Text(Brand.tagline, maxLines: 1, style: const TextStyle(color: Colors.white60, fontSize: 8.5, letterSpacing: 1.4))])),
+            IconButton(style: IconButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: .12)), onPressed: () => widget.go(4, 'notifications'), icon: const Icon(Icons.notifications_none, color: Colors.white))]),
+          const SizedBox(height: 16),
+          Row(children: [GestureDetector(onTap: () => widget.go(4, 'profile'), child: Avatar(name: name, file: Session.I.photo, size: 54)), const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(greet, style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+              Text(name.isEmpty ? '…' : name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800, letterSpacing: -.3)),
+              const SizedBox(height: 4), Wrap(spacing: 6, runSpacing: 4, children: [for (final p in [e?['employee_code'], e?['designation'], e?['site']]) if (p != null && '$p'.isNotEmpty) Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: Colors.white.withValues(alpha: .14), borderRadius: BorderRadius.circular(20)), child: Text('$p', style: const TextStyle(color: Colors.white, fontSize: 10.5)))])]))]),
         ]))),
-        Card(child: Padding(padding: const EdgeInsets.all(14), child: GridView.count(crossAxisCount: 4, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 12, childAspectRatio: .82, children: [
-          tile(Icons.flight_takeoff, 'Apply leave', 2, 'full_day'), tile(Icons.timer_outlined, 'Permission', 2, 'hourly'), tile(Icons.emergency_outlined, 'Emergency', 2, 'emergency'), tile(Icons.receipt_long, 'Add expense', 3, 'new'),
-          tile(Icons.description_outlined, 'Payslips', 3, 'payslips'), tile(Icons.laptop, 'My assets', 4, 'assets'), tile(Icons.edit_note, 'Work log', 4, 'worklog'), tile(Icons.music_note_outlined, 'Sounds', 4, 'sounds')]))),
-        for (final x in ann.take(3)) Card(child: ListTile(leading: Icon(Icons.campaign_outlined, color: t.colorScheme.primary), title: Text(x['title'], style: const TextStyle(fontWeight: FontWeight.w600)), subtitle: Text(x['body']))),
-      ])))]));
+      Transform.translate(offset: const Offset(0, -60), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        punchCard,
+        if (overCard != null) ...[const SizedBox(height: 12), overCard],
+        const SizedBox(height: 14), const Section('Quick actions'),
+        Card(child: Padding(padding: const EdgeInsets.fromLTRB(8, 14, 8, 10), child: AdaptiveGrid(children: [
+          tile(Icons.flight_takeoff, 'Apply leave', Brand.orange, () => widget.go(2, 'full_day')), tile(Icons.timer_outlined, 'Permission', Brand.blue, () => widget.go(2, 'hourly')),
+          tile(Icons.emergency_outlined, 'Emergency', Brand.err, () => widget.go(2, 'emergency')), tile(Icons.receipt_long, 'Add expense', Brand.ok, () => widget.go(3, 'new')),
+          tile(Icons.description_outlined, 'Payslips', Brand.blue, () => widget.go(3, 'payslips')), tile(Icons.laptop_chromebook, 'My assets', Brand.warn, () => widget.go(4, 'assets')),
+          tile(Icons.edit_note, 'Work log', Brand.orange, () => widget.go(4, 'worklog')), tile(Icons.edit_calendar, 'Correction', Brand.ok, () => widget.go(1, 'correction'))]))),
+        if (sum != null) ...[const SizedBox(height: 14), Section('${DateFormat('MMMM').format(DateTime.now())} summary', action: 'View all', onAction: () => widget.go(1)),
+          Card(child: Padding(padding: const EdgeInsets.all(12), child: Row(children: [stat('${sum['present'] ?? 0}', 'Present', Brand.ok), const SizedBox(width: 8), stat('${sum['late'] ?? 0}', 'Late', Brand.warn), const SizedBox(width: 8), stat('${sum['on_leave'] ?? 0}', 'Leave', Brand.blue), const SizedBox(width: 8), stat('${sum['absent'] ?? 0}', 'Absent', Brand.err)])))],
+        for (final x in ann.take(3)) ...[const SizedBox(height: 12), Card(child: Padding(padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [const IconBox(Icons.campaign_outlined, Brand.orange, size: 40), const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(x['title'] ?? '', style: const TextStyle(fontWeight: FontWeight.w800)), const SizedBox(height: 2), Text(x['body'] ?? '', style: TextStyle(fontSize: 12.5, color: muted))]))])))],
+      ])))),
+    ]));
   }
-  Widget _box(String l, String v) => Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(border: Border.all(color: Colors.black12), borderRadius: BorderRadius.circular(12)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(l, style: const TextStyle(fontSize: 11, color: Colors.black54)), Text(v, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))]));
+  String _t(dynamic s) { if (s == null) return '--'; final p = '$s'.split(':'); final d = DateTime(2000, 1, 1, int.parse(p[0]), int.parse(p[1])); return DateFormat('hh:mm a').format(d); }
+  Widget _timeBox(BuildContext c, IconData i, String l, String v) { final t = Theme.of(c); return Container(width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8), decoration: BoxDecoration(border: Border.all(color: t.colorScheme.outline), borderRadius: BorderRadius.circular(14)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [Icon(i, size: 13, color: t.colorScheme.onSurfaceVariant), const SizedBox(width: 5), Text(l, style: TextStyle(fontSize: 11, color: t.colorScheme.onSurfaceVariant))]), Text(v, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5))])); }
 }

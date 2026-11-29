@@ -4,18 +4,85 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../core/api.dart';
 import '../core/location.dart';
+import '../core/reminders.dart';
+import '../core/session.dart';
+import '../core/theme.dart';
+import 'package:image_picker/image_picker.dart';
 import 'common.dart';
 import 'login.dart';
 
 class MoreScreen extends StatefulWidget { final String? start; const MoreScreen({super.key, this.start}); @override State<MoreScreen> createState() => _S(); }
 class _S extends State<MoreScreen> {
   final player = AudioPlayer(); int k = 0;
-  static const sections = {'profile': 'My profile', 'assets': 'My assets', 'tasks': 'My tasks', 'worklog': 'Daily work log', 'sounds': 'My sounds & reminders', 'notifications': 'Notifications'};
+  static const sections = {'profile': 'My profile & documents', 'assets': 'My assets', 'tasks': 'My tasks', 'worklog': 'Daily work log', 'sounds': 'Sounds & ringtones', 'notifications': 'Notifications'};
   @override void didUpdateWidget(MoreScreen o) { super.didUpdateWidget(o); if (widget.start != null && widget.start != o.start && sections.containsKey(widget.start)) WidgetsBinding.instance.addPostFrameCallback((_) => open(widget.start!)); }
-  void open(String s) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: Text(sections[s]!)), body: _section(s))));
-  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: const Text('Me')), body: ListView(children: [
-    for (final e in sections.entries) ListTile(leading: Icon(const {'profile': Icons.badge_outlined, 'assets': Icons.laptop, 'tasks': Icons.task_alt, 'worklog': Icons.edit_note, 'sounds': Icons.music_note, 'notifications': Icons.notifications_none}[e.key]), title: Text(e.value), trailing: const Icon(Icons.chevron_right), onTap: () => open(e.key)),
-    const Divider(), ListTile(leading: const Icon(Icons.logout, color: Colors.red), title: const Text('Log out'), onTap: () async { await Tracker.I.stop(); await Api.I.setToken(null); if (mounted) Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false); })]));
+  void open(String s) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: Text(sections[s]!)), body: Constrained(child: _section(s)))));
+  bool fp = Session.I.fingerprintOn; bool bio = false;
+  @override void initState() { super.initState(); Session.I.canUseBiometrics().then((v) { if (mounted) setState(() => bio = v); }); }
+
+  Future<void> _changePhoto() async {
+    final x = await ImagePicker().pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, imageQuality: 75, maxWidth: 900); if (x == null) return;
+    try { final f = await Api.I.upload('/me/photo', File(x.path)); await Session.I.cachePhoto(f['id']); if (mounted) { setState(() {}); toast(context, 'Profile photo updated ✓'); } } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
+  }
+  Future<void> _changePassword() async {
+    final a = TextEditingController(), b = TextEditingController(), cc = TextEditingController();
+    await showModalBottomSheet(context: context, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Text('Change password', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4), const Text('कम से कम 10 अक्षर – अक्षर और अंक दोनों', style: TextStyle(fontSize: 12.5)), const SizedBox(height: 14),
+      PasswordField(controller: a, label: 'Current password', action: TextInputAction.next), const SizedBox(height: 10),
+      PasswordField(controller: b, label: 'New password', action: TextInputAction.next), const SizedBox(height: 10), PasswordField(controller: cc, label: 'Confirm new password'), const SizedBox(height: 16),
+      FilledButton(onPressed: () async {
+        if (b.text != cc.text) { toast(c, 'New passwords do not match', error: true); return; }
+        try { await Api.I.post('/auth/change-password', {'current_password': a.text, 'new_password': b.text}); if (c.mounted) { Navigator.pop(c); toast(context, 'Password changed ✓'); } } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } }, child: const Text('Save new password')),
+      if (Session.I.fingerprintOn) TextButton(onPressed: () async { Navigator.pop(c); final n1 = TextEditingController(), n2 = TextEditingController();
+        final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('Forgot current password?', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4), const Text('Set a new one with your fingerprint.', style: TextStyle(fontSize: 12.5)), const SizedBox(height: 14),
+          PasswordField(controller: n1, label: 'New password', action: TextInputAction.next), const SizedBox(height: 10), PasswordField(controller: n2, label: 'Confirm new password'), const SizedBox(height: 16),
+          FilledButton.icon(onPressed: () => Navigator.pop(c, true), icon: const Icon(Icons.fingerprint), label: const Text('Confirm with fingerprint'))])));
+        if (ok != true) return; if (n1.text != n2.text) { if (mounted) toast(context, 'New passwords do not match', error: true); return; }
+        try { await Session.I.setPasswordWithFingerprint(n1.text); if (mounted) toast(context, 'Password changed ✓'); } catch (e) { if (mounted) toast(context, e.toString(), error: true); } },
+        child: const Text('Forgot current password? Use fingerprint'))])));
+  }
+  Future<void> _toggleFingerprint(bool on) async {
+    if (!on) { await Session.I.disableFingerprint(); setState(() => fp = false); return; }
+    final pw = TextEditingController();
+    final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Text('Turn on fingerprint login', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 14), PasswordField(controller: pw, label: 'Your password'), const SizedBox(height: 16),
+      FilledButton.icon(onPressed: () => Navigator.pop(c, true), icon: const Icon(Icons.fingerprint), label: const Text('Continue'))])));
+    if (ok != true) return;
+    try { if (!await Session.I.verify('Confirm your fingerprint')) return; await Session.I.enableFingerprint(pw.text); setState(() => fp = true); if (mounted) toast(context, 'Fingerprint login is on ✓'); } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
+  }
+  Future<void> _theme() async {
+    final m = await showModalBottomSheet<ThemeMode>(context: context, builder: (c) => Column(mainAxisSize: MainAxisSize.min, children: [
+      for (final e in {ThemeMode.system: 'Same as phone', ThemeMode.light: 'Light', ThemeMode.dark: 'Dark'}.entries) ListTile(title: Text(e.value), trailing: Brand.mode.value == e.key ? const Icon(Icons.check, color: Brand.orange) : null, onTap: () => Navigator.pop(c, e.key)), const SizedBox(height: 16)]));
+    if (m != null) { await Brand.setMode(m); setState(() {}); }
+  }
+
+  @override Widget build(BuildContext c) {
+    final t = Theme.of(c); final muted = t.colorScheme.onSurfaceVariant; final s = Session.I;
+    Widget item(IconData i, String l, {Widget? trailing, VoidCallback? onTap, Color? color}) => ListTile(onTap: onTap, leading: Container(width: 38, height: 38, decoration: BoxDecoration(color: t.scaffoldBackgroundColor, borderRadius: BorderRadius.circular(11)), child: Icon(i, size: 20, color: color ?? muted)), title: Text(l, style: TextStyle(fontWeight: FontWeight.w600, color: color)), trailing: trailing ?? Icon(Icons.chevron_right, color: muted));
+    return ListView(padding: EdgeInsets.zero, children: [
+      Container(decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Brand.navy, Brand.navy2, Brand.navy3])), padding: EdgeInsets.fromLTRB(20, MediaQuery.of(c).padding.top + 20, 20, 64),
+        child: Column(children: [Stack(children: [Avatar(name: s.name ?? '', file: s.photo, size: 92), Positioned(right: 0, bottom: 0, child: InkWell(onTap: _changePhoto, child: Container(width: 32, height: 32, decoration: BoxDecoration(color: Brand.orange, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)), child: const Icon(Icons.photo_camera, color: Colors.white, size: 16))))]),
+          const SizedBox(height: 10), Text(s.name ?? '', style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4), Wrap(spacing: 6, children: [for (final p in [s.code, s.designation]) if (p != null && p.isNotEmpty) Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3), decoration: BoxDecoration(color: Colors.white.withValues(alpha: .14), borderRadius: BorderRadius.circular(20)), child: Text(p, style: const TextStyle(color: Colors.white, fontSize: 11)))])])),
+      Transform.translate(offset: const Offset(0, -44), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Constrained(child: Column(children: [
+        Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
+          for (final e in sections.entries) item(const {'profile': Icons.person_outline, 'assets': Icons.laptop_chromebook, 'tasks': Icons.task_alt, 'worklog': Icons.edit_note, 'sounds': Icons.music_note_outlined, 'notifications': Icons.notifications_none}[e.key]!, e.value, onTap: () => open(e.key))]))),
+        const SizedBox(height: 12),
+        Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
+          item(Icons.dark_mode_outlined, 'Dark mode', onTap: _theme, trailing: Text(Brand.mode.value == ThemeMode.dark ? 'Dark' : Brand.mode.value == ThemeMode.light ? 'Light' : 'Auto', style: TextStyle(color: muted))),
+          if (bio || fp) item(Icons.fingerprint, 'Fingerprint login', trailing: Switch(value: fp, activeColor: Brand.orange, onChanged: _toggleFingerprint)),
+          item(Icons.key_outlined, 'Change password', onTap: _changePassword),
+          item(Icons.logout, 'Log out', color: Brand.err, trailing: const SizedBox.shrink(), onTap: () async {
+            final all = await showDialog<String>(context: c, builder: (c) => AlertDialog(title: const Text('Log out?'), content: const Text('Keep your photo and fingerprint login on this phone for next time?'), actions: [
+              TextButton(onPressed: () => Navigator.pop(c, 'all'), child: const Text('Remove everything')), FilledButton(onPressed: () => Navigator.pop(c, 'keep'), child: const Text('Keep & log out'))]));
+            if (all == null) return; await Tracker.I.stop(); await Reminders.cancelPunchOutAlarms(); await Api.I.setToken(null); if (all == 'all') { await Session.I.disableFingerprint(); await Session.I.forget(); }
+            if (mounted) Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false); }),
+        ]))),
+        const SizedBox(height: 14), Text('SDI HRMS · ${Brand.company}', style: TextStyle(fontSize: 11.5, color: muted)),
+      ])))),
+    ]);
+  }
 
   Widget _section(String s) {
     switch (s) {

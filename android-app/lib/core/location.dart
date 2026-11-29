@@ -9,12 +9,27 @@ class Tracker {
   StreamSubscription<Position>? _sub; final List<Map<String, dynamic>> _buffer = []; Timer? _flush;
   bool get running => _sub != null;
 
-  static Future<Position?> current() async {
-    if (!await Geolocator.isLocationServiceEnabled()) return null;
+  static Future<Position?> current() => accurate();
+
+  /// Best possible fix for a punch: high-accuracy GPS, waiting up to [maxWait] for accuracy ≤ [goodEnoughM] metres.
+  /// Returns the most accurate reading received (never a fake / cached location older than 2 minutes).
+  static Future<Position?> accurate({double goodEnoughM = 30, Duration maxWait = const Duration(seconds: 15), void Function(double accuracy)? onProgress}) async {
+    if (!await Geolocator.isLocationServiceEnabled()) { await Geolocator.openLocationSettings(); if (!await Geolocator.isLocationServiceEnabled()) return null; }
     var p = await Geolocator.checkPermission();
     if (p == LocationPermission.denied) p = await Geolocator.requestPermission();
     if (p == LocationPermission.denied || p == LocationPermission.deniedForever) return null;
-    return Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15)));
+    Position? best;
+    try {
+      final stream = Geolocator.getPositionStream(locationSettings: AndroidSettings(accuracy: LocationAccuracy.best, distanceFilter: 0, intervalDuration: const Duration(seconds: 1)));
+      await for (final pos in stream.timeout(maxWait, onTimeout: (s) => s.close())) {
+        if (pos.isMocked) continue; // ignore fake-GPS apps
+        if (best == null || pos.accuracy < best.accuracy) { best = pos; onProgress?.call(pos.accuracy); }
+        if (pos.accuracy <= goodEnoughM) break;
+      }
+    } catch (_) {}
+    best ??= await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15))).then<Position?>((v) => v).catchError((_) => null);
+    if (best != null && DateTime.now().difference(best.timestamp).inMinutes > 2) return null;
+    return best;
   }
 
   Future<void> start({int intervalSec = 120}) async {

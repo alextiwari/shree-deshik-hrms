@@ -1,36 +1,100 @@
 import 'package:flutter/material.dart';
 import '../core/api.dart';
+import '../core/session.dart';
 import '../core/theme.dart';
 import 'common.dart';
-import 'shell.dart';
+import 'onboarding.dart';
 
+/// Login: first time → Employee ID + password. Next time → "Namaste, <name>" with photo + fingerprint, or password.
 class LoginScreen extends StatefulWidget { const LoginScreen({super.key}); @override State<LoginScreen> createState() => _S(); }
 class _S extends State<LoginScreen> {
-  final id = TextEditingController(), pw = TextEditingController(), srv = TextEditingController(text: Api.I.server); bool busy = false, showSrv = false;
+  final id = TextEditingController(), pw = TextEditingController(), srv = TextEditingController(text: Api.I.server);
+  bool busy = false, showSrv = false, switched = false;
+  Session get s => Session.I;
+  bool get returning => s.known && !switched;
+
+  @override void initState() { super.initState(); if (s.login != null) id.text = s.login!; if (returning && s.fingerprintOn) WidgetsBinding.instance.addPostFrameCallback((_) => fingerprint()); }
+
+  Future<void> fingerprint() async {
+    setState(() => busy = true);
+    try { if (await s.fingerprintLogin()) await afterLogin(null); } catch (e) { if (mounted) toast(context, e.toString(), error: true); } finally { if (mounted) setState(() => busy = false); }
+  }
   Future<void> login() async {
+    if (id.text.trim().isEmpty || pw.text.isEmpty) { toast(context, 'Enter your Employee ID and password', error: true); return; }
     setState(() => busy = true);
     try {
       if (srv.text.trim() != Api.I.server) { await Api.I.setServer(srv.text.trim()); await Brand.load(); }
       final r = await Api.I.post('/auth/login', {'email': id.text.trim(), 'password': pw.text});
-      await Api.I.setToken(r['token']);
-      if (mounted) Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const Shell()));
+      await Api.I.setToken(r['token']); await afterLogin(pw.text);
     } catch (e) { if (mounted) toast(context, e.toString(), error: true); } finally { if (mounted) setState(() => busy = false); }
   }
+  Future<void> afterLogin(String? password) async {
+    final me = Map<String, dynamic>.from(await Api.I.get('/auth/me'));
+    if (switched || (s.code != null && s.code != me['employee']?['employee_code'])) { await s.forget(); }
+    await s.remember(me, id.text.trim().isEmpty ? (me['employee']?['employee_code'] ?? me['email']) : id.text.trim());
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => Onboarding(me: me, password: password)));
+  }
+
+  Future<void> forgot() async {
+    if (s.fingerprintOn && returning) {
+      final a = TextEditingController(), b = TextEditingController();
+      final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('Set a new password', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4),
+        const Text('Your fingerprint confirms it is you – the old password is not needed. (कम से कम 10 अक्षर, अक्षर + अंक)', style: TextStyle(fontSize: 12.5)), const SizedBox(height: 14),
+        PasswordField(controller: a, label: 'New password', action: TextInputAction.next), const SizedBox(height: 10), PasswordField(controller: b, label: 'Confirm new password'), const SizedBox(height: 16),
+        FilledButton.icon(onPressed: () => Navigator.pop(c, true), icon: const Icon(Icons.fingerprint), label: const Text('Confirm with fingerprint'))])));
+      if (ok != true) return;
+      if (a.text != b.text) { if (mounted) toast(context, 'Both passwords must match', error: true); return; }
+      try { await s.setPasswordWithFingerprint(a.text); if (mounted) toast(context, 'New password saved ✓'); await afterLogin(null); } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
+      return;
+    }
+    final who = TextEditingController(text: id.text);
+    final send = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Text('Forgot password?', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4),
+      const Text('HR / Admin will get your request and give you a new temporary password. (HR को request जाएगी)', style: TextStyle(fontSize: 12.5)), const SizedBox(height: 14),
+      TextField(controller: who, decoration: const InputDecoration(labelText: 'Employee ID or email', prefixIcon: Icon(Icons.badge_outlined))), const SizedBox(height: 16),
+      FilledButton.icon(onPressed: () => Navigator.pop(c, true), icon: const Icon(Icons.send), label: const Text('Send request to HR'))])));
+    if (send != true || who.text.trim().isEmpty) return;
+    try { final r = await Api.I.post('/auth/forgot-password', {'login': who.text.trim()}); if (mounted) toast(context, r['message'] ?? 'Request sent to HR'); } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
+  }
+
   @override Widget build(BuildContext c) {
-    final t = Theme.of(c);
-    return Scaffold(body: ListView(padding: EdgeInsets.zero, children: [
-      Container(padding: const EdgeInsets.fromLTRB(24, 72, 24, 48), color: t.colorScheme.secondary, child: Column(children: [
-        ClipRRect(borderRadius: BorderRadius.circular(16), child: Container(color: Colors.white, padding: const EdgeInsets.all(8), child: Image.asset('assets/logo.png', width: 64, height: 64))),
-        const SizedBox(height: 14), Text(Brand.company, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
-        Text(Brand.tagline, style: const TextStyle(color: Colors.white70, fontSize: 10, letterSpacing: 2))])),
-      Padding(padding: const EdgeInsets.all(24), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('Employee login', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)), const SizedBox(height: 16),
-        TextField(controller: id, decoration: const InputDecoration(labelText: 'Employee ID or email', hintText: 'SDI-0006')), const SizedBox(height: 12),
-        TextField(controller: pw, obscureText: true, decoration: const InputDecoration(labelText: 'Password')), const SizedBox(height: 20),
-        FilledButton(onPressed: busy ? null : login, child: Text(busy ? 'Signing in…' : 'LOGIN')),
-        TextButton(onPressed: () => setState(() => showSrv = !showSrv), child: const Text('Server settings')),
-        if (showSrv) TextField(controller: srv, decoration: const InputDecoration(labelText: 'Server URL', hintText: 'https://hrms.yourcompany.com')),
-      ])),
-    ]));
+    final t = Theme.of(c); final mq = MediaQuery.of(c);
+    final header = Container(width: double.infinity, decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Brand.navy, Brand.navy2, Brand.navy3])),
+      padding: EdgeInsets.fromLTRB(24, mq.padding.top + (returning ? 36 : 56), 24, returning ? 70 : 44),
+      child: Column(children: [
+        ClipRRect(borderRadius: BorderRadius.circular(returning ? 16 : 22), child: Container(color: Colors.white, padding: const EdgeInsets.all(8), child: Image.asset('assets/logo.png', width: returning ? 46 : 70, height: returning ? 46 : 70))),
+        const SizedBox(height: 12), Text(Brand.company.toUpperCase(), textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: returning ? 16 : 20, fontWeight: FontWeight.w800, letterSpacing: 1)),
+        const SizedBox(height: 2), Text(Brand.tagline, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60, fontSize: 9.5, letterSpacing: 2)),
+        if (!returning) ...[const SizedBox(height: 10), Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), decoration: BoxDecoration(color: Colors.white.withValues(alpha: .14), borderRadius: BorderRadius.circular(20)), child: const Text('SDI HRMS · Employee', style: TextStyle(color: Colors.white, fontSize: 11.5)))],
+      ]));
+    final form = Container(decoration: BoxDecoration(color: t.colorScheme.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(28))), padding: const EdgeInsets.fromLTRB(22, 0, 22, 24),
+      child: Constrained(max: 460, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (returning) ...[
+          Transform.translate(offset: const Offset(0, -46), child: Center(child: Avatar(name: s.name ?? '', file: s.photo, size: 96, ring: t.colorScheme.surface))),
+          Transform.translate(offset: const Offset(0, -36), child: Column(children: [
+            Text('Namaste, ${(s.name ?? '').split(' ').first} 👋', textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+            Text([s.code, if ((s.designation ?? '').isNotEmpty) s.designation].join(' · '), style: TextStyle(color: t.colorScheme.onSurfaceVariant, fontSize: 13)),
+            if (s.fingerprintOn) ...[const SizedBox(height: 18),
+              InkWell(borderRadius: BorderRadius.circular(26), onTap: busy ? null : fingerprint, child: Container(width: 78, height: 78, decoration: BoxDecoration(color: Brand.orange.withValues(alpha: .12), borderRadius: BorderRadius.circular(26)), child: const Icon(Icons.fingerprint, size: 46, color: Brand.orange))),
+              const SizedBox(height: 8), const Text('Touch to login with fingerprint', style: TextStyle(fontWeight: FontWeight.w700)),
+              Text('या Face unlock / phone lock से', style: TextStyle(fontSize: 11.5, color: t.colorScheme.onSurfaceVariant)),
+              const SizedBox(height: 14), Row(children: [const Expanded(child: Divider()), Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text('OR', style: TextStyle(fontSize: 11, color: t.colorScheme.onSurfaceVariant))), const Expanded(child: Divider())])],
+          ])),
+        ] else ...[const SizedBox(height: 24), const Text('Welcome 👋', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+          Text('अपनी Employee ID / email से login करें', style: TextStyle(color: t.colorScheme.onSurfaceVariant)), const SizedBox(height: 18),
+          TextField(controller: id, textInputAction: TextInputAction.next, autocorrect: false, decoration: const InputDecoration(labelText: 'Employee ID or email', hintText: 'SDI-0004', prefixIcon: Icon(Icons.badge_outlined))), const SizedBox(height: 12)],
+        Transform.translate(offset: Offset(0, returning ? -24 : 0), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          PasswordField(controller: pw, label: returning ? 'Password डालें' : 'Password', action: TextInputAction.done, onSubmit: login),
+          Align(alignment: Alignment.centerRight, child: TextButton(onPressed: forgot, child: const Text('Forgot password?'))),
+          FilledButton(onPressed: busy ? null : login, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Text(busy ? 'Please wait…' : 'Login'), if (!busy) ...[const SizedBox(width: 8), const Icon(Icons.arrow_forward, size: 19)]])),
+          if (returning) TextButton(onPressed: () => setState(() { switched = true; id.clear(); pw.clear(); }), child: Text('Not ${(s.name ?? '').split(' ').first}? Switch account')),
+          TextButton(onPressed: () => setState(() => showSrv = !showSrv), child: Text('Server settings', style: TextStyle(fontSize: 12, color: t.colorScheme.onSurfaceVariant))),
+          if (showSrv) TextField(controller: srv, decoration: const InputDecoration(labelText: 'Server URL', hintText: 'https://sdihrms.com')),
+          const SizedBox(height: 6), Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.verified_user_outlined, size: 13, color: t.colorScheme.onSurfaceVariant), const SizedBox(width: 4), Text('Secure login · ${Uri.tryParse(Api.I.server)?.host ?? ''}', style: TextStyle(fontSize: 11.5, color: t.colorScheme.onSurfaceVariant))]),
+        ])),
+      ])));
+    return Scaffold(backgroundColor: Brand.navy, body: LayoutBuilder(builder: (c, box) => SingleChildScrollView(child: ConstrainedBox(constraints: BoxConstraints(minHeight: box.maxHeight), child: IntrinsicHeight(child: Column(children: [header, Expanded(child: form)]))))));
   }
 }
