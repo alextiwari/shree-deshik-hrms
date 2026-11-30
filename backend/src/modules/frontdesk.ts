@@ -228,13 +228,13 @@ export class FrontDeskController implements OnModuleInit, OnModuleDestroy {
     const bdays = await this.db.q(`SELECT e.id, e.first_name || ' ' || COALESCE(e.last_name,'') name, e.phone, e.photo_file_id, CASE WHEN to_char(e.date_of_birth,'MM-DD')=to_char($1::date,'MM-DD') THEN 'birthday' ELSE 'anniversary' END kind
       FROM employees e WHERE e.status <> 'exited' AND (to_char(e.date_of_birth,'MM-DD')=to_char($1::date,'MM-DD') OR to_char(e.anniversary_date,'MM-DD')=to_char($1::date,'MM-DD') OR (to_char(e.joining_date,'MM-DD')=to_char($1::date,'MM-DD') AND e.joining_date < $1::date))`, [today]);
     // "Only what matters" box
-    const important: { icon: string; text: string; link: string }[] = [];
-    if (approvals.n) important.push({ icon: 'approval', text: `${approvals.n} approval आपके पास बाकी`, link: '/approvals/' });
-    if (pendingMeetings.n) important.push({ icon: 'meeting', text: `${pendingMeetings.n} meeting request का जवाब बाकी`, link: '/meetings/' });
-    if (visitors.waiting) important.push({ icon: 'visitor', text: `${visitors.waiting} visitor आपका इंतज़ार कर रहे हैं`, link: '/reception/' });
-    for (const l of low.slice(0, 2)) important.push({ icon: 'stock', text: `${l.site} पर ${l.material} सिर्फ़ ${Number(l.qty)} ${l.unit} बचा है`, link: '/materials/' });
-    if (tasks.overdue) important.push({ icon: 'task', text: `${tasks.overdue} task देर से चल रहे हैं`, link: '/tasks/' });
-    for (const s of stopped) important.push({ icon: 'site', text: `${s.site}: आज काम बंद – ${s.stop_reason ?? ''}`, link: '/team/' });
+    const important: { icon: string; text: string; text_en: string; link: string }[] = [];
+    if (approvals.n) important.push({ icon: 'approval', text: `${approvals.n} approval आपके पास बाकी`, text_en: `${approvals.n} approvals waiting for you`, link: '/approvals/' });
+    if (pendingMeetings.n) important.push({ icon: 'meeting', text: `${pendingMeetings.n} meeting request का जवाब बाकी`, text_en: `${pendingMeetings.n} meeting requests to answer`, link: '/meetings/' });
+    if (visitors.waiting) important.push({ icon: 'visitor', text: `${visitors.waiting} visitor आपका इंतज़ार कर रहे हैं`, text_en: `${visitors.waiting} visitors waiting for you`, link: '/reception/' });
+    for (const l of low.slice(0, 2)) important.push({ icon: 'stock', text: `${l.site} पर ${l.material} सिर्फ़ ${Number(l.qty)} ${l.unit} बचा है`, text_en: `Only ${Number(l.qty)} ${l.unit} ${l.material} left at ${l.site}`, link: '/materials/' });
+    if (tasks.overdue) important.push({ icon: 'task', text: `${tasks.overdue} task देर से चल रहे हैं`, text_en: `${tasks.overdue} tasks running late`, link: '/tasks/' });
+    for (const s of stopped) important.push({ icon: 'site', text: `${s.site}: आज काम बंद – ${s.stop_reason ?? ''}`, text_en: `${s.site}: work stopped today – ${s.stop_reason ?? ''}`, link: '/team/' });
     const absent = Math.max(0, att.total - att.present - att.on_leave);
     const h = Number(new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'Asia/Kolkata' }));
     return { date: today, greeting: h < 12 ? 'सुप्रभात' : h < 17 ? 'नमस्ते' : 'शुभ संध्या', me, attendance: { ...att, absent }, sites, tasks, material, low_stock: low, money, visitors, meetings, pending_meetings: pendingMeetings.n, approvals: approvals.n, important: important.slice(0, 5), site_photos: photos, celebrations: bdays };

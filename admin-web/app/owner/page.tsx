@@ -5,6 +5,7 @@ import * as I from 'lucide-react';
 import { AdminPage } from '@/components/AdminPage';
 import { Avatar, Modal, useLoad } from '@/components/ui';
 import { fileUrl, fmtTime, inr } from '@/lib/api';
+import { getLang } from '@/lib/i18n';
 
 const ICON: Record<string, any> = { approval: I.Inbox, meeting: I.CalendarClock, visitor: I.BellRing, stock: I.PackageMinus, task: I.AlarmClock, site: I.CloudRain };
 const THOUGHTS = ['मज़बूत नींव ही ऊँची इमारत बनाती है।', 'आज का छोटा कदम, कल की बड़ी सफलता।', 'टीम साथ हो तो हर लक्ष्य आसान है।', 'गुणवत्ता से कभी समझौता नहीं।', 'समय पर काम, भरोसे की पहचान।', 'हर ईंट में मेहनत, हर घर में सपना।', 'Your Future, Our Foundation.'];
@@ -20,7 +21,7 @@ function Owner() {
     <div className="owner-hero">
       <Avatar name={`${name} ${o.me?.last_name ?? ''}`} photo={o.me?.photo_file_id} size="lg" />
       <div style={{ flex: 1 }}><div className="owner-hello">{o.greeting}, {name} {o.me?.designation === 'Founder' || o.me?.designation === 'Director' ? 'Sir' : 'जी'} 🙏</div>
-        <div className="owner-date">{now.toLocaleDateString('hi-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · {now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</div>
+        <div className="owner-date">{now.toLocaleDateString(getLang() === 'hi' ? 'hi-IN' : 'en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · {now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</div>
         <div className="owner-thought">“{thought}”</div></div>
       <img src="/sdi-mark.png" alt="" className="owner-logo" />
     </div>
@@ -35,7 +36,7 @@ function Owner() {
     <div className="grid g3 mt">
       <div className="card owner-imp"><div className="card-h"><h3><I.Sparkles size={16} /> सिर्फ़ ज़रूरी बातें</h3></div><div className="card-b">
         {o.important.length === 0 && <div className="empty">सब ठीक चल रहा है ✓</div>}
-        {o.important.map((x: any, i: number) => { const Ico = ICON[x.icon] ?? I.Info; return <Link key={i} href={x.link} className="owner-row"><Ico size={18} /><span style={{ flex: 1 }}>{x.text}</span><I.ChevronRight size={16} /></Link>; })}
+        {o.important.map((x: any, i: number) => { const Ico = ICON[x.icon] ?? I.Info; return <Link key={i} href={x.link} className="owner-row"><Ico size={18} /><span style={{ flex: 1 }}>{getLang() === 'en' ? x.text_en ?? x.text : x.text}</span><I.ChevronRight size={16} /></Link>; })}
       </div></div>
       <div className="card"><div className="card-h"><h3><I.CalendarClock size={16} /> आज की meetings</h3><Link href="/meetings/" className="small muted right">सब देखें →</Link></div><div className="card-b">
         {o.meetings.length === 0 && <div className="empty">आज कोई meeting नहीं</div>}

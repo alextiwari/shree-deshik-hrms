@@ -1,5 +1,6 @@
 'use client';
 import { ReactNode, useEffect, useState } from 'react';
+import { getLang, setLang, startTranslator } from '@/lib/i18n';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import * as I from 'lucide-react';
@@ -23,6 +24,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { me, branding, loading, can, logout, mode, setMode } = useApp(); const path = usePathname(); const router = useRouter();
   const [notes, setNotes] = useState<any[]>([]); const [open, setOpen] = useState(false); const [pending, setPending] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => { startTranslator(); }, []);
   useEffect(() => { try { setCollapsed(localStorage.getItem('sdi.menu') === 'mini'); } catch {} }, []);
   useEffect(() => { if (loading) return; if (!me) { router.replace('/login/'); return; } if (path === '/' && ['founder', 'director'].includes(me.role) && !sessionStorage.getItem('sdi.owner')) { sessionStorage.setItem('sdi.owner', '1'); router.replace('/owner/'); return; } if (!can('visitors.manage', 'meetings.request', 'employees.read', 'attendance.read', 'payroll.run', 'expenses.read_all', 'assets.manage', 'branding.manage', 'roles.manage', 'leave.manage', 'approvals.act')) router.replace('/m/'); }, [me, loading]);
   useEffect(() => { if (!me) return; const f = () => { get('/me/notifications').then(setNotes).catch(() => {}); get('/approvals/inbox').then(x => setPending(x.length)).catch(() => {}); }; f(); const t = setInterval(f, 30000); return () => clearInterval(t); }, [me, path]);
@@ -42,6 +44,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <button className="iconbtn" title={collapsed ? 'Show menu' : 'Hide menu labels'} onClick={() => { const v = !collapsed; setCollapsed(v); try { localStorage.setItem('sdi.menu', v ? 'mini' : 'full'); } catch {} }}><I.PanelLeft size={16} /></button>
         <div className="search"><I.Search size={15} /><input placeholder="Search employees, claims, assets…" onKeyDown={e => { if (e.key === 'Enter') router.push(`/employees/?q=${encodeURIComponent((e.target as HTMLInputElement).value)}`); }} /></div>
         <div className="spacer" />
+        <button className="btn sm" title="Language / भाषा" onClick={() => setLang(getLang() === 'hi' ? 'en' : 'hi')}>{getLang() === 'hi' ? 'English' : 'हिंदी'}</button>
         <button className="iconbtn" title="Toggle dark mode" onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')}>{mode === 'dark' ? <I.Sun size={16} /> : <I.Moon size={16} />}</button>
         <div style={{ position: 'relative' }}><button className="iconbtn" onClick={() => setOpen(o => !o)} title="Notifications"><I.Bell size={16} />{unread > 0 && <span className="dot" />}</button>
           {open && <div className="card" style={{ position: 'absolute', right: 0, top: 44, width: 360, maxHeight: 440, overflowY: 'auto', zIndex: 50, boxShadow: 'var(--shadow-lg)' }}>
