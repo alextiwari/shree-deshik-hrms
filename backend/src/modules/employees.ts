@@ -10,8 +10,10 @@ import { AuthUser, Perm, User, can, requireEmployee, scopeFilter } from '../core
 import { decrypt, encrypt, mask } from '../core/crypto';
 import { Schema, idParam, insertSql, pick, updateSql } from '../core/validate';
 import { tempPassword } from './auth';
+import { LeaveEngine } from './leave-engine';
 
 const PROFILE: Schema = {
+  staff_category: { type: 'string', enum: ['office_staff', 'site_engineer', 'site_supervisor', 'site_labour', 'senior_management'] }, leave_eligible: 'bool',
   first_name: { type: 'string', required: true }, last_name: 'string', email: 'email', phone: 'string', date_of_birth: 'date', gender: 'string', address: 'text',
   joining_date: { type: 'date', required: true }, exit_date: 'date',
   employment_type: { type: 'string', enum: ['full_time', 'part_time', 'contract', 'intern', 'consultant', 'daily_wage'] },
@@ -35,7 +37,7 @@ const LIST = `SELECT e.id, e.employee_code, e.first_name, e.last_name, e.first_n
 
 @Controller()
 export class EmployeesController {
-  constructor(private db: Db, private audit: Audit, private files: Files, private notify: Notify) {}
+  constructor(private db: Db, private audit: Audit, private files: Files, private notify: Notify, private leave: LeaveEngine) {}
 
   @Perm('employees.read') @Get('employees') list(@Query() q: any, @User() u: AuthUser) {
     const p: any[] = []; const w = [scopeFilter(u, 'e', p)];
@@ -77,7 +79,8 @@ export class EmployeesController {
         account = { login: data.email, employee_id_login: e.employee_code, temporary_password: pw };
       }
       // leave balances for current year from leave-type quotas
-      await c.query(`INSERT INTO leave_balances(employee_id, leave_type_id, year, allocated) SELECT $1, id, extract(year from now())::int, annual_quota FROM leave_types WHERE is_active AND deducts_balance ON CONFLICT DO NOTHING`, [e.id]);
+      // CL / SL for the joining year through the leave ledger (pro-rated per Leave policy settings)
+      await this.leave.creditNewJoiner(c, e.id, u);
       await this.audit.log(u, 'create', 'employees', e.id, null, e, c);
       return { id: e.id, employee_code: e.employee_code, account };
     });

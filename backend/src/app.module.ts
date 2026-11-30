@@ -13,6 +13,8 @@ import { MastersController } from './modules/masters';
 import { EmployeesController } from './modules/employees';
 import { AttendanceController } from './modules/attendance';
 import { LeaveController } from './modules/leave';
+import { LeaveEngine } from './modules/leave-engine';
+import { LeaveReportsController } from './modules/leave-reports';
 import { PayrollController } from './modules/payroll';
 import { ExpensesController } from './modules/expenses';
 import { AssetsController } from './modules/assets';
@@ -32,7 +34,7 @@ import { MaterialsController } from './modules/materials';
 import { UpdatesController } from './modules/updates';
 
 @Module({
-  controllers: [AuthController, MastersController, EmployeesController, AttendanceController, LeaveController, PayrollController, ExpensesController, AssetsController, StudioController, WorkController, DashboardController, WhatsAppController, MaterialsController, UpdatesController, SecurityController, TasksController, TeamController, FrontDeskController, AssistantController, SelfServiceController, OperationsController, PeopleController],
-  providers: [Db, Audit, Files, Live, Notify, Approvals, Calc, WhatsAppReport, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ErrorFilter }],
+  controllers: [AuthController, MastersController, EmployeesController, AttendanceController, LeaveController, LeaveReportsController, PayrollController, ExpensesController, AssetsController, StudioController, WorkController, DashboardController, WhatsAppController, MaterialsController, UpdatesController, SecurityController, TasksController, TeamController, FrontDeskController, AssistantController, SelfServiceController, OperationsController, PeopleController],
+  providers: [Db, Audit, Files, Live, Notify, Approvals, Calc, LeaveEngine, WhatsAppReport, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ErrorFilter }],
 })
 export class AppModule {}

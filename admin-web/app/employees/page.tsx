@@ -28,6 +28,7 @@ const WORK: FieldDef[] = [
   { name: 'daily_hours', label: 'Daily hours (override)', type: 'number', step: '0.25', hint: 'Employee-specific requirement; blank = from shift' }, { name: 'weekly_hours', label: 'Weekly hours', type: 'number', step: '0.5' }, { name: 'monthly_hours', label: 'Monthly hours', type: 'number' },
   { name: 'weekly_off_days', label: 'Weekly off days (individual)', type: 'days', full: true },
   { name: 'selfie_mode', label: 'Punch selfie', type: 'select', options: [['', 'Follow group / company rule'], ['required', 'Required'], ['optional', 'Optional'], ['off', 'Off (no camera)']], hint: 'Group rules: System Settings → Selfie rules' },
+  { name: 'staff_category', label: 'Staff category (leave approval chain)', type: 'select', options: [['office_staff', 'Office Staff'], ['site_engineer', 'Site Engineer'], ['site_supervisor', 'Site Supervisor'], ['site_labour', 'Site Labour Staff'], ['senior_management', 'Senior Management']] }, { name: 'leave_eligible', label: 'Eligible for paid leave', type: 'bool' },
   { name: 'attendance_exempt', label: 'No attendance needed (owner / director)', type: 'bool', hint: 'Not counted as absent; not in daily reports' },
 ];
 const SALARY: FieldDef[] = [

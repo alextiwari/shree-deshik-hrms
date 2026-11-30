@@ -16,7 +16,7 @@
     "build:libs": "npm run build -w shared -w payroll-engine -w gps-services -w notification-engine -w theme-builder -w audio-studio",
     "build": "npm run build:libs && npm run build -w backend && npm run build -w admin-web",
     "test:unit": "npm test -w payroll-engine -w gps-services -w notification-engine -w theme-builder -w audio-studio",
-    "test:e2e": "node --test tests/e2e/*.test.mjs",
+    "test:e2e": "node --test --test-concurrency=1 tests/e2e/*.test.mjs",
     "db:migrate": "npm run migrate -w backend",
     "dev:db": "node tests/support/embedded-db.mjs"
   },

@@ -12,7 +12,7 @@ export interface ApprovalHandler {
   onStepApproved?(id: number, c: Q, by: AuthUser, extra: any): Promise<void>;
 }
 
-const ROLE_FALLBACK: Record<string, string> = { hr: 'hr_manager', super_admin: 'super_admin', accountant: 'accountant', company_head: 'super_admin' };
+const ROLE_FALLBACK: Record<string, string> = { hr: 'hr_manager', super_admin: 'super_admin', accountant: 'accountant', company_head: 'super_admin', director: 'director', management: 'founder' };
 
 /** One approval system for every request type (leave, expense, attendance correction, policy change …). */
 @Injectable()
@@ -23,11 +23,16 @@ export class Approvals {
 
   async resolveApprovers(kind: string, employeeId: number, c: Q): Promise<number[]> {
     if (kind.startsWith('user:')) return [Number(kind.slice(5))];
-    const emp = (await c.query('SELECT e.reporting_manager_id, e.senior_id, d.head_employee_id FROM employees e LEFT JOIN departments d ON d.id=e.department_id WHERE e.id=$1', [employeeId])).rows[0];
-    const userOf = async (eid: number | null) => eid ? (await c.query('SELECT id FROM users WHERE employee_id=$1 AND is_active', [eid])).rows.map(r => r.id) : [];
+    const emp = (await c.query(`SELECT e.reporting_manager_id, e.senior_id, d.head_employee_id, s.supervisor_employee_id,
+        COALESCE(p.manager_employee_id, sp.manager_employee_id) project_manager_id
+      FROM employees e LEFT JOIN departments d ON d.id=e.department_id LEFT JOIN sites s ON s.id=e.site_id
+      LEFT JOIN projects p ON p.id=e.project_id LEFT JOIN projects sp ON sp.id=s.project_id WHERE e.id=$1`, [employeeId])).rows[0];
+    const userOf = async (eid: number | null) => eid && eid !== employeeId ? (await c.query('SELECT id FROM users WHERE employee_id=$1 AND is_active', [eid])).rows.map(r => r.id) : [];
     if (kind === 'reporting_manager') return userOf(emp?.reporting_manager_id);
     if (kind === 'senior') return userOf(emp?.senior_id);
     if (kind === 'department_head') return userOf(emp?.head_employee_id);
+    if (kind === 'project_manager') return userOf(emp?.project_manager_id);
+    if (kind === 'site_supervisor') return userOf(emp?.supervisor_employee_id);
     const mapped = (await c.query('SELECT oa.user_id FROM org_approvers oa JOIN users u ON u.id=oa.user_id AND u.is_active WHERE oa.approver_type=$1', [kind])).rows.map(r => r.user_id);
     if (mapped.length) return mapped;
     const role = ROLE_FALLBACK[kind];
@@ -35,18 +40,24 @@ export class Approvals {
   }
 
   async start(type: string, requestId: number, employeeId: number, c: Q) {
-    const emp = (await c.query('SELECT department_id FROM employees WHERE id=$1', [employeeId])).rows[0];
-    const wf = (await c.query(`SELECT * FROM approval_workflows WHERE request_type=$1 AND is_active AND (scope_department_id=$2 OR scope_department_id IS NULL) ORDER BY scope_department_id NULLS LAST, id LIMIT 1`, [type, emp?.department_id ?? null])).rows[0];
+    const emp = (await c.query('SELECT department_id, staff_category FROM employees WHERE id=$1', [employeeId])).rows[0];
+    // Most specific workflow wins: department + staff category → department → staff category (policy §7) → company default
+    const wf = (await c.query(`SELECT * FROM approval_workflows WHERE request_type=$1 AND is_active AND (scope_department_id=$2 OR scope_department_id IS NULL) AND (scope_staff_category=$3 OR scope_staff_category IS NULL)
+      ORDER BY scope_department_id NULLS LAST, scope_staff_category NULLS LAST, id LIMIT 1`, [type, emp?.department_id ?? null, emp?.staff_category ?? null])).rows[0];
     if (!wf) throw new BadRequestException(`No active approval workflow configured for ${type}`);
     const requesterUser = (await c.query('SELECT id FROM users WHERE employee_id=$1', [employeeId])).rows[0]?.id;
-    let steps: { approver: string }[] = wf.steps;
+    let steps: { approver: string; fallback?: string }[] = wf.steps;
     if (wf.mode === 'single') steps = steps.slice(0, 1);
-    let created = 0; let firstPending: number[] = [];
+    let created = 0; let firstPending: number[] = []; const usedApprovers = new Set<number>();
     for (let i = 0; i < steps.length; i++) {
-      const users = (await this.resolveApprovers(steps[i].approver, employeeId, c)).filter(u => u !== requesterUser);
+      let users = (await this.resolveApprovers(steps[i].approver, employeeId, c)).filter(u => u !== requesterUser);
+      let kind = steps[i].approver;
+      if (!users.length && steps[i].fallback) { kind = steps[i].fallback!; users = (await this.resolveApprovers(kind, employeeId, c)).filter(u => u !== requesterUser); }
+      // the same person never approves twice in a chain (e.g. reporting manager is also the department head)
+      users = users.filter(u => !usedApprovers.has(u)); users.forEach(u => usedApprovers.add(u));
       for (const u of users) {
         const status = wf.mode === 'parallel' || created === 0 || (wf.mode !== 'parallel' && firstPending.length === 0) ? 'pending' : 'waiting';
-        await c.query('INSERT INTO approval_tasks(request_type, request_id, workflow_id, step_index, approver_kind, approver_user_id, status) VALUES ($1,$2,$3,$4,$5,$6,$7)', [type, requestId, wf.id, i, steps[i].approver, u, status]);
+        await c.query('INSERT INTO approval_tasks(request_type, request_id, workflow_id, step_index, approver_kind, approver_user_id, status) VALUES ($1,$2,$3,$4,$5,$6,$7)', [type, requestId, wf.id, i, kind, u, status]);
         if (status === 'pending') firstPending.push(u);
       }
       if (users.length) created++;
@@ -59,9 +70,12 @@ export class Approvals {
     }
     if (!created) {
       // Nobody resolvable: escalate to Super Admin so requests are never auto-approved
-      const admins = (await c.query(`SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE r.key='super_admin' AND u.is_active`)).rows.map(r => r.id).filter(u => u !== requesterUser);
+      let kind = 'super_admin';
+      let admins = (await c.query(`SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE r.key='super_admin' AND u.is_active`)).rows.map(r => r.id).filter(u => u !== requesterUser);
+      // the requester is the only Super Admin (e.g. MD's own leave): HR records the approval
+      if (!admins.length) { kind = 'hr'; admins = (await this.resolveApprovers('hr', employeeId, c)).filter(u => u !== requesterUser); }
       if (!admins.length) throw new BadRequestException('No approver could be resolved for this request');
-      for (const u of admins) await c.query(`INSERT INTO approval_tasks(request_type, request_id, workflow_id, step_index, approver_kind, approver_user_id, status) VALUES ($1,$2,$3,0,'super_admin',$4,'pending')`, [type, requestId, wf.id, u]);
+      for (const u of admins) await c.query(`INSERT INTO approval_tasks(request_type, request_id, workflow_id, step_index, approver_kind, approver_user_id, status) VALUES ($1,$2,$3,0,$4,$5,'pending')`, [type, requestId, wf.id, kind, u]);
     }
     const h = this.handlers.get(type)!; const info = await h.title(requestId, c);
     const pending = (await c.query(`SELECT approver_user_id FROM approval_tasks WHERE request_type=$1 AND request_id=$2 AND status='pending'`, [type, requestId])).rows.map(r => r.approver_user_id);

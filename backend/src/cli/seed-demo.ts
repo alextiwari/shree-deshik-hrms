@@ -79,9 +79,20 @@ async function main() {
   ];
   const all = [md, hr, acc, pm, sm, ...workers];
   await q(`INSERT INTO org_approvers(approver_type, user_id) SELECT 'hr', id FROM users WHERE email='hr@shreedeshik.demo' UNION ALL SELECT 'accountant', id FROM users WHERE email='accounts@shreedeshik.demo' UNION ALL SELECT 'company_head', id FROM users WHERE email='admin@shreedeshik.demo'`);
-  await q(`UPDATE leave_types SET annual_quota = CASE code WHEN 'CL' THEN 12 WHEN 'SL' THEN 8 WHEN 'EL' THEN 15 WHEN 'EMG' THEN 3 ELSE 0 END`);
-  await q(`INSERT INTO leave_balances(employee_id, leave_type_id, year, allocated) SELECT e.id, t.id, 2026, t.annual_quota FROM employees e CROSS JOIN leave_types t WHERE t.deducts_balance`);
-  await q(`INSERT INTO holidays(holiday_date, name) VALUES ('2026-01-26','Republic Day'),('2026-03-04','Holi'),('2026-08-15','Independence Day'),('2026-10-02','Gandhi Jayanti'),('2026-10-20','Dussehra'),('2026-11-08','Diwali'),('2026-11-09','Govardhan Puja'),('2026-12-25','Christmas')`);
+  // Leave policy: staff categories decide the approval chain (policy §7); balances go through the leave ledger
+  await q(`UPDATE employees SET staff_category = CASE
+      WHEN id=$1 THEN 'senior_management' WHEN id IN ($2,$3) THEN 'site_engineer'
+      WHEN email IN ('ravi@shreedeshik.demo','arjun@shreedeshik.demo') THEN 'site_supervisor' WHEN email='mohit@shreedeshik.demo' THEN 'site_engineer'
+      WHEN email='ramesh@shreedeshik.demo' THEN 'site_labour' ELSE 'office_staff' END`, [md, pm, sm]);
+  await q(`UPDATE projects SET manager_employee_id=$1`, [pm]);
+  await q(`UPDATE sites SET supervisor_employee_id=(SELECT id FROM employees WHERE email='ravi@shreedeshik.demo') WHERE id=$1`, [S.av]);
+  await q(`UPDATE employees SET gender = CASE WHEN first_name IN ('Priya','Anjali','Sunita','Kavita') THEN 'female' ELSE 'male' END WHERE gender IS NULL`);
+  await q(`UPDATE leave_types SET annual_quota = CASE code WHEN 'CL' THEN 7 WHEN 'SL' THEN 7 WHEN 'EMG' THEN 3 ELSE annual_quota END`);
+  await q(`INSERT INTO leave_ledger(employee_id, leave_type_id, year, entry_type, days, note) SELECT e.id, t.id, 2026, 'annual_credit', t.annual_quota, 'Credited 1 Jan 2026' FROM employees e CROSS JOIN leave_types t WHERE t.deducts_balance AND t.annual_quota > 0 AND t.credit_mode IN ('annual_fixed','manual')`);
+  await q(`INSERT INTO leave_ledger(employee_id, leave_type_id, year, entry_type, days, note) SELECT e.id, t.id, 2026, 'carry_forward', 15, 'EL brought forward from 2025' FROM employees e CROSS JOIN leave_types t WHERE t.code='EL'`);
+  await q(`INSERT INTO leave_balances(employee_id, leave_type_id, year, allocated, carried_forward) SELECT employee_id, leave_type_id, year, sum(days), COALESCE(sum(days) FILTER (WHERE entry_type='carry_forward'),0) FROM leave_ledger GROUP BY 1,2,3
+    ON CONFLICT (employee_id, leave_type_id, year) DO UPDATE SET allocated=EXCLUDED.allocated, carried_forward=EXCLUDED.carried_forward`);
+  await q(`INSERT INTO holidays(holiday_date, name, holiday_type, is_compulsory) VALUES ('2026-01-26','Republic Day','national',true),('2026-03-04','Holi','festival',false),('2026-08-15','Independence Day','national',true),('2026-10-02','Gandhi Jayanti','national',true),('2026-10-20','Dussehra','festival',false),('2026-11-08','Diwali','festival',false),('2026-11-09','Govardhan Puja','festival',false),('2026-12-25','Christmas','festival',false)`);
 
   // Historical attendance (Oct 1 → yesterday) with realistic variation
   const hol = new Set((await q('SELECT holiday_date::text d FROM holidays')).map(r => r.d));

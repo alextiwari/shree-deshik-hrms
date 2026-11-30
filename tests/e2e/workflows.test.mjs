@@ -132,14 +132,16 @@ test('attendance correction request → manager approval updates attendance', as
 // ---------------------------------------------------------------- Leave & approvals
 test('multi-level sequential leave approval, balance, attendance calendar, notifications', async () => {
   const bal0 = ok(await api('ravi', 'GET', '/me/leave/balances')).find(b => b.code === 'CL');
-  const l = ok(await api('ravi', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal0.leave_type_id, from_date: '2026-12-02', to_date: '2026-12-03', reason: 'Family function' }));
+  const l = ok(await api('ravi', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal0.leave_type_id, from_date: '2026-12-02', to_date: '2026-12-03', reason: 'Family function', is_emergency: true }));
   assert.equal(l.days, 2); assert.equal(l.workflow.mode, 'sequential');
   assert.equal((await api('ravi', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal0.leave_type_id, from_date: '2026-12-03', to_date: '2026-12-03', reason: 'x' })).status, 409, 'overlap blocked');
   assert.ok(!ok(await api('hr', 'GET', '/approvals/inbox')).some(t => t.request_type === 'leave' && t.request_id === l.id), 'HR waits for level 1');
-  const t1 = ok(await api('site', 'GET', '/approvals/inbox')).find(t => t.request_type === 'leave' && t.request_id === l.id);
-  assert.equal((await api('site', 'POST', `/approvals/${t1.id}/decide`, { decision: 'reject' })).status, 400, 'rejection needs comment');
+  // Ravi is a Site Supervisor → policy §7: Project Manager first, then HR
+  const t1 = ok(await api('pm', 'GET', '/approvals/inbox')).find(t => t.request_type === 'leave' && t.request_id === l.id);
+  assert.equal(t1.approver_kind, 'project_manager');
+  assert.equal((await api('pm', 'POST', `/approvals/${t1.id}/decide`, { decision: 'reject' })).status, 400, 'rejection needs comment');
   assert.equal((await api('hr', 'POST', `/approvals/${t1.id}/decide`, { decision: 'approve' })).status, 403, 'cannot act on someone else\'s task');
-  ok(await api('site', 'POST', `/approvals/${t1.id}/decide`, { decision: 'approve', comment: 'OK from site' }));
+  ok(await api('pm', 'POST', `/approvals/${t1.id}/decide`, { decision: 'approve', comment: 'OK from project' }));
   const t2 = ok(await api('hr', 'GET', '/approvals/inbox')).find(t => t.request_type === 'leave' && t.request_id === l.id); assert.ok(t2, 'HR gets level 2');
   const res = ok(await api('hr', 'POST', `/approvals/${t2.id}/decide`, { decision: 'approve', comment: 'Approved' })); assert.equal(res.final_status, 'approved');
   const bal1 = ok(await api('ravi', 'GET', '/me/leave/balances')).find(b => b.code === 'CL'); assert.equal(bal1.used - bal0.used, 2);
@@ -241,7 +243,8 @@ test('salary calculation, maker-checker approval, locking, payslip generation & 
   assert.equal((await api('admin', 'PATCH', `/attendance/${att.attendance_id}`, { punch_in_at: '2026-10-05T03:00:00Z', reason: 'test' })).status, 409, 'locked period attendance is frozen');
   const claim = ok(await api('acc', 'GET', `/expenses/${ids.payrollClaim}`)); assert.equal(claim.status, 'paid'); assert.equal(claim.payments[0].method, 'payroll');
   const mled = ok(await api('mohit', 'GET', '/me/ledger')); assert.equal(mled.totals.reimbursement_paid, 2350, 'no double counting');
-  const fut = await api('acc', 'POST', '/payroll/runs', { period: '2026-11' }); assert.equal(fut.status, 400, 'payroll only after the period has ended');
+  const curPeriod = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7);
+  const fut = await api('acc', 'POST', '/payroll/runs', { period: curPeriod }); assert.equal(fut.status, 400, 'payroll only after the period has ended');
 });
 
 test('policy versioning: effective dates, preview, approval, no retroactive change to locked payroll', async () => {

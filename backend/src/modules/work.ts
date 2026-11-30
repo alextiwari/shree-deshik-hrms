@@ -8,12 +8,13 @@ import { Notify } from '../core/notify';
 import { AuthUser, Perm, User, can, requireEmployee, scopeFilter } from '../core/auth';
 import { idParam, pick } from '../core/validate';
 import { istDate } from './calc';
+import { LeaveEngine } from './leave-engine';
 
 const WORKLOG = { log_date: { type: 'date', required: true }, activity_type: { type: 'string', required: true, enum: ['site_visit', 'client_meeting', 'vendor_meeting', 'purchase', 'travel', 'office_work', 'other'] }, project_id: 'int', site_id: 'int', title: { type: 'string', required: true }, description: 'text', hours: { type: 'number', min: 0, max: 24 }, km_travelled: { type: 'number', min: 0 }, achievements: 'text', status: { type: 'string', enum: ['draft', 'submitted'] } } as const;
 
 @Controller()
 export class WorkController {
-  constructor(private db: Db, private audit: Audit, private files: Files, private notify: Notify) {}
+  constructor(private db: Db, private audit: Audit, private files: Files, private notify: Notify, private leave: LeaveEngine) {}
 
   // ---- Work logs (Module 16, 22)
   @Post('me/worklogs') async addLog(@Body() b: any, @User() u: AuthUser) {
@@ -107,8 +108,10 @@ export class WorkController {
     const assets = await this.db.q(`SELECT a.asset_code, a.name, aa.issued_at FROM asset_assignments aa JOIN assets a ON a.id=aa.asset_id WHERE aa.employee_id=$1 AND aa.returned_at IS NULL`, [x.employee_id]);
     const reimb = await this.db.one(`SELECT COALESCE(sum(approved_amount - paid_amount),0) payable, count(*) FILTER (WHERE status IN ('submitted','under_review','info_requested')) pending_claims FROM expense_claims WHERE employee_id=$1 AND status NOT IN ('draft','rejected')`, [x.employee_id]);
     const adv = await this.db.one(`SELECT COALESCE(sum(principal - recovered),0) outstanding FROM salary_advances WHERE employee_id=$1 AND status='active'`, [x.employee_id]);
-    const leave = await this.db.q(`SELECT t.name, b.allocated - b.used available FROM leave_balances b JOIN leave_types t ON t.id=b.leave_type_id WHERE b.employee_id=$1 AND b.year=extract(year from now())`, [x.employee_id]);
-    return { exit: x, unreturned_assets: assets, reimbursement_payable: Number(reimb.payable), pending_claims: Number(reimb.pending_claims), advance_outstanding: Number(adv.outstanding), leave_balances: leave,
+    const leave = await this.db.q(`SELECT t.name, b.allocated - b.used - b.lapsed - b.encashed - b.carried_out available FROM leave_balances b JOIN leave_types t ON t.id=b.leave_type_id WHERE b.employee_id=$1 AND b.year=extract(year from now())`, [x.employee_id]);
+    // Leave policy §13: EL encashment is part of Full & Final; CL / SL are not encashed
+    const leaveEncashment = await this.leave.encashment(this.db.pool, x.employee_id, x.last_working_day);
+    return { exit: x, unreturned_assets: assets, reimbursement_payable: Number(reimb.payable), pending_claims: Number(reimb.pending_claims), advance_outstanding: Number(adv.outstanding), leave_balances: leave, leave_encashment: leaveEncashment,
       can_settle: assets.length === 0 && Number(reimb.pending_claims) === 0, note: 'Any recovery from final settlement requires authorized review and lawful basis.' };
   }
   @Perm('hr.lifecycle') @Post('exits/:id/settle') async settle(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
@@ -117,6 +120,9 @@ export class WorkController {
     if (!cl.can_settle && !d.override_reason) throw new BadRequestException('Clearance incomplete (unreturned assets or pending claims). Provide override_reason to proceed.');
     await this.db.tx(async c => {
       await c.query(`UPDATE exit_requests SET status='settled', settlement=$2, settled_by=$3, settled_at=now(), assets_cleared=$4, finance_cleared=true WHERE id=$1`, [cl.exit.id, d.settlement, u.userId, cl.unreturned_assets.length === 0]);
+      // EL encashment posted to the leave ledger once (balance → 0); amount is included in the settlement record
+      const enc = await this.leave.postEncashment(c, cl.exit.employee_id, 'exit', cl.exit.id, u, cl.exit.last_working_day);
+      await c.query(`UPDATE exit_requests SET settlement = COALESCE(settlement,'{}'::jsonb) || jsonb_build_object('leave_encashment', $2::jsonb) WHERE id=$1`, [cl.exit.id, JSON.stringify({ days: enc.total_days, amount: enc.total_amount, per_day: enc.per_day, basis: enc.basis })]);
       await c.query(`UPDATE employees SET status='exited', exit_date=$2 WHERE id=$1`, [cl.exit.employee_id, cl.exit.last_working_day]);
       await c.query(`UPDATE users SET is_active=false WHERE employee_id=$1`, [cl.exit.employee_id]);
       await this.audit.log(u, 'settle', 'exit_requests', cl.exit.id, null, { ...d }, c);

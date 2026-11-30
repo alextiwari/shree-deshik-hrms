@@ -109,6 +109,12 @@ export class AttendanceController implements OnModuleInit {
     const gps = await this.settings('gps'); const rem = await this.settings('punch_out_reminder');
     if ((await this.selfieMode(eid)) === 'required' && !d.selfie_file_id) throw new BadRequestException('Selfie is required to punch in');
     const now = new Date(); const workDate = istDate(now);
+    // Leave policy §9: WFH is not a leave – it needs prior approval and is recorded separately
+    if (d.duty_type === 'wfh') {
+      const lp = (await this.db.one(`SELECT value FROM system_settings WHERE key='leave_policy'`))?.value ?? {};
+      if (lp.wfh_requires_approval !== false && !(await this.db.one(`SELECT 1 FROM leave_requests WHERE employee_id=$1 AND request_kind='wfh' AND status='approved' AND $2::date BETWEEN from_date AND to_date`, [eid, workDate])))
+        throw new ForbiddenException('Work From Home needs prior approval. Apply WFH in Leave and punch in after it is approved.');
+    }
     const res = await this.db.tx(async c => {
       const { hasLoc, geo, siteId } = await this.locate(emp, d, c);
       if (gps.geofence_required_for_punch && d.duty_type !== 'field' && d.duty_type !== 'wfh') {

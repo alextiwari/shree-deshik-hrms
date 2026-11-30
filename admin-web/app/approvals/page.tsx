@@ -5,7 +5,7 @@ import { AdminPage } from '@/components/AdminPage';
 import { Avatar, Badge, Modal, PageHead, Tabs, ErrorBox, useLoad, useToast } from '@/components/ui';
 import { post, fmtDT, fmtDate, inr, fileUrl } from '@/lib/api';
 
-const ICON: Record<string, any> = { leave: I.Plane, expense: I.Receipt, attendance_correction: I.CalendarClock, policy_change: I.SlidersHorizontal };
+const ICON: Record<string, any> = { leave: I.Plane, comp_off: I.CalendarPlus, expense: I.Receipt, attendance_correction: I.CalendarClock, policy_change: I.SlidersHorizontal };
 function Decide({ t, onClose, onDone }: any) {
   const [comment, setComment] = useState(''); const [amount, setAmount] = useState<any>(t.summary?.approved_amount ?? t.summary?.amount ?? ''); const [err, setErr] = useState<any>(null);
   const go = async (decision: string) => { try { await post(`/approvals/${t.id}/decide`, { decision, comment: comment || undefined, approved_amount: t.request_type === 'expense' && decision === 'approve' && amount !== '' ? Number(amount) : undefined }); onDone(decision); } catch (e) { setErr(e); } };
