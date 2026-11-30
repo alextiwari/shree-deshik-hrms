@@ -7,6 +7,7 @@ import '../core/api.dart';
 import '../core/theme.dart';
 import 'common.dart';
 import 'tasks.dart';
+import 'owner.dart';
 
 /// (66) Admin section in the mobile app – shown to Super Admin, Admin/Manager, Founder, Director, Accountant, Supervisors.
 /// Everyone sees only what their rights allow (the server checks every call).
@@ -18,6 +19,9 @@ class _S extends State<AdminScreen> {
       if (can('attendance.read')) (Icons.groups_2_outlined, 'Today’s team', Brand.ok, const TeamToday()),
       (Icons.supervisor_account_outlined, 'My Team', Brand.navy2, const MyTeamPage()),
       (Icons.task_alt, 'Tasks', Brand.orange, const TasksPage()),
+      if (can('meetings.request') || can('meetings.host')) (Icons.event_available, 'Meetings', Brand.blue, const MeetingsPage()),
+      if (can('visitors.manage') || can('meetings.host')) (Icons.room_service_outlined, 'Reception', const Color(0xFF7A3FB0), const ReceptionPage()),
+      (Icons.add_a_photo_outlined, 'Site report', Brand.warn, const SiteReportPage()),
       (Icons.inbox_outlined, 'Approvals', Brand.orange, const ApprovalsPage()),
       if (can('materials.read')) (Icons.inventory_2_outlined, 'Material stock', Brand.warn, MaterialsPage(canWrite: can('materials.write'))),
       if (can('gps.view')) (Icons.location_on_outlined, 'Live locations', Brand.blue, const LivePage()),

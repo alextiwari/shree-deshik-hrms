@@ -539,3 +539,34 @@ test('manager tools: my team, punch reminder, mark attendance, delegation, site 
   const list = ok(await api('admin', 'GET', `/site-reports?site_id=${sites[0].id}`)); assert.ok(list.some(x => x.id === r.id && 'staff_present' in x));
   ok(await api('pm', 'POST', `/site-reports/${r.id}/review`, { review_note: 'OK' }));
 });
+
+test('meetings with Sir: request, no double booking, free slots, approve / reschedule / redirect; reception visitor flow; founder screen', async () => {
+  const hosts = ok(await api('acc', 'GET', '/meetings/hosts'));
+  const host = hosts[0] ?? { id: ok(await api('admin', 'GET', '/auth/me')).user_id };
+  const day = new Date(Date.now() + 330 * 60000 + 86400000).toISOString().slice(0, 10);
+  const at = (hh) => new Date(`${day}T${hh}:00+05:30`).toISOString();
+  const hostWho = hosts.length ? null : 'admin';
+  const m1 = ok(await api('acc', 'POST', '/meetings', { host_user_id: host.id, visitor_name: 'Mehta Builders', visitor_phone: '9876500011', purpose: 'payment', start_at: at('11:00'), minutes: 30, priority: 'important' }));
+  assert.equal(m1.status, 'requested');
+  const clash = await api('hr', 'POST', '/meetings', { host_user_id: host.id, visitor_name: 'Bank', purpose: 'bank', start_at: at('11:15'), minutes: 30 });
+  assert.equal(clash.status, 409, 'same time is refused'); assert.match(clash.body.message, /पहले से book/); assert.ok(clash.body.free?.length > 0, 'free slots offered');
+  assert.equal((await api('hr', 'POST', '/meetings', { host_user_id: host.id, title: 'x', start_at: at('11:35'), minutes: 20 })).status, 409, '10-minute gap is kept');
+  const slots = ok(await api('hr', 'GET', `/meetings/slots?host=${host.id}&date=${day}&minutes=30`)); assert.ok(!slots.free.includes(at('11:00')));
+  assert.equal((await api('ravi', 'POST', '/meetings', { host_user_id: host.id, title: 'x', start_at: at('15:00') })).status, 403, 'employees cannot request');
+  // host approves via admin override when no founder exists in demo
+  const decider = hostWho ?? 'admin';
+  const ap = ok(await api(decider, 'POST', `/meetings/${m1.id}/decide`, { decision: 'reschedule', start_at: at('12:00') })); assert.equal(ap.status, 'approved'); assert.ok(ap.whatsapp_url?.startsWith('https://wa.me/91'));
+  assert.ok(ok(await api('acc', 'GET', '/me/notifications')).some(n => n.category === 'meeting'));
+  // reception check-in finds the visitor again by phone and links the booked meeting
+  const v = ok(await api('admin', 'POST', '/visits', { name: 'Mehta Builders', phone: '98765 00011', company: 'Mehta', host_user_id: host.id, purpose: 'payment', people_count: 2 }));
+  const look = ok(await api('admin', 'GET', '/visitors/lookup?phone=9876500011')); assert.equal(look.name, 'Mehta Builders'); assert.equal(look.history.length, 1);
+  ok(await api('admin', 'POST', `/visits/${v.id}/respond`, { action: 'send_in' }));
+  ok(await api('admin', 'POST', `/visits/${v.id}/respond`, { action: 'left', outcome_note: 'Payment by 5th' }));
+  const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  const list = ok(await api('admin', 'GET', `/visits?date=${today}`)); assert.ok(list.some(x => x.id === v.id && x.status === 'left'));
+  const rep = ok(await api('admin', 'GET', '/visitors/report')); assert.ok(rep.visits >= 1);
+  assert.equal((await api('ravi', 'GET', '/visits')).status, 403);
+  // founder screen
+  const o = ok(await api('admin', 'GET', '/owner/today')); assert.ok('attendance' in o && 'important' in o && 'meetings' in o && o.greeting);
+  assert.equal((await api('ravi', 'GET', '/owner/today')).status, 403);
+});

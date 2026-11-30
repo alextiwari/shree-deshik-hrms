@@ -268,3 +268,15 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; }
 .cal-t { font-size: 11px; border-left: 3px solid; padding: 1px 4px; margin-top: 2px; background: var(--c-surface); border-radius: 3px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-line { padding: 6px 0; border-bottom: 1px dashed var(--c-border); } .chat-line.sys { padding: 3px 0; border: 0; }
 @media (max-width: 860px) { .kanban { grid-template-columns: repeat(4, 80vw); } }
+/* Founder screen */
+.owner-hero { display: flex; gap: 18px; align-items: center; padding: 22px 26px; border-radius: 18px; color: #fff; background: linear-gradient(120deg, #0E1B36, #14264B 55%, #2B4B86); position: relative; overflow: hidden; box-shadow: var(--shadow-lg); }
+.owner-hero::after { content: ''; position: absolute; right: -60px; top: -60px; width: 260px; height: 260px; border-radius: 50%; background: radial-gradient(circle, rgba(212,175,55,.35), transparent 70%); }
+.owner-hello { font-size: 26px; font-weight: 800; } .owner-date { opacity: .8; margin-top: 2px; } .owner-thought { color: #E9C46A; font-style: italic; margin-top: 8px; }
+.owner-logo { height: 64px; background: #fff; border-radius: 12px; padding: 6px; z-index: 1; }
+.owner-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
+.owner-kpi { display: flex; gap: 12px; padding: 16px; background: var(--c-surface); border: 1px solid var(--c-border); border-top: 4px solid; border-radius: 14px; color: inherit; transition: transform .1s; } .owner-kpi:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); }
+.owner-big { font-size: 30px; font-weight: 800; line-height: 1.1; }
+.owner-row { display: flex; gap: 10px; align-items: center; padding: 11px 6px; border-bottom: 1px solid var(--c-border); color: inherit; font-weight: 600; } .owner-row:hover { background: var(--tint); }
+.owner-imp { border: 2px solid #E9C46A; }
+.owner-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; padding: 14px; } .owner-ph img { width: 100%; height: 140px; object-fit: cover; border-radius: 10px; cursor: pointer; } .owner-ph b { display: block; margin-top: 4px; }
+@media (max-width: 1300px) { .owner-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } } @media (max-width: 700px) { .owner-kpis { grid-template-columns: 1fr 1fr; } .owner-hero { flex-wrap: wrap; } }

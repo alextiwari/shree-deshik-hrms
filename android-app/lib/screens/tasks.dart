@@ -15,7 +15,7 @@ const _st = {'open': 'करना है', 'reopened': 'फिर से खु
 class TasksPage extends StatefulWidget { const TasksPage({super.key}); @override State<TasksPage> createState() => _TasksState(); }
 class _TasksState extends State<TasksPage> {
   int k = 0; List people = [];
-  @override void initState() { super.initState(); Api.I.get('/tasks-assignable').then((v) { if (mounted) setState(() => people = List.from(v)); }).catch((_) {}); }
+  @override void initState() { super.initState(); Api.I.get('/tasks-assignable').then((v) { if (mounted) setState(() => people = List.from(v)); }).catchError((_) {}); }
   @override Widget build(BuildContext c) {
     final canGive = people.any((p) => p['id'] != null);
     return DefaultTabController(length: 3, child: Scaffold(
@@ -175,7 +175,7 @@ class NewTaskPage extends StatefulWidget { final List people; final Map? parent;
 class _NewState extends State<NewTaskPage> {
   final title = TextEditingController(), desc = TextEditingController(), item = TextEditingController();
   final Set<int> who = {}; int? follow; String priority = 'medium', repeat = ''; DateTime? due; bool photo = false, atSite = false, private = false; List<String> steps = []; List templates = []; bool busy = false;
-  @override void initState() { super.initState(); Api.I.get('/task-templates').then((v) { if (mounted) setState(() => templates = List.from(v)); }).catch((_) {}); }
+  @override void initState() { super.initState(); Api.I.get('/task-templates').then((v) { if (mounted) setState(() => templates = List.from(v)); }).catchError((_) {}); }
   Future<void> save() async {
     if (title.text.trim().isEmpty || who.isEmpty) { toast(context, 'Task और किसको देना है, दोनों भरें', error: true); return; }
     setState(() => busy = true);
@@ -214,7 +214,7 @@ class _NewState extends State<NewTaskPage> {
 class SiteReportPage extends StatefulWidget { const SiteReportPage({super.key}); @override State<SiteReportPage> createState() => _DprState(); }
 class _DprState extends State<SiteReportPage> {
   List sites = []; int? site; String weather = 'sunny'; bool stopped = false, busy = false; final done = TextEditingController(), plan = TextEditingController(), issues = TextEditingController(), reason = TextEditingController(), labour = TextEditingController(); final List<String> photos = [];
-  @override void initState() { super.initState(); Api.I.get('/my-sites').then((v) { if (mounted) setState(() { sites = List.from(v); if (sites.length == 1) site = sites.first['id']; }); }).catch((_) {}); }
+  @override void initState() { super.initState(); Api.I.get('/my-sites').then((v) { if (mounted) setState(() { sites = List.from(v); if (sites.length == 1) site = sites.first['id']; }); }).catchError((_) {}); }
   Future<void> save() async {
     if (site == null || done.text.trim().isEmpty) { toast(context, 'Site और आज का काम भरें', error: true); return; }
     setState(() => busy = true);
