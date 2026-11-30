@@ -130,7 +130,7 @@ class _S extends State<MoreScreen> {
             catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } })]),
       ]));
       case 'assets': return Loader<List>(load: () async => List.from(await Api.I.get('/me/assets')), builder: (c, d, reload) => ListView(children: [for (final a in d) ListTile(title: Text(a['name']), subtitle: Text('${a['asset_code']} · ${a['serial_no'] ?? a['imei'] ?? a['registration_no'] ?? ''}\nIssued ${dmy(a['issued_at'])}'), isThreeLine: true,
-        trailing: a['acknowledged_at'] != null ? chip('acknowledged') : FilledButton.tonal(onPressed: () async { await Api.I.post('/me/assets/${a['assignment_id']}/acknowledge'); reload(); }, child: Text(L.t('Acknowledge'))))]));
+        trailing: a['acknowledged_at'] != null ? chip('acknowledged') : FilledButton.tonal(style: FilledButton.styleFrom(minimumSize: const Size(0, 40)), onPressed: () async { await Api.I.post('/me/assets/${a['assignment_id']}/acknowledge'); reload(); }, child: Text(L.t('Acknowledge'))))]));
       case 'tasks': return Loader<List>(load: () async => List.from(await Api.I.get('/me/tasks')), builder: (c, d, reload) => ListView(children: [for (final t in d) ListTile(title: Text(t['title']), subtitle: Text('${t['project'] ?? ''} · due ${dmy(t['due_date'])}'), trailing: chip(t['status']),
         onTap: ['open', 'reopened', 'in_progress'].contains(t['status']) ? () async { await Api.I.post('/me/tasks/${t['id']}/status', {'status': t['status'] == 'in_progress' ? 'submitted' : 'in_progress'}); reload(); } : null)]));
       case 'worklog': return Loader<List>(load: () async => List.from(await Api.I.get('/me/worklogs')), builder: (c, d, reload) => ListView(children: [
@@ -138,7 +138,7 @@ class _S extends State<MoreScreen> {
         for (final l in d) ListTile(title: Text(l['title']), subtitle: Text('${dmy(l['log_date'])} · ${l['activity_type'].toString().replaceAll('_', ' ')}${l['hours'] != null ? ' · ${l['hours']} h' : ''}'), trailing: chip(l['status']))]));
       case 'sounds': return Loader<Map>(load: () async => Map.from(await Api.I.get('/me/audio')), builder: (c, a, reload) { final lib = a['library'] as List; return ListView(padding: const EdgeInsets.all(8), children: [
         Card(child: ListTile(leading: const Icon(Icons.alarm, color: Brand.orange), title: Text(L.t('Test punch-out alarm')), subtitle: Text(L.t('5 सेकंड में alarm बजेगा – आवाज़ चेक करें')),
-          trailing: FilledButton(onPressed: () async { await Reminders.testAlarm(); if (c.mounted) toast(c, L.t('5 सेकंड रुकिए… alarm बजेगा')); }, child: Text(L.t('Test'))))),
+          trailing: FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(0, 40)), onPressed: () async { await Reminders.testAlarm(); if (c.mounted) toast(c, L.t('5 सेकंड रुकिए… alarm बजेगा')); }, child: Text(L.t('Test'))))),
         Padding(padding: const EdgeInsets.all(8), child: Text('${a['note']}\nअगर आवाज़ न आए: phone का volume, “Do not disturb” बंद, और Settings → Apps → SDI HRMS → Notifications → Punch-out alarm → Sound चालू करें।', style: const TextStyle(fontSize: 12))),
         for (final e in a['events'] as List) ListTile(title: Text(e['event_key'].toString().replaceAll('_', ' ')), subtitle: Text(e['muted'] == true ? 'muted' : (lib.where((l) => l['id'] == e['clip_id']).map((l) => l['title']).firstOrNull ?? 'system default')),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [

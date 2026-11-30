@@ -70,7 +70,7 @@ class _LabState extends State<LabourPage> {
     body: ListView(padding: const EdgeInsets.all(12), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _siteBox(sites, site, (v) => setState(() => site = v)), const SizedBox(height: 10),
       Loader<List>(key: ValueKey(k), load: () async => List.from(await Api.I.get('/contractors')), builder: (c, d, _) => Column(children: [for (final x in d) if (x['is_active'] == true) Card(child: ListTile(title: Text('${x['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-        subtitle: Text('${x['trade'] ?? ''}${x['daily_rate'] != null ? ' · ₹${x['daily_rate']}/day' : ''} · इस महीने ${x['man_days_month']} man-days'), trailing: FilledButton(onPressed: () => mark(x), child: Text(L.t('आज'))))) ])),
+        subtitle: Text('${x['trade'] ?? ''}${x['daily_rate'] != null ? ' · ₹${x['daily_rate']}/day' : ''} · इस महीने ${x['man_days_month']} man-days'), trailing: FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(0, 40)), onPressed: () => mark(x), child: Text(L.t('आज'))))) ])),
     ]))]));
 }
 
