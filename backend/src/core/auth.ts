@@ -32,6 +32,9 @@ export class AuthGuard implements CanActivate {
       FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [sub]);
     if (u) u.permissions = effectivePermissions(u.permissions, u.grants, u.revokes);
     if (!u || !u.is_active) throw new UnauthorizedException('Account disabled');
+    // Remember which app version / phone each person uses (Settings → Updates shows it). Written at most every 10 minutes.
+    const build = Number(req.headers['x-app-build']) || null; const dname = (req.headers['x-device-name'] as string | undefined)?.slice(0, 80) ?? null;
+    if (build) this.db.q(`UPDATE users SET last_app_build=$2, last_device_name=COALESCE($3, last_device_name), last_seen_at=now() WHERE id=$1 AND (last_app_build IS DISTINCT FROM $2 OR last_seen_at IS NULL OR last_seen_at < now() - interval '10 minutes')`, [u.id, build, dname]).catch(() => {});
     req.user = { userId: u.id, email: u.email, role: u.role, permissions: u.permissions, employeeId: u.employee_id, departmentId: u.department_id, siteId: u.site_id } as AuthUser;
     const need = this.reflector.getAllAndOverride<string[]>(PERMS, [ctx.getHandler(), ctx.getClass()]);
     if (need?.length && !need.some(p => hasPermission(u.permissions, p))) throw new ForbiddenException('You do not have permission for this action');
@@ -46,4 +49,9 @@ export function scopeFilter(u: AuthUser, alias: string, params: any[]): string {
   if (u.permissions.includes('*') || !['site_manager', 'department_head'].includes(u.role)) return 'TRUE';
   if (u.role === 'site_manager') { params.push(u.siteId, u.employeeId); return `(${alias}.site_id = $${params.length - 1} OR ${alias}.reporting_manager_id = $${params.length})`; }
   params.push(u.departmentId, u.employeeId); return `(${alias}.department_id = $${params.length - 1} OR ${alias}.reporting_manager_id = $${params.length})`;
+}
+
+/** Phone identity sent by the employee app on every request. */
+export function deviceOf(h: Record<string, any>) {
+  return { id: (h['x-device-id'] as string | undefined)?.slice(0, 80) || null, name: (h['x-device-name'] as string | undefined)?.slice(0, 80) || null, build: Number(h['x-app-build']) || null, ua: (h['user-agent'] as string | undefined)?.slice(0, 200) || null };
 }

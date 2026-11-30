@@ -1,10 +1,10 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, UnauthorizedException, Headers, Ip } from '@nestjs/common';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { Db } from '../core/db';
 import { Audit } from '../core/audit';
 import { Notify } from '../core/notify';
-import { AuthUser, Perm, Public, User, signToken } from '../core/auth';
+import { AuthUser, Perm, Public, User, signToken, deviceOf } from '../core/auth';
 import { idParam, pick } from '../core/validate';
 import { PERMISSIONS, SYSTEM_ROLES, effectivePermissions } from '@sdi/shared';
 
@@ -33,18 +33,24 @@ export class AuthController {
     });
   }
 
-  @Public() @Post('auth/login') async login(@Body() b: any) {
+  private async loginLog(userId: number | null, ident: string | null, method: string, success: boolean, h: any, ip?: string) {
+    try { const d = deviceOf(h ?? {}); const realIp = (h?.['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() || ip; await this.db.q(`INSERT INTO login_history(user_id, identifier, method, success, ip, device_id, device_name, app_build, user_agent) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [userId, ident, method, success, realIp ?? null, d.id, d.name, d.build, d.ua]); } catch { /* never block login */ }
+  }
+
+  @Public() @Post('auth/login') async login(@Body() b: any, @Headers() h: any = {}, @Ip() ip?: string) {
     const d = pick(b, { email: { type: 'string', required: true }, password: { type: 'string', required: true } });
     const ident = d.email.toLowerCase();
     const u = await this.db.one(`SELECT u.* FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE lower(u.email)=$1 OR upper(e.employee_code)=upper($1)`, [ident]);
     if (u?.locked_until && new Date(u.locked_until) > new Date()) throw new UnauthorizedException('Account temporarily locked after failed attempts. Try again later.');
     const ok = u && u.is_active && await bcrypt.compare(d.password, u.password_hash);
     if (!ok) {
+      await this.loginLog(u?.id ?? null, ident, 'password', false, h, ip);
       if (u) await this.db.q(`UPDATE users SET failed_logins=failed_logins+1, locked_until = CASE WHEN failed_logins+1 >= 5 THEN now() + interval '15 minutes' ELSE NULL END WHERE id=$1`, [u.id]);
       throw new UnauthorizedException('Invalid email / employee ID or password');
     }
     await this.db.q('UPDATE users SET failed_logins=0, locked_until=NULL, last_login_at=now() WHERE id=$1', [u.id]);
     await this.audit.log({ userId: u.id } as any, 'auth.login', 'users', u.id);
+    await this.loginLog(u.id, ident, 'password', true, h, ip);
     return { token: signToken(u.id), must_change_password: u.must_change_password };
   }
 
@@ -81,10 +87,11 @@ export class AuthController {
     await this.db.q('UPDATE trusted_devices SET last_used_at=now() WHERE id=$1', [dev.id]);
     return dev;
   }
-  @Public() @Post('auth/device-login') async deviceLogin(@Body() b: any) {
+  @Public() @Post('auth/device-login') async deviceLogin(@Body() b: any, @Headers() h: any = {}, @Ip() ip?: string) {
     const dev = await this.device(b);
     await this.db.q('UPDATE users SET last_login_at=now(), failed_logins=0, locked_until=NULL WHERE id=$1', [dev.user_id]);
     await this.audit.log(null, 'auth.login_fingerprint', 'users', dev.user_id);
+    await this.loginLog(dev.user_id, null, 'fingerprint', true, h, ip);
     return { token: signToken(dev.user_id) };
   }
   /** Forgot password but fingerprint works: set a new password without the old one (proved by the biometric-protected device secret). */

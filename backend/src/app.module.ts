@@ -17,6 +17,7 @@ import { PayrollController } from './modules/payroll';
 import { ExpensesController } from './modules/expenses';
 import { AssetsController } from './modules/assets';
 import { StudioController } from './modules/studio';
+import { SecurityController } from './modules/security';
 import { WorkController } from './modules/work';
 import { DashboardController } from './modules/dashboard';
 import { WhatsAppController, WhatsAppReport } from './modules/whatsapp';
@@ -24,7 +25,7 @@ import { MaterialsController } from './modules/materials';
 import { UpdatesController } from './modules/updates';
 
 @Module({
-  controllers: [AuthController, MastersController, EmployeesController, AttendanceController, LeaveController, PayrollController, ExpensesController, AssetsController, StudioController, WorkController, DashboardController, WhatsAppController, MaterialsController, UpdatesController],
+  controllers: [AuthController, MastersController, EmployeesController, AttendanceController, LeaveController, PayrollController, ExpensesController, AssetsController, StudioController, WorkController, DashboardController, WhatsAppController, MaterialsController, UpdatesController, SecurityController],
   providers: [Db, Audit, Files, Live, Notify, Approvals, Calc, WhatsAppReport, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ErrorFilter }],
 })
 export class AppModule {}

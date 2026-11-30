@@ -436,3 +436,45 @@ test('auto update: app version for phones, mandatory policy, Update-now request 
   ok(await api('admin', 'POST', '/updates/request')); assert.equal(ok(await api('admin', 'GET', '/updates/status')).update_requested, true);
   fs.rmSync((process.env.STORAGE_DIR || '/tmp/sdi-storage') + '/.update-now', { force: true });
 });
+
+test('security: one phone per employee, fake-GPS alert, login history, app version per phone', async () => {
+  const H = (who, dev, extra = {}) => ({ Authorization: `Bearer ${T[who]}`, 'Content-Type': 'application/json', 'X-Device-Id': dev, 'X-Device-Name': `Phone ${dev}`, 'X-App-Build': '25', ...extra });
+  const call = async (who, dev, method, path, body) => { const r = await fetch(API + path, { method, headers: H(who, dev), body: body ? JSON.stringify(body) : undefined }); const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = t; } return { status: r.status, body: j }; };
+  const me = ok(await api('ravi', 'GET', '/auth/me')); const eid = me.employee.id;
+  ok(await api('admin', 'POST', `/employees/${eid}/reset-device`));
+  ok(await api('admin', 'PUT', '/security/device-lock', { enabled: true }));
+  await call('ravi', 'phoneA', 'POST', '/me/attendance/punch-out', {});           // registers phone A (whatever the punch result)
+  let ov = ok(await api('admin', 'GET', '/security/overview')); assert.equal(ov.devices.find(d => d.id === eid).bound_device_name, 'Phone phoneA');
+  const other = await call('ravi', 'phoneB', 'POST', '/me/attendance/punch-in', { duty_type: 'field' });
+  assert.equal(other.status, 403, 'another phone is blocked'); assert.match(other.body.message, /registered/);
+  ov = ok(await api('admin', 'GET', '/security/overview')); assert.ok(ov.events.some(e => e.kind === 'other_device_punch' && e.employee_id === eid));
+  ok(await api('admin', 'POST', `/employees/${eid}/reset-device`));
+  assert.notEqual((await call('ravi', 'phoneB', 'POST', '/me/attendance/punch-out', {})).status === 403 && 'blocked', 'blocked', 'after reset the new phone works');
+  ok(await api('admin', 'PUT', '/security/device-lock', { enabled: false }));
+  // fake GPS
+  ok(await call('ravi', 'phoneB', 'POST', '/me/security/mock-location', { action: 'punch in' }));
+  assert.ok(ok(await api('admin', 'GET', '/me/notifications')).some(n => n.category === 'security' && n.title.startsWith('⚠ Fake GPS')));
+  // login history + version per phone
+  const lr = await fetch(API + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Device-Id': 'phoneB', 'X-Device-Name': 'Vivo Y20', 'X-App-Build': '25' }, body: JSON.stringify({ email: 'SDI-0006', password: 'wrong-password-1' }) });
+  assert.equal(lr.status, 401);
+  ov = ok(await api('admin', 'GET', '/security/overview')); assert.ok(ov.logins.some(l => l.device_name === 'Vivo Y20' && l.success === false));
+  const ph = ok(await api('admin', 'GET', '/updates/phones')); assert.equal(ph.find(p => p.employee_code === 'SDI-0006').last_app_build, 25);
+  assert.equal((await api('ravi', 'GET', '/security/overview')).status, 403);
+});
+
+test('documents verify, letters PDF, TV board, dashboard site filter, built-in sounds', async () => {
+  const me = ok(await api('ravi', 'GET', '/auth/me')); const eid = me.employee.id;
+  const f = ok(await api('ravi', 'POST', '/me/files?purpose=document', form({}, png(20, 20, [200, 10, 10]), 'aadhaar.png', 'image/png')));
+  const doc = ok(await api('ravi', 'POST', '/me/documents', { doc_type: 'aadhaar', file_id: f.id })); assert.equal(doc.status, 'pending');
+  ok(await api('admin', 'POST', `/employees/${eid}/documents/${doc.id}/verify`, { status: 'rejected', remarks: 'Blurred' }));
+  let mine = ok(await api('ravi', 'GET', '/me/documents')); assert.equal(mine.find(d => d.id === doc.id).status, 'rejected');
+  ok(await api('admin', 'POST', `/employees/${eid}/documents/${doc.id}/verify`, { status: 'verified' }));
+  mine = ok(await api('ravi', 'GET', '/me/documents')); assert.equal(mine.find(d => d.id === doc.id).status, 'verified');
+  for (const k of ['offer', 'appointment', 'salary', 'experience', 'relieving']) { const r = await api('admin', 'GET', `/employees/${eid}/letter/${k}`, undefined, true); assert.equal(r.status, 200, k); assert.equal(r.buf.subarray(0, 4).toString(), '%PDF'); }
+  assert.equal((await api('ravi', 'GET', `/employees/${eid}/letter/offer`)).status, 403);
+  const b = ok(await api('admin', 'GET', '/board/today')); assert.ok(b.rows.length > 0 && 'site' in b.rows[0]);
+  const all = ok(await api('admin', 'GET', '/dashboard')); const sites = ok(await api('admin', 'GET', '/m/sites'));
+  const one = ok(await api('admin', 'GET', `/dashboard?site_id=${sites[0].id}`)); assert.ok(one.total_employees <= all.total_employees);
+  const dly = ok(await api('admin', 'GET', `/attendance/daily?site_id=${sites[0].id}`)); assert.equal(dly.length, one.total_employees);
+  const au = ok(await api('ravi', 'GET', '/me/audio')); assert.ok(au.events.some(e => e.clip_id), 'sounds are configured');
+});

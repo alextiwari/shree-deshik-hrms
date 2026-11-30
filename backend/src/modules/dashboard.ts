@@ -14,9 +14,12 @@ export class DashboardController {
   constructor(private db: Db, private calc: Calc, private files: Files) {}
 
   /** KPIs (Module 24) — all computed live from the single database. */
-  @Perm('attendance.read', 'employees.read') @Get('dashboard') async dash(@User() u: AuthUser) {
+  @Perm('attendance.read', 'employees.read') @Get('dashboard') async dash(@User() u: AuthUser, @Query('site_id') siteQ?: string) {
     const today = istDate(); const p: any[] = [];
-    const scope = scopeFilter(u, 'e', p);
+    let scope = scopeFilter(u, 'e', p);
+    // Site filter: employees posted at that site (or its project), e.g. only Ayodhya Villa
+    const siteId = siteQ && /^\d+$/.test(siteQ) ? Number(siteQ) : null;
+    if (siteId) { p.push(siteId); scope += ` AND (e.site_id=$${p.length} OR e.project_id=(SELECT project_id FROM sites WHERE id=$${p.length}))`; }
     const emps = await this.db.q(`SELECT e.id FROM employees e WHERE e.status IN ('active','on_notice','onboarding') AND NOT e.attendance_exempt AND ${scope}`, p);
     let present = 0, absent = 0, onLeave = 0, late = 0, working = 0, off = 0, half = 0;
     for (const e of emps) {

@@ -1,9 +1,10 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Query, UploadedFile, UseInterceptors, ConflictException, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Headers, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Query, UploadedFile, UseInterceptors, ConflictException, OnModuleInit } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Db, Q } from '../core/db';
 import { Audit } from '../core/audit';
 import { Files } from '../core/files';
-import { Live } from '../core/notify';
+import { Live, Notify } from '../core/notify';
+import { checkPunchDevice } from './security';
 import { Approvals } from '../core/approvals';
 import { AuthUser, Perm, User, requireEmployee, scopeFilter } from '../core/auth';
 import { idParam, pick, periodParam } from '../core/validate';
@@ -14,7 +15,7 @@ import { evaluateDay } from '@sdi/payroll-engine';
 
 @Controller()
 export class AttendanceController implements OnModuleInit {
-  constructor(private db: Db, private audit: Audit, private files: Files, private live: Live, private calc: Calc, private approvals: Approvals) {}
+  constructor(private db: Db, private audit: Audit, private files: Files, private live: Live, private calc: Calc, private approvals: Approvals, private notify: Notify) {}
 
   onModuleInit() {
     this.approvals.register('attendance_correction', {
@@ -76,11 +77,12 @@ export class AttendanceController implements OnModuleInit {
     return Number((await c.query(`SELECT COALESCE(sum(extract(epoch FROM out_at - in_at)/60),0)::int m FROM attendance_sessions WHERE attendance_id=$1 AND out_at IS NOT NULL`, [attendanceId])).rows[0].m);
   }
 
-  @Post('me/attendance/punch-in') async punchIn(@Body() b: any, @User() u: AuthUser) {
+  @Post('me/attendance/punch-in') async punchIn(@Body() b: any, @User() u: AuthUser, @Headers() h: any = {}) {
     const eid = requireEmployee(u);
     const d = pick(b, { latitude: 'number', longitude: 'number', accuracy_m: { type: 'number', min: 0 }, selfie_file_id: 'uuid', duty_type: { type: 'string', enum: ['office', 'site', 'field', 'wfh'] }, device_info: 'string' });
     const emp = await this.db.one('SELECT e.*, e.gps_consent_at IS NOT NULL AND e.gps_consent_revoked_at IS NULL consent FROM employees e WHERE id=$1', [eid]);
     if (!['active', 'on_notice', 'onboarding'].includes(emp.status)) throw new ForbiddenException('Your employment status does not allow attendance marking');
+    await checkPunchDevice(this.db, this.notify, emp, h);
     const gps = await this.settings('gps'); const rem = await this.settings('punch_out_reminder');
     if ((await this.selfieMode(eid)) === 'required' && !d.selfie_file_id) throw new BadRequestException('Selfie is required to punch in');
     const now = new Date(); const workDate = istDate(now);
@@ -122,10 +124,11 @@ export class AttendanceController implements OnModuleInit {
     });
   }
 
-  @Post('me/attendance/punch-out') async punchOut(@Body() b: any, @User() u: AuthUser) {
+  @Post('me/attendance/punch-out') async punchOut(@Body() b: any, @User() u: AuthUser, @Headers() h: any = {}) {
     const eid = requireEmployee(u);
     const d = pick(b, { latitude: 'number', longitude: 'number', accuracy_m: { type: 'number', min: 0 }, selfie_file_id: 'uuid', reason: 'text' });
     const emp = await this.db.one('SELECT e.*, e.gps_consent_at IS NOT NULL AND e.gps_consent_revoked_at IS NULL consent FROM employees e WHERE id=$1', [eid]);
+    await checkPunchDevice(this.db, this.notify, emp, h);
     if ((await this.selfieMode(eid)) === 'required' && !d.selfie_file_id) throw new BadRequestException('Selfie is required to punch out');
     return this.db.tx(async c => {
       // open record: today, or yesterday for overnight shifts
@@ -191,10 +194,11 @@ export class AttendanceController implements OnModuleInit {
   }
 
   /** Daily register: every active employee with status for the date, including absent / on leave / weekly off. */
-  @Perm('attendance.read') @Get('attendance/daily') async daily(@Query('date') date: string, @User() u: AuthUser) {
+  @Perm('attendance.read') @Get('attendance/daily') async daily(@Query('date') date: string, @User() u: AuthUser, @Query('site_id') siteQ?: string) {
     date = date || istDate(); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequestException('date must be YYYY-MM-DD');
-    const p: any[] = [];
-    const out = await dailyRegister(this.db, this.calc, date, scopeFilter(u, 'e', p), p);
+    const p: any[] = []; let scope = scopeFilter(u, 'e', p);
+    if (siteQ && /^\d+$/.test(siteQ)) { p.push(Number(siteQ)); scope += ` AND (e.site_id=$${p.length} OR e.project_id=(SELECT project_id FROM sites WHERE id=$${p.length}))`; }
+    const out = await dailyRegister(this.db, this.calc, date, scope, p);
     return out;
   }
 

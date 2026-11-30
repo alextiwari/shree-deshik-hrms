@@ -6,7 +6,7 @@ import { DataTable } from '@/components/DataTable';
 import { FormFields, FieldDef } from '@/components/Form';
 import { AttendanceCalendar } from '@/components/Calendar';
 import { Badge, Modal, PageHead, Person, Tabs, ErrorBox, useLoad, useToast } from '@/components/ui';
-import { get, post, patch, upload, download, fmtDate, inr, thisPeriod, fileUrl } from '@/lib/api';
+import { get, post, patch, upload, download, fmtDate, inr, thisPeriod, fileUrl, apiBase, token } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
 
 const PROFILE: FieldDef[] = [
@@ -53,7 +53,7 @@ function Detail({ id, onClose, onSaved }: { id: number; onClose: () => void; onS
     if (!Object.keys(changed).length) return toast('No changes');
     try { const r = await patch(`/employees/${id}`, changed); setOrig({ ...orig, ...r }); setV({ ...v, ...r, salary_change_reason: '' }); toast('Employee updated'); onSaved(); } catch (e) { setErr(e); }
   };
-  const tabs: [string, string][] = [['profile', 'Profile'], ['org', 'Organisation'], ['work', 'Hours & Shift'], ...(can('salary.edit', 'payroll.run') ? [['salary', 'Salary'] as [string, string]] : []), ['bank', 'Bank & IDs'], ['attendance', 'Attendance'], ['assets', 'Assets'], ['docs', 'Documents']];
+  const tabs: [string, string][] = [['profile', 'Profile'], ['org', 'Organisation'], ['work', 'Hours & Shift'], ...(can('salary.edit', 'payroll.run') ? [['salary', 'Salary'] as [string, string]] : []), ['bank', 'Bank & IDs'], ['attendance', 'Attendance'], ['assets', 'Assets'], ['docs', 'Documents'], ['letters', 'Letters']];
   const editable = ['profile', 'org', 'work', 'salary', 'bank'].includes(tab) && can('employees.write');
   return <Modal size="xl" title={<span className="row"><Person name={`${v.first_name} ${v.last_name ?? ''}`} sub={`${v.employee_code} · ${v.designation ?? 'No designation'} · ${v.department ?? ''}`} /><Badge s={v.status} /></span>} onClose={onClose}
     footer={editable ? <><button className="btn" onClick={onClose}>Close</button><button className="btn primary" onClick={save}>Save changes</button></> : undefined}>
@@ -67,7 +67,13 @@ function Detail({ id, onClose, onSaved }: { id: number; onClose: () => void; onS
     {tab === 'attendance' && <><div className="row mb"><input type="month" value={period} onChange={e => setPeriod(e.target.value)} className="btn" /></div><AttendanceCalendar data={cal} /></>}
     {tab === 'assets' && <DataTable search={false} rows={assets.data} cols={[{ key: 'asset_code', label: 'Code' }, { key: 'name', label: 'Asset' }, { key: 'category_name', label: 'Category' }, { key: 'serial_no', label: 'Serial / IMEI', render: r => r.serial_no ?? r.imei }, { key: 'condition', label: 'Condition', render: r => <Badge s={r.condition} /> }]} empty="No assets issued" />}
     {tab === 'docs' && <><div className="row mb"><label className="btn sm"><I.Upload size={13} />Upload document<input type="file" hidden accept=".pdf,image/*" onChange={async e => { const f = e.target.files?.[0]; if (!f) return; const t = prompt('Document type (e.g. Aadhaar, PAN, Offer letter)'); if (!t) return; try { await upload(`/employees/${id}/documents`, f, { doc_type: t }); toast('Uploaded'); docs.reload(); } catch (er: any) { toast(er.message, true); } }} /></label></div>
-      <DataTable search={false} rows={docs.data} cols={[{ key: 'doc_type', label: 'Type' }, { key: 'original_name', label: 'File' }, { key: 'expiry_date', label: 'Expiry', render: r => fmtDate(r.expiry_date) }, { key: 'x', label: '', render: r => <a className="btn sm" href={fileUrl(r.file_id, true)}><I.Download size={13} />Download</a> }]} empty="No documents" /></>}
+      <DataTable search={false} rows={docs.data} cols={[{ key: 'doc_type', label: 'Type' }, { key: 'original_name', label: 'File' }, { key: 'expiry_date', label: 'Expiry', render: r => fmtDate(r.expiry_date) }, { key: 'status', label: 'Status', render: r => <Badge s={r.status === 'verified' ? 'approved' : r.status === 'rejected' ? 'rejected' : 'pending'}>{r.status}{r.remarks ? ` – ${r.remarks}` : ''}</Badge> },
+        { key: 'x', label: '', render: r => <div className="row" style={{ gap: 6 }}><a className="btn sm" href={fileUrl(r.file_id)} target="_blank" rel="noreferrer"><I.Eye size={13} />View</a>
+          {r.status !== 'verified' && <button className="btn sm primary" onClick={async () => { await post(`/employees/${id}/documents/${r.id}/verify`, { status: 'verified' }); toast('Verified ✓'); docs.reload(); }}><I.Check size={13} />Verify</button>}
+          {r.status !== 'rejected' && <button className="btn sm" onClick={async () => { const why = prompt('Reason (employee will see this)', 'Photo not clear – upload again'); if (why == null) return; await post(`/employees/${id}/documents/${r.id}/verify`, { status: 'rejected', remarks: why }); toast('Rejected'); docs.reload(); }}><I.X size={13} />Reject</button>}</div> }]} empty="No documents" /></>}
+    {tab === 'letters' && <><div className="note mb">Letters print on the company letterhead with this employee’s details. Signatory & address: Settings → Security.</div>
+      <div className="grid g3">{([['offer', 'Offer letter', I.Mail], ['appointment', 'Appointment letter', I.FileSignature], ['salary', 'Salary certificate', I.IndianRupee], ['experience', 'Experience certificate', I.Award], ['relieving', 'Relieving letter', I.LogOut]] as [string, string, any][]).map(([k, l, Ico]) =>
+        <a key={k} className="card" style={{ padding: 16, display: 'flex', gap: 10, alignItems: 'center' }} target="_blank" rel="noreferrer" href={`${apiBase()}/employees/${id}/letter/${k}?access_token=${encodeURIComponent(token() || '')}`}><Ico size={20} color="var(--c-primary)" /><b>{l}</b><I.ExternalLink size={14} className="right muted" /></a>)}</div></>}
   </Modal>;
 }
 

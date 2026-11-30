@@ -4,13 +4,14 @@ import * as I from 'lucide-react';
 import { Badge, useLoad, useToast } from '@/components/ui';
 import { post, fmtDT } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
+import { PhoneVersions } from '@/components/SecurityPanel';
 
 /** Server & app updates: status, "Update now" (Super Admin), make the newest app mandatory. */
 export function UpdatesPanel() {
   const toast = useToast(); const { me } = useApp(); const st = useLoad<any>('/updates/status'); const pol = useLoad<any>('/public/app-version');
   const [notes, setNotes] = useState('');
   const s = st.data; const superAdmin = me?.role === 'super_admin';
-  return <div className="grid g2">
+  return <><div className="grid g2">
     <div className="card"><div className="card-h"><h3><I.Server size={15} style={{ verticalAlign: -2 }} /> Server</h3></div><div className="card-b">
       <div className="kv"><span className="muted">Running version</span><b className="mono">{s?.server?.commit ?? '—'}</b></div>
       <div className="kv"><span className="muted">Last updated</span><b>{fmtDT(s?.server?.updated_at)}</b></div>
@@ -29,5 +30,6 @@ export function UpdatesPanel() {
         <button className="btn" onClick={async () => { try { await post('/updates/app-policy', { force_latest: false, min_build: 0, notes }); toast('Saved: update is optional'); pol.reload(); } catch (e: any) { toast(e.message, true); } }}>Optional update</button>
         <button className="btn danger" onClick={async () => { try { await post('/updates/app-policy', { force_latest: true, notes }); toast('Saved: everyone must update to the newest app'); pol.reload(); } catch (e: any) { toast(e.message, true); } }}>Make newest version mandatory</button></div>
     </div></div>
-  </div>;
+  </div>
+  {superAdmin || me?.role === 'admin' ? <PhoneVersions latest={pol.data?.build} /> : null}</>;
 }

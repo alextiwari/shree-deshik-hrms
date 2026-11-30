@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../core/api.dart';
 import '../core/location.dart';
 import '../core/reminders.dart';
@@ -14,7 +15,7 @@ import 'login.dart';
 class MoreScreen extends StatefulWidget { final String? start; const MoreScreen({super.key, this.start}); @override State<MoreScreen> createState() => _S(); }
 class _S extends State<MoreScreen> {
   late final player = AudioPlayer(); int k = 0;
-  static const sections = {'profile': 'My profile & documents', 'assets': 'My assets', 'tasks': 'My tasks', 'worklog': 'Daily work log', 'sounds': 'Sounds & ringtones', 'notifications': 'Notifications'};
+  static const sections = {'profile': 'My profile', 'documents': 'My documents', 'assets': 'My assets', 'tasks': 'My tasks', 'worklog': 'Daily work log', 'sounds': 'Sounds & ringtones', 'notifications': 'Notifications'};
   @override void didUpdateWidget(MoreScreen o) { super.didUpdateWidget(o); if (widget.start != null && widget.start != o.start && sections.containsKey(widget.start)) WidgetsBinding.instance.addPostFrameCallback((_) => open(widget.start!)); }
   void open(String s) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: Text(sections[s]!)), body: Constrained(child: _section(s)))));
   bool fp = Session.I.fingerprintOn; bool bio = false;
@@ -75,7 +76,7 @@ class _S extends State<MoreScreen> {
           const SizedBox(height: 4), Wrap(spacing: 6, children: [for (final p in [s.code, s.designation]) if (p != null && p.isNotEmpty) Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3), decoration: BoxDecoration(color: Colors.white.withValues(alpha: .14), borderRadius: BorderRadius.circular(20)), child: Text(p, style: const TextStyle(color: Colors.white, fontSize: 11)))])])),
       Transform.translate(offset: const Offset(0, -44), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Constrained(child: Column(children: [
         Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
-          for (final e in sections.entries) item(const {'profile': Icons.person_outline, 'assets': Icons.laptop_chromebook, 'tasks': Icons.task_alt, 'worklog': Icons.edit_note, 'sounds': Icons.music_note_outlined, 'notifications': Icons.notifications_none}[e.key]!, e.value, onTap: () => open(e.key))]))),
+          for (final e in sections.entries) item(const {'profile': Icons.person_outline, 'documents': Icons.badge_outlined, 'assets': Icons.laptop_chromebook, 'tasks': Icons.task_alt, 'worklog': Icons.edit_note, 'sounds': Icons.music_note_outlined, 'notifications': Icons.notifications_none}[e.key]!, e.value, onTap: () => open(e.key))]))),
         const SizedBox(height: 12),
         Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
           item(Icons.dark_mode_outlined, 'Dark mode', onTap: _theme, trailing: Text(const {'dark': 'Dark', 'light': 'Light', 'time': 'By time'}[Brand.modeKey] ?? 'Auto', style: TextStyle(color: muted))),
@@ -100,6 +101,23 @@ class _S extends State<MoreScreen> {
         for (final e in {'Employee ID': p['employee_code'], 'Designation': p['designation'], 'Department': p['department'], 'Site': p['site'], 'Manager': p['manager_name'], 'Shift': p['shift'], 'Joined': dmy(p['joining_date']), 'Mobile': p['phone'], 'Email': p['email'], 'Address': p['address'], 'Bank account': p['bank_account']}.entries) ListTile(dense: true, title: Text(e.key), trailing: Text('${e.value ?? '—'}')),
         SwitchListTile(title: const Text('Share location during work sessions'), subtitle: const Text('Only between punch-in and punch-out. You can withdraw anytime.'), value: consent, onChanged: (v) async { await Api.I.post('/me/gps-consent', {'granted': v}); if (!v) await Tracker.I.stop(); reload(); }),
         OutlinedButton(onPressed: () => _editProfile(c, p, reload), child: const Text('Update my contact details'))]); });
+      case 'documents': return Loader<List>(load: () async => List.from(await Api.I.get('/me/documents')), builder: (c, d, reload) => ListView(padding: const EdgeInsets.all(8), children: [
+        const Padding(padding: EdgeInsets.all(8), child: Text('Aadhaar, PAN, bank passbook, certificates – photo या PDF upload करें। Admin check करके ✔ verify करेंगे।', style: TextStyle(fontSize: 12.5))),
+        for (final x in d) ListTile(leading: Icon(x['status'] == 'verified' ? Icons.verified : x['status'] == 'rejected' ? Icons.cancel_outlined : Icons.hourglass_top, color: x['status'] == 'verified' ? Brand.ok : x['status'] == 'rejected' ? Brand.err : Brand.warn),
+          title: Text(x['doc_type'].toString().replaceAll('_', ' ')), subtitle: Text('${x['original_name'] ?? ''}\n${x['status'] == 'verified' ? 'Verified ✓' : x['status'] == 'rejected' ? 'Rejected – ${x['remarks'] ?? 'upload again'}' : 'Waiting for verification'}'), isThreeLine: true),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: [for (final t in const {'aadhaar': 'Aadhaar', 'pan': 'PAN card', 'bank_passbook': 'Bank passbook / cheque', 'photo_id': 'Driving licence / Voter ID', 'education': 'Education certificate', 'other': 'Other'}.entries)
+          ActionChip(avatar: const Icon(Icons.upload_file, size: 18), label: Text(t.value), onPressed: () async {
+            final src = await showModalBottomSheet<String>(context: c, builder: (c) => Column(mainAxisSize: MainAxisSize.min, children: [
+              ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('Camera से photo'), onTap: () => Navigator.pop(c, 'camera')),
+              ListTile(leading: const Icon(Icons.folder_open), title: const Text('Gallery / PDF file'), onTap: () => Navigator.pop(c, 'file')), const SizedBox(height: 10)]));
+            if (src == null) return; String? path;
+            if (src == 'camera') { path = (await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1600))?.path; }
+            else { path = (await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf']))?.files.single.path; }
+            if (path == null) return;
+            try { final f = await Api.I.upload('/me/files?purpose=document', File(path)); await Api.I.post('/me/documents', {'doc_type': t.key, 'file_id': f['id']}); reload(); if (c.mounted) toast(c, '${t.value} uploaded ✓'); }
+            catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } })]),
+      ]));
       case 'assets': return Loader<List>(load: () async => List.from(await Api.I.get('/me/assets')), builder: (c, d, reload) => ListView(children: [for (final a in d) ListTile(title: Text(a['name']), subtitle: Text('${a['asset_code']} · ${a['serial_no'] ?? a['imei'] ?? a['registration_no'] ?? ''}\nIssued ${dmy(a['issued_at'])}'), isThreeLine: true,
         trailing: a['acknowledged_at'] != null ? chip('acknowledged') : FilledButton.tonal(onPressed: () async { await Api.I.post('/me/assets/${a['assignment_id']}/acknowledge'); reload(); }, child: const Text('Acknowledge')))]));
       case 'tasks': return Loader<List>(load: () async => List.from(await Api.I.get('/me/tasks')), builder: (c, d, reload) => ListView(children: [for (final t in d) ListTile(title: Text(t['title']), subtitle: Text('${t['project'] ?? ''} · due ${dmy(t['due_date'])}'), trailing: chip(t['status']),

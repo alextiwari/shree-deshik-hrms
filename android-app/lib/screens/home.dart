@@ -117,6 +117,8 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
       if (!consent) { await Api.I.post('/me/gps-consent', {'granted': true}); }
       setState(() => busyText = 'Getting exact location…');
       final pos = await Tracker.accurate(goodEnoughM: ((today?['reminder']?['min_accuracy_m'] ?? 50) as num).toDouble().clamp(10, 100) * .6, onProgress: (a) { if (mounted) setState(() => busyText = 'Location accuracy ±${a.round()} m…'); });
+      if (Tracker.mockDetected) { try { await Api.I.post('/me/security/mock-location', {'action': goingIn ? 'punch in' : 'punch out'}); } catch (_) {}
+        throw ApiException(0, 'Fake GPS / location-changer app मिला। उसे बंद (uninstall) करके फिर punch करें। Admin को सूचना भेज दी गई है।'); }
       if (x != null) { setState(() => busyText = 'Uploading selfie…'); selfieId = (await Api.I.upload('/me/selfie', File(x.path)))['id']; }
       setState(() => busyText = goingIn ? 'Punching in…' : 'Punching out…');
       final body = <String, dynamic>{ if (pos != null) ...{'latitude': pos.latitude, 'longitude': pos.longitude, 'accuracy_m': pos.accuracy}, if (selfieId != null) 'selfie_file_id': selfieId, if (reason != null) 'reason': reason };
