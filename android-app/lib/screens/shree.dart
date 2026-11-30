@@ -26,14 +26,15 @@ class ShreeChat extends StatefulWidget { final void Function(int)? goTab; const 
 class _ShreeState extends State<ShreeChat> {
   final List<Map<String, dynamic>> msgs = []; final input = TextEditingController(); final scroll = ScrollController();
   bool listening = false, thinking = false, speak = true; String partial = '';
+  static const examplesEn = ['How many present today?', 'Who is at Ayodhya?', 'My tasks', 'My leave balance', "Today's meetings", 'Cement stock at Sanjan'];
   static const examples = ['आज कितने लोग आए?', 'Ayodhya पर कौन है?', 'मेरे task बताओ', 'मेरी छुट्टी कितनी बची है?', 'आज की meetings', 'Sanjan पर cement कितना है?'];
 
   @override void initState() { super.initState(); _initTts(); msgs.add({'me': false, 'text': L.t('नमस्ते! मैं Shree हूँ 🙏 Mic दबाकर बोलिए या लिखिए।')}); }
   @override void dispose() { _stt.cancel(); _tts.stop(); super.dispose(); }
   Future<void> _initTts() async {
     if (_ttsReady) return;
-    try { await _tts.setLanguage('hi-IN'); await _tts.setSpeechRate(0.48); await _tts.setPitch(1.08);
-      final voices = await _tts.getVoices; if (voices is List) { final f = voices.cast<dynamic>().firstWhere((v) => '${v['locale']}'.startsWith('hi') && '${v['name']}'.toLowerCase().contains('female'), orElse: () => null); if (f != null) await _tts.setVoice({'name': '${f['name']}', 'locale': '${f['locale']}'}); }
+    final enL = L.lang.value == 'en'; try { await _tts.setLanguage(enL ? 'en-IN' : 'hi-IN'); await _tts.setSpeechRate(0.48); await _tts.setPitch(1.08);
+      final voices = await _tts.getVoices; if (voices is List) { final f = voices.cast<dynamic>().firstWhere((v) => '${v['locale']}'.startsWith(enL ? 'en' : 'hi') && '${v['name']}'.toLowerCase().contains('female'), orElse: () => null); if (f != null) await _tts.setVoice({'name': '${f['name']}', 'locale': '${f['locale']}'}); }
       _ttsReady = true; } catch (_) {}
   }
   void _down() => WidgetsBinding.instance.addPostFrameCallback((_) { if (scroll.hasClients) scroll.animateTo(scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 250), curve: Curves.easeOut); });
@@ -45,7 +46,7 @@ class _ShreeState extends State<ShreeChat> {
       if (!_ready) _ready = await _stt.initialize(onStatus: (s) { if (s == 'done' || s == 'notListening') { if (mounted && listening) { setState(() => listening = false); if (partial.trim().isNotEmpty) { final q = partial; partial = ''; send(q); } } } }, onError: (_) { if (mounted) setState(() => listening = false); });
       if (!_ready) { if (mounted) toast(context, L.t('Microphone की permission दें'), error: true); return; }
       setState(() { listening = true; partial = ''; });
-      await _stt.listen(onResult: (r) { if (mounted) setState(() => partial = r.recognizedWords); }, localeId: 'hi_IN', listenFor: const Duration(seconds: 20), pauseFor: const Duration(seconds: 3),
+      await _stt.listen(onResult: (r) { if (mounted) setState(() => partial = r.recognizedWords); }, localeId: L.lang.value == 'en' ? 'en_IN' : 'hi_IN', listenFor: const Duration(seconds: 20), pauseFor: const Duration(seconds: 3),
         listenOptions: SpeechListenOptions(partialResults: true, listenMode: ListenMode.confirmation, cancelOnError: true));
     } catch (e) { if (mounted) { setState(() => listening = false); toast(context, '$e', error: true); } }
   }
@@ -54,10 +55,10 @@ class _ShreeState extends State<ShreeChat> {
     if (q.trim().isEmpty) return;
     setState(() { msgs.add({'me': true, 'text': q.trim()}); thinking = true; input.clear(); }); _down();
     try {
-      final r = Map<String, dynamic>.from(await Api.I.post('/assistant/ask', {'text': q.trim()}));
+      final r = Map<String, dynamic>.from(await Api.I.post('/assistant/ask', {'text': q.trim(), 'lang': L.lang.value}));
       if (!mounted) return; setState(() { msgs.add({'me': false, 'text': r['reply'], 'action': r['action']}); thinking = false; }); _down();
       if (speak) { try { await _tts.speak('${r['reply']}'.replaceAll(RegExp(r'[✓✅❌⏳👤👍🙏⛔🎂🎉]'), '')); } catch (_) {} }
-    } catch (e) { if (mounted) setState(() { msgs.add({'me': false, 'text': 'माफ़ कीजिए, अभी server से जवाब नहीं मिला: $e'}); thinking = false; }); }
+    } catch (e) { if (mounted) setState(() { msgs.add({'me': false, 'text': '${L.t('माफ़ कीजिए, अभी server से जवाब नहीं मिला')}: $e'}); thinking = false; }); }
   }
 
   void _act(Map a) {
@@ -85,7 +86,7 @@ class _ShreeState extends State<ShreeChat> {
             if (m['action'] is Map && (m['action'] as Map)['type'] != null) TextButton(onPressed: () => _act(m['action'] as Map), child: Text(L.t('खोलें →')))]))),
         if (thinking) Align(alignment: Alignment.centerLeft, child: Padding(padding: EdgeInsets.all(8), child: Text(L.t('Shree सोच रही है…'), style: TextStyle(fontStyle: FontStyle.italic)))),
         if (listening) Align(alignment: Alignment.centerRight, child: Padding(padding: const EdgeInsets.all(8), child: Text(partial.isEmpty ? L.t('सुन रही हूँ…') : partial, style: const TextStyle(color: Brand.orange, fontWeight: FontWeight.w700)))),
-        if (msgs.length <= 1) Padding(padding: const EdgeInsets.only(top: 12), child: Wrap(spacing: 6, runSpacing: 6, children: [for (final e in examples) ActionChip(label: Text(e), onPressed: () => send(e))])),
+        if (msgs.length <= 1) Padding(padding: const EdgeInsets.only(top: 12), child: Wrap(spacing: 6, runSpacing: 6, children: [for (final e in (L.lang.value == 'en' ? examplesEn : examples)) ActionChip(label: Text(e), onPressed: () => send(e))])),
       ])),
       SafeArea(top: false, child: Padding(padding: EdgeInsets.fromLTRB(10, 6, 10, MediaQuery.of(c).viewInsets.bottom + 8), child: Row(children: [
         Expanded(child: TextField(controller: input, textInputAction: TextInputAction.send, onSubmitted: send, decoration: InputDecoration(hintText: L.t('लिखें…'), isDense: true))),

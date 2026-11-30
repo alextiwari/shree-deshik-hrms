@@ -1,6 +1,7 @@
 'use client';
 import { ReactNode, useEffect, useState } from 'react';
 import { getLang, setLang, startTranslator } from '@/lib/i18n';
+import Shree from './Shree';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import * as I from 'lucide-react';
@@ -55,6 +56,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <button className="iconbtn" title="Log out" onClick={logout}><I.LogOut size={16} /></button>
       </header>
       <main className="content">{children}</main>
+      <Shree />
     </div>
     {me.must_change_password && <ChangePassword />}
   </div>;

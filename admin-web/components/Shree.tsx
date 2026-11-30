@@ -1,0 +1,71 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { post } from '@/lib/api';
+import { getLang } from '@/lib/i18n';
+
+/** "Shree" voice assistant on the website: type or speak (mic), she answers by role and can also speak the answer. */
+type Msg = { me: boolean; text: string; action?: any };
+const EX = { hi: ['आज कितने लोग आए?', 'Ayodhya पर कौन है?', 'मेरे task बताओ', 'आज की meetings', 'Sanjan पर cement कितना है?', 'आज का ख़र्च'],
+  en: ['How many present today?', 'Who is at Ayodhya?', 'My tasks', "Today's meetings", 'Cement stock at Sanjan', 'Expense today'] };
+
+export default function Shree() {
+  const lang = typeof window === 'undefined' ? 'en' : getLang(); const en = lang === 'en';
+  const [open, setOpen] = useState(false); const [msgs, setMsgs] = useState<Msg[]>([]); const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false); const [listening, setListening] = useState(false); const [speak, setSpeak] = useState(true);
+  const rec = useRef<any>(null); const box = useRef<HTMLDivElement>(null); const router = useRouter();
+  const SR = typeof window !== 'undefined' ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
+
+  useEffect(() => { if (open && msgs.length === 0) setMsgs([{ me: false, text: en ? 'Hello! I am Shree 🙏 Press the mic and speak, or type. Ask about attendance, tasks, material, meetings, visitors – or say "Assign Vansh a task that…", "Book a meeting tomorrow at 11 am".' : 'नमस्ते! मैं Shree हूँ 🙏 Mic दबाकर बोलिए या लिखिए। हाज़िरी, task, material, meetings, visitors पूछिए – या कहिए "Vansh को task दो कि…", "कल 11 बजे meeting लगाओ"।' }]); }, [open]);
+  useEffect(() => { box.current?.scrollTo({ top: 1e6, behavior: 'smooth' }); }, [msgs, busy]);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') { e.preventDefault(); setOpen(o => !o); } }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
+
+  function say(t: string) {
+    if (!speak || typeof speechSynthesis === 'undefined') return;
+    speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t.replace(/[✓✅❌⏳👤👍🙏⛔🎂🎉]/g, ''));
+    u.lang = en ? 'en-IN' : 'hi-IN'; u.rate = 1; u.pitch = 1.05;
+    const v = speechSynthesis.getVoices().filter(x => x.lang.toLowerCase().startsWith(en ? 'en' : 'hi'));
+    const pick = v.find(x => /female|swara|heera|kalpana|zira|neerja|google/i.test(x.name)) ?? v[0]; if (pick) u.voice = pick;
+    speechSynthesis.speak(u);
+  }
+  function act(a: any) {
+    if (!a) return; const pages: Record<string, string> = { tasks: '/tasks/', approvals: '/approvals/', meetings: '/meetings/' };
+    if (a.type === 'open' && pages[a.page]) router.push(pages[a.page]); else if (a.type === 'task') router.push('/tasks/'); else if (a.type === 'meeting') router.push('/meetings/'); else if (a.type === 'go') router.push('/attendance/');
+  }
+  async function send(q: string) {
+    q = q.trim(); if (!q || busy) return; setText(''); setMsgs(m => [...m, { me: true, text: q }]); setBusy(true);
+    try { const r = await post('/assistant/ask', { text: q, lang }); setMsgs(m => [...m, { me: false, text: r.reply, action: r.action }]); say(r.reply); }
+    catch (e: any) { setMsgs(m => [...m, { me: false, text: (en ? 'Sorry, no reply from the server: ' : 'माफ़ कीजिए, server से जवाब नहीं मिला: ') + e.message }]); }
+    finally { setBusy(false); }
+  }
+  function mic() {
+    if (!SR) { setMsgs(m => [...m, { me: false, text: en ? 'Voice needs Google Chrome or Microsoft Edge. You can type instead.' : 'आवाज़ के लिए Google Chrome या Microsoft Edge चाहिए। आप लिख भी सकते हैं।' }]); return; }
+    if (listening) { rec.current?.stop(); return; }
+    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+    const r = new SR(); rec.current = r; r.lang = en ? 'en-IN' : 'hi-IN'; r.interimResults = true; r.continuous = false;
+    let final = '';
+    r.onresult = (e: any) => { let t = ''; for (const x of e.results) t += x[0].transcript; setText(t); if (e.results[e.results.length - 1].isFinal) final = t; };
+    r.onerror = (e: any) => { setListening(false); if (e.error === 'not-allowed') setMsgs(m => [...m, { me: false, text: en ? 'Please allow the microphone in the browser (lock icon near the address).' : 'Browser में microphone की permission दीजिए (address के पास lock icon)।' }]); };
+    r.onend = () => { setListening(false); if (final.trim()) send(final); };
+    setListening(true); r.start();
+  }
+
+  return <div data-notr="1">
+    <button className="shree-fab" title="Shree (Ctrl + J)" onClick={() => setOpen(!open)}>{open ? '✕' : <><span className="shree-dot">श्री</span><b>Shree</b></>}</button>
+    {open && <div className="shree-panel">
+      <div className="shree-head"><div className="shree-av">श्री</div><div style={{ flex: 1 }}><b>Shree</b><div className="small" style={{ opacity: .8 }}>{en ? 'Your assistant – voice or text' : 'आपकी assistant – बोलिए या लिखिए'}</div></div>
+        <button className="shree-ic" title={en ? 'Speak answers' : 'जवाब बोलकर सुनाएँ'} onClick={() => { setSpeak(!speak); if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); }}>{speak ? '🔊' : '🔇'}</button></div>
+      <div className="shree-body" ref={box}>
+        {msgs.map((m, i) => <div key={i} className={`shree-msg ${m.me ? 'me' : ''}`}><div>{m.text}</div>
+          {m.action && !m.me && <button className="btn sm mt" onClick={() => act(m.action)}>{en ? 'Open' : 'खोलें'} →</button>}</div>)}
+        {busy && <div className="shree-msg"><i>{en ? 'Shree is thinking…' : 'Shree सोच रही है…'}</i></div>}
+        {msgs.length <= 1 && <div className="shree-ex">{EX[en ? 'en' : 'hi'].map(e => <button key={e} onClick={() => send(e)}>{e}</button>)}</div>}
+      </div>
+      <form className="shree-in" onSubmit={e => { e.preventDefault(); send(text); }}>
+        <button type="button" className={`shree-mic ${listening ? 'on' : ''}`} onClick={mic} title={en ? 'Speak' : 'बोलिए'}>🎤</button>
+        <input value={text} onChange={e => setText(e.target.value)} placeholder={listening ? (en ? 'Listening…' : 'सुन रही हूँ…') : (en ? 'Ask Shree…' : 'Shree से पूछिए…')} />
+        <button className="btn primary sm" disabled={busy || !text.trim()}>{en ? 'Send' : 'भेजें'}</button>
+      </form>
+    </div>}
+  </div>;
+}

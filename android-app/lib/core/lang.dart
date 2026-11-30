@@ -191,6 +191,7 @@ class L {
   };
   /// Hindi text used across the screens → English / Gujarati.
   static const Map<String, Map<String, String>> _h = {
+    'माफ़ कीजिए, अभी server से जवाब नहीं मिला': {'en': 'Sorry, no reply from the server', 'gu': 'માફ કરશો, server થી જવાબ ન મળ્યો'},
     'Cement, steel… site के लिए request': {'en': 'Request cement, steel… for the site', 'gu': 'Site માટે cement, steel… request'},
     'Contractor के आज कितने मज़दूर': {'en': 'Today\'s workers per contractor', 'gu': 'Contractor ના આજે કેટલા મજૂર'},
     'Fuel bill की photo': {'en': 'Photo of fuel bill', 'gu': 'Fuel bill નો photo'},
