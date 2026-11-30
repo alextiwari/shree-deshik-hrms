@@ -22,9 +22,6 @@ class Reminders {
     final launch = await _n.getNotificationAppLaunchDetails();
     if (launch?.didNotificationLaunchApp == true) _onTap(launch!.notificationResponse?.actionId, launch.notificationResponse?.payload);
     final android = _n.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-    await android?.requestNotificationsPermission();
-    await android?.requestExactAlarmsPermission();
-    await android?.requestFullScreenIntentPermission();
     try { await android?.deleteNotificationChannel('punch_out_alarm_v1'); } catch (_) {}
   }
 

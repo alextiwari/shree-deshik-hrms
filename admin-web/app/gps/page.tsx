@@ -14,7 +14,7 @@ function GpsMap() {
   useEffect(() => { (async () => {
     if (!mapEl.current || map.current) return; const Lf = (await import('leaflet')).default; L.current = Lf;
     map.current = Lf.map(mapEl.current, { zoomControl: true }).setView([26.785, 82.2], 12);
-    Lf.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map.current);
+    Lf.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 20, subdomains: 'abcd', attribution: '© OpenStreetMap contributors © CARTO' }).addTo(map.current);
     layer.current = Lf.layerGroup().addTo(map.current);
   })(); }, []);
   useEffect(() => { const Lf = L.current; if (!Lf || !layer.current || !live.data || !sites.data) return; layer.current.clearLayers();

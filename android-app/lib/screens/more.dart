@@ -13,6 +13,7 @@ import 'common.dart';
 import 'login.dart';
 import 'tasks.dart';
 import 'extras.dart';
+import 'permissions.dart';
 import '../core/lang.dart';
 
 class MoreScreen extends StatefulWidget { final String? start; const MoreScreen({super.key, this.start}); @override State<MoreScreen> createState() => _S(); }
@@ -89,6 +90,7 @@ class _S extends State<MoreScreen> {
         const SizedBox(height: 12),
         Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
           item(Icons.dark_mode_outlined, L.t('Dark mode'), onTap: _theme, trailing: Text(const {'dark': 'Dark', 'light': 'Light', 'time': 'By time'}[Brand.modeKey] ?? 'Auto', style: TextStyle(color: muted))),
+          item(Icons.verified_user_outlined, L.t('Permissions'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PermissionsPage()))),
           item(Icons.translate, L.t('Language'), onTap: _language, trailing: Text(L.names[L.lang.value] ?? '', style: TextStyle(color: muted))),
           item(Icons.format_size, L.t('Text size'), onTap: _textSize, trailing: Text(Brand.textScale.value >= 1.3 ? 'Extra large' : Brand.textScale.value > 1.0 ? 'Large' : 'Normal', style: TextStyle(color: muted))),
           if (bio || fp) item(Icons.fingerprint, 'Fingerprint login', trailing: Switch(value: fp, activeColor: Brand.orange, onChanged: _toggleFingerprint)),

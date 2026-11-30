@@ -9,6 +9,7 @@ import 'core/lang.dart';
 import 'screens/extras.dart';
 import 'screens/login.dart';
 import 'screens/shell.dart';
+import 'screens/permissions.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,6 +19,7 @@ Future<void> main() async {
   await Brand.loadMode();
   await L.load();
   await AppLock.load();
+  await Perms.load();
   Brand.load();
   await Reminders.init();
   Timer.periodic(const Duration(minutes: 5), (_) => Brand.refreshMode()); // time-based dark mode
@@ -36,5 +38,5 @@ class SdiApp extends StatelessWidget {
           return ColoredBox(color: Theme.of(c).colorScheme.surface, child: SafeArea(top: false, left: false, right: false, maintainBottomViewPadding: true,
             child: Builder(builder: (c2) => MediaQuery(data: MediaQuery.of(c2).copyWith(textScaler: TextScaler.linear((mq.textScaler.scale(1) * k).clamp(0.8, 1.6))), child: child!)))); }),
         // A saved token opens the app directly; returning users without a token see their photo + fingerprint login.
-        home: Api.I.token == null ? const LoginScreen() : const Shell())));
+        home: Perms.done ? (Api.I.token == null ? const LoginScreen() : const Shell()) : PermissionsPage(next: Api.I.token == null ? const LoginScreen() : const Shell()))));
 }
