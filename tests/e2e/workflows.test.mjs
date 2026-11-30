@@ -644,3 +644,67 @@ test('Update E: material request → PO → received into stock, supplier bill &
   const d2 = ok(await api('site', 'POST', '/project-documents', { project_id: proj, title: 'Ground floor plan', file_id: f.id })); assert.equal(d2.version, d1.version + 1);
   assert.equal((await api('ravi', 'POST', '/labour-attendance', { contractor_id: c.id, site_id: site, workers: 1 })).status, 403);
 });
+
+test('family & insurance: Excel import with preview, policy PDF matched, self edit of bank / Aadhaar, login by name / nickname / mobile, code reset fallback, birthday wishes', async () => {
+  const { createRequire } = await import('node:module'); const require = createRequire(new URL('../../backend/package.json', import.meta.url)); const ExcelJS = require('exceljs');
+  const emps = ok(await api('admin', 'GET', '/employees')); const ravi = emps.find(e => e.id === ids.ravi);
+  const first = ravi.first_name, last = ravi.last_name ?? 'Kumar';
+  const wb = new ExcelJS.Workbook();
+  const k = wb.addWorksheet('Employee & Family KYC'); k.addRow(['REGISTER']); k.addRow([]);
+  k.addRow(['Sr. No.', 'Employee / Policyholder', 'Member Name', 'Relation', 'Date of Birth', 'Age (as in source)', 'Marital Status', 'Aadhaar Number']);
+  k.addRow([1, `${first} X ${last}`.toUpperCase(), `${first} X ${last}`.toUpperCase(), 'SELF', new Date('1992-03-04'), 34, 'MARRIED', '123412341234']);
+  k.addRow([2, `${first} X ${last}`.toUpperCase(), 'SITA TEST', 'WIFE', new Date('1995-06-07'), 30, null, '432143214321']);
+  k.addRow([3, `${first} X ${last}`.toUpperCase(), 'EMPLOYEE NAME', 'RELATION', null, 'AGE', null, 'AADHAR NO']);
+  k.addRow([4, 'NOBODY UNKNOWNPERSON', 'NOBODY UNKNOWNPERSON', 'SELF', new Date('1990-01-01'), 36, null, '111122223333']);
+  const r = wb.addWorksheet('Policy Register'); r.addRow(['DETAILED']); r.addRow([]);
+  r.addRow(['Policyholder', 'Policy No.', 'Plan', 'Cover Type', 'Start Date', 'End Date', 'Premium (₹)', 'Sum Insured', 'Insured Members', 'Nominee', 'Nominee Share', 'Pre-existing / Medical Declaration', 'Other Medical History', 'Source PDF']);
+  r.addRow([`${last} ${first}`, 'T9990001', 'Ultimate Care', 'Family Floater', new Date('2026-09-04'), new Date('2027-09-03'), 13131, 700000, '', 'Sita Test', 'Wife – 100%', 'Self: Diabetes', 'None declared', 'DOC-TEST-WA0099.pdf']);
+  const m = wb.addWorksheet('Insured Members'); m.addRow(['X']); m.addRow([]);
+  m.addRow(['Policy No.', 'Employee / Policyholder', 'Insured Member', 'Relationship', 'DOB', 'Age at Policy Issue', 'Medical Declaration']);
+  m.addRow(['T9990001', `${last} ${first}`, `${first} ${last}`, 'Self', new Date('1992-03-04'), 34, 'Diabetes']); m.addRow(['T9990001', `${last} ${first}`, 'Sita Test', 'Spouse', new Date('1995-06-07'), 31, 'None']);
+  const buf = Buffer.from(await wb.xlsx.writeBuffer());
+  const x = (fields) => form(fields, buf, 'ins.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  assert.equal((await api('ravi', 'POST', '/insurance-import', x({}))).status, 403);
+  const pv = ok(await api('hr', 'POST', '/insurance-import', x({})));
+  const row = pv.preview.find(p => p.employee_id === ravi.id); assert.ok(row, 'Ravi matched'); assert.deepEqual(row.policies, ['T9990001']); assert.equal(row.family.length, 1);
+  assert.ok(pv.preview.find(p => /nobody/i.test(p.excel_name)).employee_id === null, 'unknown person not matched');
+  const ap = ok(await api('hr', 'POST', '/insurance-import', x({ apply: 1 }))); assert.equal(ap.policies_saved, 1); assert.equal(ap.family_saved, 1);
+  const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF');
+  const fd = new FormData(); fd.append('files', new Blob([pdf], { type: 'application/pdf' }), 'DOC-TEST-WA0099.pdf'); fd.append('files', new Blob([pdf], { type: 'application/pdf' }), 'random.pdf');
+  const up = ok(await api('hr', 'POST', '/insurance-pdfs', fd)); assert.equal(up.find(u => u.file === 'DOC-TEST-WA0099.pdf').ok, true); assert.equal(up.find(u => u.file === 'random.pdf').ok, false);
+  const fi = ok(await api('acc', 'GET', `/employees/${ravi.id}/family-insurance`));
+  assert.equal(fi.family[0].aadhaar, '432143214321', 'accountant sees full Aadhaar'); assert.equal(fi.policies[0].members.length, 2); assert.ok(fi.policies[0].file_id); assert.match(fi.policies[0].medical_notes, /Diabetes/);
+  const mine = ok(await api('ravi', 'GET', '/me/family-insurance')); assert.match(mine.family[0].aadhaar, /•+4321$/); assert.match(mine.policies[0].medical_notes, /Diabetes/, 'own record visible');
+  const docs = ok(await api('admin', 'GET', `/employees/${ravi.id}`)); assert.equal(docs.aadhaar, '123412341234'); assert.equal(String(docs.date_of_birth).slice(0, 10), '1992-03-04');
+  // employee edits own family + bank; HR / accountant are told
+  const fam = ok(await api('ravi', 'POST', '/me/family', { name: 'Mohan Test', relation: 'father', aadhaar: '5555 6666 7777' }));
+  assert.equal((await api('ravi', 'POST', '/me/family', { name: 'bad', relation: 'son', aadhaar: '123' })).status, 400);
+  ok(await api('ravi', 'DELETE', `/me/family/${fam.id}`));
+  assert.equal((await api('ravi', 'PATCH', '/me/profile', { ifsc: 'bad' })).status, 400);
+  ok(await api('ravi', 'PATCH', '/me/profile', { bank_name: 'SBI', ifsc: 'sbin0001234', bank_account: '000111222333', phone: '98765 43210', email: 'ravi.new@example.com' }));
+  assert.ok(ok(await api('acc', 'GET', '/me/notifications')).some(n => /bank/i.test(n.body)), 'accountant told about bank change');
+  // login by mobile, name, nickname
+  ok(await api(null, 'POST', '/auth/login', { email: '9876543210', password: PW }), 'login by mobile');
+  ok(await api(null, 'POST', '/auth/login', { email: `${first} ${last}`, password: PW }), 'login by full name');
+  ok(await api('ravi', 'POST', '/me/nickname', { nickname: 'Ravi Bhai' }));
+  assert.equal((await api('anjali', 'POST', '/me/nickname', { nickname: 'ravi bhai' })).status, 400, 'nickname unique');
+  ok(await api(null, 'POST', '/auth/login', { email: 'ravi bhai', password: PW }), 'login by nickname');
+  assert.equal((await api(null, 'POST', '/auth/login', { email: 'ravi bhai', password: 'wrong-pass-123' })).status, 401);
+  // no mailbox set up → falls back to HR request
+  assert.equal(ok(await api(null, 'POST', '/auth/forgot-password', { login: 'ravi bhai' })).channel, 'hr');
+  assert.equal((await api(null, 'POST', '/auth/reset-with-code', { login: 'ravi bhai', code: '000000', new_password: 'NewPass12345' })).status, 400);
+  // birthday: employee gets a wish, others get told, leaders were told a day before
+  const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  ok(await api('admin', 'PATCH', `/employees/${ids.anjali}`, { date_of_birth: `1995-${today.slice(5)}` }));
+  const b = ok(await api('admin', 'POST', '/jobs/birthdays/run', { date: today })); assert.ok(b.today >= 1);
+  assert.ok(ok(await api('anjali', 'GET', '/me/notifications')).some(n => /Birthday|जन्मदिन/.test(n.title)));
+  assert.ok(ok(await api('ravi', 'GET', '/me/notifications')).some(n => /Anjali/.test(n.body)));
+  assert.equal(ok(await api('anjali', 'GET', '/me/celebration')).birthday, true);
+  const yday = new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10);
+  const b2 = ok(await api('admin', 'POST', '/jobs/birthdays/run', { date: yday })); assert.ok(b2.tomorrow >= 1);
+  assert.ok(ok(await api('acc', 'GET', '/me/notifications')).some(n => /कल|Tomorrow/.test(n.body) && /Anjali/.test(n.body)));
+  // mail settings: only settings.manage, password never returned
+  assert.equal((await api('acc', 'GET', '/settings/mail')).status, 403);
+  const ms = ok(await api('admin', 'PUT', '/settings/mail', { user: 'noreply@example.com', pass: 'secret-123' })); assert.equal(ms.has_pass, true); assert.equal(ms.pass, undefined);
+  ok(await api('admin', 'PUT', '/settings/mail', { user: '' }));
+});

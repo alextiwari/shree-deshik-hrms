@@ -4,6 +4,7 @@ import ExcelJS from 'exceljs';
 import bcrypt from 'bcryptjs';
 import { Db } from '../core/db';
 import { Audit } from '../core/audit';
+import { Notify } from '../core/notify';
 import { Files } from '../core/files';
 import { AuthUser, Perm, User, can, requireEmployee, scopeFilter } from '../core/auth';
 import { decrypt, encrypt, mask } from '../core/crypto';
@@ -22,7 +23,8 @@ const PROFILE: Schema = {
 };
 const SALARY: Schema = { monthly_salary: { type: 'money', min: 0 }, salary_basis: { type: 'string', enum: ['monthly', 'daily', 'hourly'] }, daily_rate: { type: 'money', min: 0 }, hourly_rate: { type: 'money', min: 0 }, salary_policy_key: 'string' };
 const SENSITIVE: Schema = { bank_account: 'string', pan: 'string', aadhaar: 'string' };
-const SELF_ALLOWED = ['phone', 'address', 'emergency_contact_name', 'emergency_contact_phone', 'photo_file_id'];
+const SELF_ALLOWED = ['phone', 'email', 'address', 'emergency_contact_name', 'emergency_contact_phone', 'photo_file_id', 'bank_name', 'ifsc', 'bank_account', 'pan', 'aadhaar', 'date_of_birth'];
+const SELF_SENSITIVE = ['bank_account', 'pan', 'aadhaar'];
 
 const LIST = `SELECT e.id, e.employee_code, e.first_name, e.last_name, e.first_name || ' ' || COALESCE(e.last_name,'') full_name, e.email, e.phone, e.status, e.employment_type, e.joining_date,
   e.department_id, d.name department, e.designation_id, g.name designation, e.project_id, p.name project, e.site_id, s.name site, e.shift_id, sh.name shift, e.reporting_manager_id,
@@ -33,7 +35,7 @@ const LIST = `SELECT e.id, e.employee_code, e.first_name, e.last_name, e.first_n
 
 @Controller()
 export class EmployeesController {
-  constructor(private db: Db, private audit: Audit, private files: Files) {}
+  constructor(private db: Db, private audit: Audit, private files: Files, private notify: Notify) {}
 
   @Perm('employees.read') @Get('employees') list(@Query() q: any, @User() u: AuthUser) {
     const p: any[] = []; const w = [scopeFilter(u, 'e', p)];
@@ -148,10 +150,24 @@ export class EmployeesController {
   @Patch('me/profile') async updateMe(@Body() b: any, @User() u: AuthUser) {
     const eid = requireEmployee(u); const e = await this.db.one('SELECT * FROM employees WHERE id=$1', [eid]);
     const allowed = (e.self_editable_fields as string[]).filter(f => SELF_ALLOWED.includes(f));
-    const schema: Schema = {}; for (const f of allowed) schema[f] = f === 'photo_file_id' ? 'uuid' : 'string';
+    const schema: Schema = {}; for (const f of allowed) schema[f] = f === 'photo_file_id' ? 'uuid' : f === 'email' ? 'email' : f === 'date_of_birth' ? 'date' : 'string';
     const data = pick(b, schema, true); if (!Object.keys(data).length) throw new BadRequestException('No editable fields supplied');
+    if (data.ifsc && !/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(data.ifsc)) throw new BadRequestException('IFSC looks wrong (example: SBIN0001234)');
+    if (data.pan && !/^[A-Za-z]{5}\d{4}[A-Za-z]$/.test(data.pan)) throw new BadRequestException('PAN looks wrong (example: ABCDE1234F)');
+    if (data.aadhaar && !/^\d{12}$/.test(String(data.aadhaar).replace(/\s/g, ''))) throw new BadRequestException('Aadhaar must be 12 digits');
+    if (data.phone && String(data.phone).replace(/\D/g, '').length < 10) throw new BadRequestException('Mobile number must have 10 digits');
+    if (data.ifsc) data.ifsc = String(data.ifsc).toUpperCase(); if (data.pan) data.pan = String(data.pan).toUpperCase(); if (data.aadhaar) data.aadhaar = String(data.aadhaar).replace(/\s/g, '');
+    const changedSens = SELF_SENSITIVE.filter(k => k in data);
+    for (const k of changedSens) { data[`${k}_enc`] = encrypt(data[k]); delete data[k]; }
     const { sql, params } = updateSql('employees', eid, data, 'updated_at=now()'); await this.db.q(sql, params);
-    await this.audit.log(u, 'self_update', 'employees', eid, e, data); return { ok: true, updated: Object.keys(data) };
+    const logged: any = { ...data }; for (const k of changedSens) logged[`${k}_enc`] = '(changed)';
+    await this.audit.log(u, 'self_update', 'employees', eid, null, logged);
+    if (changedSens.length || 'bank_name' in data || 'ifsc' in data) {
+      const to = (await this.db.q(`SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.is_active AND r.key IN ('hr_manager','accountant','super_admin')`)).map((x: any) => x.id);
+      const what = [...changedSens, ...(['bank_name', 'ifsc'].filter(k => k in data))].map(k => ({ bank_account: 'bank account', pan: 'PAN', aadhaar: 'Aadhaar', bank_name: 'bank name', ifsc: 'IFSC' } as any)[k]).join(', ');
+      await this.notify.send(to, '🔐 Employee ने bank / ID details बदलीं', `${e.first_name} ${e.last_name ?? ''} (${e.employee_code}) ने ${what} बदला। कृपया check करें।`, 'profile_change', { type: 'employees', id: eid });
+    }
+    return { ok: true, updated: Object.keys(data).map(k => k.replace(/_enc$/, '')) };
   }
   @Post('me/photo') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 3 << 20 } }))
   async photo(@UploadedFile() file: any, @User() u: AuthUser) {

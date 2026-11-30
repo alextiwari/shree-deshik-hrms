@@ -269,10 +269,10 @@ export class FrontDeskController implements OnModuleInit, OnModuleDestroy {
         await this.notify.send([id], '🌇 आज का दिन', `हाज़िरी ${s.attendance.present}/${s.attendance.total} · छुट्टी ${s.attendance.on_leave} · late ${s.attendance.late}\nTasks: ${s.tasks.done_today} पूरे, ${s.tasks.overdue} देर से\nVisitors: ${s.visitors.n} · Meetings: ${s.meetings.length}\nख़र्च आज ₹${Number(s.money.expense_today).toLocaleString('en-IN')}`, 'digest');
       }
     }
-    // birthdays: remind owners at 9 AM
+    // work anniversaries: remind owners at 9 AM (birthdays are sent by PeopleController)
     if (hm === '09:00' && once(`bday-${today}`)) {
-      const b = await this.db.q(`SELECT e.first_name || ' ' || COALESCE(e.last_name,'') name, CASE WHEN to_char(e.date_of_birth,'MM-DD')=to_char($1::date,'MM-DD') THEN 'जन्मदिन 🎂' ELSE 'work anniversary 🎉' END k FROM employees e
-        WHERE e.status <> 'exited' AND (to_char(e.date_of_birth,'MM-DD')=to_char($1::date,'MM-DD') OR (to_char(e.joining_date,'MM-DD')=to_char($1::date,'MM-DD') AND e.joining_date < $1::date))`, [today]);
+      const b = await this.db.q(`SELECT e.first_name || ' ' || COALESCE(e.last_name,'') name, 'work anniversary 🎉' k FROM employees e
+        WHERE e.status <> 'exited' AND to_char(e.joining_date,'MM-DD')=to_char($1::date,'MM-DD') AND e.joining_date < $1::date`, [today]);
       if (b.length) {
         const owners = (await this.db.q(`SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.is_active AND r.key IN ('founder','director','admin','super_admin')`)).map((x: any) => x.id);
         await this.notify.send(owners, '🎉 आज के ख़ास दिन', b.map((x: any) => `${x.name} का ${x.k}`).join('\n'), 'celebration');

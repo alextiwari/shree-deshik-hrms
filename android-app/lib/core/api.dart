@@ -47,6 +47,7 @@ class Api {
   Future<dynamic> get(String p) async => _handle(await client.get(_u(p), headers: _h).timeout(const Duration(seconds: 30)));
   Future<dynamic> post(String p, [Object? b]) async => _handle(await client.post(_u(p), headers: _h, body: jsonEncode(b ?? {})).timeout(const Duration(seconds: 30)));
   Future<dynamic> patch(String p, Object b) async => _handle(await client.patch(_u(p), headers: _h, body: jsonEncode(b)).timeout(const Duration(seconds: 30)));
+  Future<dynamic> delete(String p) async => _handle(await client.delete(_u(p), headers: _h).timeout(const Duration(seconds: 30)));
   Future<dynamic> upload(String p, File f, {Map<String, String> fields = const {}}) async {
     final req = http.MultipartRequest('POST', _u(p))..headers.addAll({if (token != null) 'Authorization': 'Bearer $token', ..._dev})..fields.addAll(fields);
     req.files.add(await http.MultipartFile.fromPath('file', f.path));

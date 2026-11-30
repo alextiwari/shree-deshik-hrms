@@ -58,7 +58,7 @@ export class DashboardController {
     } else if (name === 'leave') {
       rows = await this.db.q(`SELECT e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name, l.request_kind, t.name leave_type, l.from_date, l.to_date, l.days, l.hours, l.status, l.is_paid FROM leave_requests l JOIN employees e ON e.id=l.employee_id LEFT JOIN leave_types t ON t.id=l.leave_type_id ORDER BY l.id DESC`);
     } else if (name === 'gps-daily') {
-      rows = await this.db.q(`SELECT e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name, gs.started_at, gs.ended_at, gs.distance_m, gs.point_count FROM gps_sessions gs JOIN employees e ON e.id=gs.employee_id WHERE (gs.started_at + interval '330 minutes')::date=$1 ORDER BY e.id`, [q.date || istDate()]);
+      rows = await this.db.q(`SELECT e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name, gs.started_at, gs.ended_at, gs.distance_m, gs.point_count FROM gps_sessions gs JOIN employees e ON e.id=gs.employee_id WHERE (gs.started_at AT TIME ZONE 'Asia/Kolkata')::date=$1 ORDER BY e.id`, [q.date || istDate()]);
     } else throw new BadRequestException('Unknown report');
     const fmt = q.format || 'json';
     if (fmt === 'csv') { res.setHeader('Content-Type', 'text/csv'); res.setHeader('Content-Disposition', `attachment; filename="${name}.csv"`); return res.send(toCsv(rows)); }

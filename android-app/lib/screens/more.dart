@@ -14,6 +14,7 @@ import 'login.dart';
 import 'tasks.dart';
 import 'extras.dart';
 import 'permissions.dart';
+import 'mydetails.dart';
 import '../core/lang.dart';
 
 class MoreScreen extends StatefulWidget { final String? start; const MoreScreen({super.key, this.start}); @override State<MoreScreen> createState() => _S(); }
@@ -111,9 +112,10 @@ class _S extends State<MoreScreen> {
   Widget _section(String s) {
     switch (s) {
       case 'profile': return Loader<Map>(load: () async => Map.from(await Api.I.get('/me/profile')), builder: (c, p, reload) { final consent = p['gps_consent_at'] != null && p['gps_consent_revoked_at'] == null; return ListView(padding: const EdgeInsets.all(12), children: [
-        for (final e in {'Employee ID': p['employee_code'], 'Designation': p['designation'], 'Department': p['department'], 'Site': p['site'], 'Manager': p['manager_name'], 'Shift': p['shift'], 'Joined': dmy(p['joining_date']), 'Mobile': p['phone'], 'Email': p['email'], 'Address': p['address'], 'Bank account': p['bank_account']}.entries) ListTile(dense: true, title: Text(e.key), trailing: Text('${e.value ?? '—'}')),
+        for (final e in {'Employee ID': p['employee_code'], 'Designation': p['designation'], 'Department': p['department'], 'Site': p['site'], 'Manager': p['manager_name'], 'Shift': p['shift'], 'Joined': dmy(p['joining_date']), 'Mobile': p['phone'], 'Email': p['email'], 'Address': p['address'], 'Bank account': p['bank_account'], 'Aadhaar': p['aadhaar'], 'Date of birth': p['date_of_birth'] != null ? dmy(p['date_of_birth']) : null}.entries) ListTile(dense: true, title: Text(e.key), trailing: Text('${e.value ?? '—'}')),
         SwitchListTile(title: Text(L.t('Share location during work sessions')), subtitle: Text(L.t('Only between punch-in and punch-out. You can withdraw anytime.')), value: consent, onChanged: (v) async { await Api.I.post('/me/gps-consent', {'granted': v}); if (!v) await Tracker.I.stop(); reload(); }),
-        OutlinedButton(onPressed: () => _editProfile(c, p, reload), child: Text(L.t('Update my contact details')))]); });
+        FilledButton.icon(onPressed: () async { final r = await Navigator.push(c, MaterialPageRoute(builder: (_) => MyDetailsPage(profile: p))); if (r == true) reload(); }, icon: const Icon(Icons.edit), label: Text(L.t('Edit my details (mobile, email, bank, Aadhaar)'))),
+        const SizedBox(height: 8), OutlinedButton.icon(onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const MyFamilyPage())), icon: const Icon(Icons.family_restroom), label: Text(L.t('Family & Insurance')))]); });
       case 'documents': return Loader<List>(load: () async => List.from(await Api.I.get('/me/documents')), builder: (c, d, reload) => ListView(padding: const EdgeInsets.all(8), children: [
         Padding(padding: EdgeInsets.all(8), child: Text(L.t('Aadhaar, PAN, bank passbook, certificates – photo या PDF upload करें। Admin check करके ✔ verify करेंगे।'), style: TextStyle(fontSize: 12.5))),
         for (final x in d) ListTile(leading: Icon(x['status'] == 'verified' ? Icons.verified : x['status'] == 'rejected' ? Icons.cancel_outlined : Icons.hourglass_top, color: x['status'] == 'verified' ? Brand.ok : x['status'] == 'rejected' ? Brand.err : Brand.warn),

@@ -52,12 +52,28 @@ class _S extends State<LoginScreen> {
     }
     final who = TextEditingController(text: id.text);
     final send = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(L.t('Forgot password?'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4),
-      const Text('HR / Admin will get your request and give you a new temporary password. (HR को request जाएगी)', style: TextStyle(fontSize: 12.5)), const SizedBox(height: 14),
-      TextField(controller: who, decoration: InputDecoration(labelText: L.t('Employee ID or email'), prefixIcon: Icon(Icons.badge_outlined))), const SizedBox(height: 16),
-      FilledButton.icon(onPressed: () => Navigator.pop(c, true), icon: const Icon(Icons.send), label: Text(L.t('Send request to HR')))])));
+      Text(L.t('Forgot password?'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4),
+      Text(L.t('आपके registered email पर 6 अंकों का code आएगा। Email नहीं है तो HR को request जाएगी।'), style: const TextStyle(fontSize: 12.5)), const SizedBox(height: 14),
+      TextField(controller: who, decoration: InputDecoration(labelText: L.t('Employee ID / mobile / email'), prefixIcon: const Icon(Icons.badge_outlined))), const SizedBox(height: 16),
+      FilledButton.icon(onPressed: () => Navigator.pop(c, true), icon: const Icon(Icons.send), label: Text(L.t('Send code')))])));
     if (send != true || who.text.trim().isEmpty) return;
-    try { final r = await Api.I.post('/auth/forgot-password', {'login': who.text.trim()}); if (mounted) toast(context, r['message'] ?? 'Request sent to HR'); } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
+    Map r;
+    try { r = Map.from(await Api.I.post('/auth/forgot-password', {'login': who.text.trim()})); } catch (e) { if (mounted) toast(context, e.toString(), error: true); return; }
+    if (!mounted) return;
+    if (r['channel'] != 'email') { toast(context, L.t('Request sent to HR. You will get a new temporary password from HR.')); return; }
+    final code = TextEditingController(), a = TextEditingController(), b = TextEditingController();
+    while (mounted) {
+      final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(L.t('Enter the code'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4),
+        Text('${L.t('Code sent to')} ${r['sent_to'] ?? ''} – ${L.t('valid for 10 minutes')}', style: const TextStyle(fontSize: 12.5)), const SizedBox(height: 14),
+        TextField(controller: code, keyboardType: TextInputType.number, maxLength: 6, textAlign: TextAlign.center, style: const TextStyle(fontSize: 24, letterSpacing: 8, fontWeight: FontWeight.w800), decoration: const InputDecoration(counterText: '', hintText: '••••••')),
+        const SizedBox(height: 10), PasswordField(controller: a, label: 'New password', action: TextInputAction.next), const SizedBox(height: 10), PasswordField(controller: b, label: 'Confirm new password'), const SizedBox(height: 16),
+        FilledButton.icon(onPressed: () => Navigator.pop(c, true), icon: const Icon(Icons.lock_reset), label: Text(L.t('Set new password')))])));
+      if (ok != true) return;
+      if (a.text != b.text) { toast(context, L.t('Both passwords must match'), error: true); continue; }
+      try { await Api.I.post('/auth/reset-with-code', {'login': who.text.trim(), 'code': code.text.trim(), 'new_password': a.text}); if (mounted) { toast(context, L.t('Password changed ✓ – log in now')); setState(() => id.text = who.text.trim()); } return; }
+      catch (e) { if (mounted) toast(context, e.toString(), error: true); }
+    }
   }
 
   @override Widget build(BuildContext c) {
@@ -85,7 +101,7 @@ class _S extends State<LoginScreen> {
           ])),
         ] else ...[const SizedBox(height: 24), Text(L.t('Welcome 👋'), style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
           Text(L.t('अपनी Employee ID / email से login करें'), style: TextStyle(color: t.colorScheme.onSurfaceVariant)), const SizedBox(height: 18),
-          TextField(controller: id, textInputAction: TextInputAction.next, autocorrect: false, decoration: InputDecoration(labelText: L.t('Employee ID or email'), hintText: 'SDI-0004', prefixIcon: Icon(Icons.badge_outlined))), const SizedBox(height: 12)],
+          TextField(controller: id, textInputAction: TextInputAction.next, autocorrect: false, decoration: InputDecoration(labelText: L.t('Employee ID / mobile / email / name'), hintText: 'SDI-0004', prefixIcon: Icon(Icons.badge_outlined))), const SizedBox(height: 12)],
         Transform.translate(offset: Offset(0, returning ? -24 : 0), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           PasswordField(controller: pw, label: returning ? L.t('Password डालें') : 'Password', action: TextInputAction.done, onSubmit: login),
           Align(alignment: Alignment.centerRight, child: TextButton(onPressed: forgot, child: Text(L.t('Forgot password?')))),

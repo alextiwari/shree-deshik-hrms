@@ -4,6 +4,26 @@ import { Eye, EyeOff, LogIn, Server } from 'lucide-react';
 import { post, get, setToken, apiBase } from '@/lib/api';
 import { AppProvider, useApp } from '@/lib/ctx';
 
+function Forgot({ login }: { login: string }) {
+  const [who, setWho] = useState(login); const [step, setStep] = useState<'ask' | 'code' | 'hr' | 'done'>('ask'); const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
+  const [code, setCode] = useState(''); const [p1, setP1] = useState(''); const [p2, setP2] = useState(''); const [busy, setBusy] = useState(false);
+  const send = async () => { setErr(''); setBusy(true); try { const r = await post('/auth/forgot-password', { login: who }); setMsg(r.message); setStep(r.channel === 'email' ? 'code' : 'hr'); } catch (e: any) { setErr(e.message); } finally { setBusy(false); } };
+  const reset = async () => { setErr(''); if (p1 !== p2) return setErr('Both passwords must match'); setBusy(true); try { await post('/auth/reset-with-code', { login: who, code, new_password: p1 }); setStep('done'); } catch (e: any) { setErr(e.message); } finally { setBusy(false); } };
+  return <div className="hint-box" style={{ display: 'grid', gap: 8 }}>
+    {err && <div className="err">{err}</div>}
+    {step === 'ask' && <><span>Enter your email / mobile / Employee ID. A 6-digit code will be sent to your registered email.</span>
+      <input value={who} onChange={e => setWho(e.target.value)} placeholder="SDI-0001 or email" /><button type="button" className="btn sm primary" disabled={busy || !who.trim()} onClick={send}>Send code</button></>}
+    {step === 'code' && <><span>{msg}. Enter the code and your new password (10+ characters, letters and numbers).</span>
+      <input value={code} onChange={e => setCode(e.target.value)} placeholder="6-digit code" inputMode="numeric" maxLength={6} />
+      <input type="password" value={p1} onChange={e => setP1(e.target.value)} placeholder="New password" autoComplete="new-password" />
+      <input type="password" value={p2} onChange={e => setP2(e.target.value)} placeholder="New password again" autoComplete="new-password" />
+      <button type="button" className="btn sm primary" disabled={busy || code.length < 6 || !p1} onClick={reset}>Set new password</button>
+      <button type="button" className="link-btn" onClick={send}>Send the code again</button></>}
+    {step === 'hr' && <span>{msg || 'Request sent to HR.'} (No email on your record – ask HR to add your email so you can reset it yourself next time.)</span>}
+    {step === 'done' && <span>✓ Password changed. Log in with the new password.</span>}
+  </div>;
+}
+
 const VALUES = ['Discipline', 'Transparency', 'Safety', 'Quality', 'Growth'];
 
 function Login() {
@@ -51,15 +71,15 @@ function Login() {
     <div className="auth-form">
       <form onSubmit={submit} className="card-in">
         <img src="/sdi-logo.png" alt={company} className="form-logo" />
-        <div><div className="eyebrow">SIGN IN</div><h1>Welcome back</h1><p className="muted" style={{ margin: '4px 0 0' }}>Use your email or Employee ID</p></div>
+        <div><div className="eyebrow">SIGN IN</div><h1>Welcome back</h1><p className="muted" style={{ margin: '4px 0 0' }}>Email, mobile, Employee ID, name or nickname</p></div>
         {err && <div className="err">{err}</div>}
-        <div className="fld"><label>Email or Employee ID</label><input autoFocus autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} placeholder="name@company.com or SDI-0001" /></div>
+        <div className="fld"><label>Email / Mobile / Employee ID / Name</label><input autoFocus autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} placeholder="SDI-0001, 98xxxxxxxx or your name" /></div>
         <div className="fld"><label>Password</label>
           <div className="pw"><input type={show ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} />
             <button type="button" className="eye" onClick={() => setShow(s => !s)} aria-label={show ? 'Hide password' : 'Show password'}>{show ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
         </div>
         <button type="button" className="link-btn" onClick={() => setForgot(f => !f)}>Forgot password?</button>
-        {forgot && <div className="hint-box">Please contact HR or your administrator – they can reset your password from <b>Users</b>. You will set a new one at your next sign-in.</div>}
+        {forgot && <Forgot login={email} />}
         <button className="btn primary signin" disabled={busy}><LogIn size={16} />{busy ? 'Signing in…' : 'Log in'}</button>
         {(desktop || offline) && <button type="button" className="btn ghost sm" style={{ alignSelf: 'center' }} onClick={() => setShowServer(s => !s)}><Server size={13} />Server connection</button>}
         {(desktop || offline) && showServer && <div className="fld"><label>Server URL</label><input value={server} placeholder="https://sdihrms.com" onChange={e => setServer(e.target.value)} /><div className="hint">{offline ? 'Server not reachable – check the address. ' : ''}Current: {apiBase()}</div>

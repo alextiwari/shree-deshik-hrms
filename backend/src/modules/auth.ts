@@ -7,11 +7,27 @@ import { Notify } from '../core/notify';
 import { AuthUser, Perm, Public, User, signToken, deviceOf } from '../core/auth';
 import { idParam, pick } from '../core/validate';
 import { PERMISSIONS, SYSTEM_ROLES, effectivePermissions } from '@sdi/shared';
+import { mailReady, sendMail } from '../core/mail';
 
 export function validatePassword(p: string) {
   if (typeof p !== 'string' || p.length < 10 || !/[A-Za-z]/.test(p) || !/\d/.test(p)) throw new BadRequestException('Password must be at least 10 characters and include letters and numbers');
 }
 export function tempPassword() { return 'Sdi-' + crypto.randomBytes(6).toString('base64url') + '9a'; }
+
+/** Login with email, employee ID, mobile number, nickname or full / first name. Names must belong to one person only. */
+export async function findLoginUser(db: Db, ident: string): Promise<any> {
+  const raw = ident.trim(); const digits = raw.replace(/\D/g, '');
+  const rows = await db.q(`SELECT u.*, e.email emp_email, e.first_name, e.last_name, e.employee_code FROM users u LEFT JOIN employees e ON e.id=u.employee_id
+    WHERE lower(u.email)=lower($1) OR upper(e.employee_code)=upper($1) OR lower(u.nickname)=lower($1) OR (length($2) >= 10 AND right(regexp_replace(COALESCE(e.phone,''),'\\D','','g'),10)=right($2,10))
+      OR lower(regexp_replace(trim(e.first_name || ' ' || COALESCE(e.last_name,'')),'\\s+',' ','g'))=lower(regexp_replace($1,'\\s+',' ','g'))
+      OR (lower(e.first_name)=lower($1) AND position(' ' in trim($1))=0)`, [raw, digits]);
+  const exact = rows.filter((r: any) => (r.email ?? '').toLowerCase() === raw.toLowerCase() || (r.employee_code ?? '').toUpperCase() === raw.toUpperCase() || (r.nickname ?? '').toLowerCase() === raw.toLowerCase());
+  const pick1 = exact.length === 1 ? exact : rows;
+  const uniq = [...new Map(pick1.map((r: any) => [r.id, r])).values()];
+  if (uniq.length > 1) throw new UnauthorizedException('This name belongs to more than one person – please use your Employee ID or mobile number');
+  return uniq[0] ?? null;
+}
+const maskEmail = (e: string) => e.replace(/^(.{2}).*(@.*)$/, (_, a, b) => a + '•••' + b);
 
 @Controller()
 export class AuthController {
@@ -39,14 +55,14 @@ export class AuthController {
 
   @Public() @Post('auth/login') async login(@Body() b: any, @Headers() h: any = {}, @Ip() ip?: string) {
     const d = pick(b, { email: { type: 'string', required: true }, password: { type: 'string', required: true } });
-    const ident = d.email.toLowerCase();
-    const u = await this.db.one(`SELECT u.* FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE lower(u.email)=$1 OR upper(e.employee_code)=upper($1)`, [ident]);
+    const ident = d.email.trim().toLowerCase();
+    const u = await findLoginUser(this.db, d.email);
     if (u?.locked_until && new Date(u.locked_until) > new Date()) throw new UnauthorizedException('Account temporarily locked after failed attempts. Try again later.');
     const ok = u && u.is_active && await bcrypt.compare(d.password, u.password_hash);
     if (!ok) {
       await this.loginLog(u?.id ?? null, ident, 'password', false, h, ip);
       if (u) await this.db.q(`UPDATE users SET failed_logins=failed_logins+1, locked_until = CASE WHEN failed_logins+1 >= 5 THEN now() + interval '15 minutes' ELSE NULL END WHERE id=$1`, [u.id]);
-      throw new UnauthorizedException('Invalid email / employee ID or password');
+      throw new UnauthorizedException('Wrong login or password (use email, mobile, employee ID, name or nickname)');
     }
     await this.db.q('UPDATE users SET failed_logins=0, locked_until=NULL, last_login_at=now() WHERE id=$1', [u.id]);
     await this.audit.log({ userId: u.id } as any, 'auth.login', 'users', u.id);
@@ -56,8 +72,8 @@ export class AuthController {
 
   @Get('auth/me') async me(@User() u: AuthUser) {
     const emp = u.employeeId ? await this.db.one(`SELECT e.id, e.employee_code, e.first_name, e.last_name, e.photo_file_id, e.gps_consent_at, e.gps_consent_revoked_at, d.name department, g.name designation, s.name site FROM employees e LEFT JOIN departments d ON d.id=e.department_id LEFT JOIN designations g ON g.id=e.designation_id LEFT JOIN sites s ON s.id=e.site_id WHERE e.id=$1`, [u.employeeId]) : null;
-    const row = await this.db.one('SELECT must_change_password FROM users WHERE id=$1', [u.userId]);
-    return { user_id: u.userId, email: u.email, role: u.role, permissions: u.permissions, employee: emp, must_change_password: row.must_change_password };
+    const row = await this.db.one('SELECT must_change_password, nickname FROM users WHERE id=$1', [u.userId]);
+    return { user_id: u.userId, email: u.email, role: u.role, permissions: u.permissions, employee: emp, must_change_password: row.must_change_password, nickname: row.nickname };
   }
 
   @Post('auth/change-password') async change(@Body() b: any, @User() u: AuthUser) {
@@ -106,18 +122,53 @@ export class AuthController {
   @Post('auth/devices/:id/revoke') async revokeDevice(@Param('id') id: string, @User() u: AuthUser) { await this.db.q('UPDATE trusted_devices SET revoked_at=now() WHERE id=$1 AND user_id=$2', [idParam(id), u.userId]); return { ok: true }; }
 
   /** Forgot password from the login screen: HR/Admin get a notification and reset with one click. Always answers the same way (no account probing). */
+  /** Forgot password: a 6-digit code goes to the registered email (if email is set up); otherwise HR gets a reset request. */
   @Public() @Post('auth/forgot-password') async forgot(@Body() b: any) {
     const d = pick(b, { login: { type: 'string', required: true } });
-    const u = await this.db.one(`SELECT u.id, u.email, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE u.is_active AND (lower(u.email)=lower($1) OR upper(e.employee_code)=upper($1))`, [d.login.trim()]);
-    if (u) {
+    let u: any = null; try { u = await findLoginUser(this.db, d.login); } catch { u = null; }
+    if (u && u.is_active) {
+      const to = u.emp_email || (/@/.test(u.email ?? '') && !/\.demo$/.test(u.email) ? u.email : null);
+      if (to && await mailReady(this.db)) {
+        const recent = await this.db.one(`SELECT count(*)::int n FROM password_reset_codes WHERE user_id=$1 AND created_at > now() - interval '15 minutes'`, [u.id]);
+        if (recent.n >= 3) throw new BadRequestException('Too many codes requested. Please wait 15 minutes.');
+        const code = String(crypto.randomInt(100000, 1000000));
+        await this.db.q(`INSERT INTO password_reset_codes(user_id, code_hash, sent_to, expires_at) VALUES ($1,$2,$3, now() + interval '10 minutes')`, [u.id, await bcrypt.hash(code, 10), to]);
+        try {
+          await sendMail(this.db, to, `SDI HRMS password code: ${code}`, `Namaste ${u.first_name ?? ''},\n\nYour SDI HRMS password reset code is ${code}. It is valid for 10 minutes.\nआपका SDI HRMS password बदलने का code ${code} है (10 मिनट तक valid)।\n\nIf you did not ask for this, ignore this email.`,
+            `<div style="font-family:Arial,sans-serif;font-size:15px">Namaste ${u.first_name ?? ''},<br><br>Your SDI HRMS password reset code / आपका code:<div style="font-size:30px;font-weight:bold;letter-spacing:6px;margin:14px 0;color:#B8441A">${code}</div>Valid for 10 minutes / 10 मिनट तक valid.<br><br><small>If you did not ask for this, ignore this email.</small></div>`);
+          await this.audit.log(null, 'auth.reset_code_sent', 'users', u.id);
+          return { ok: true, channel: 'email', sent_to: maskEmail(to), message: `Code sent to ${maskEmail(to)}` };
+        } catch (e: any) { await this.audit.log(null, 'auth.reset_code_failed', 'users', u.id, null, { error: String(e?.message ?? e).slice(0, 200) }); }
+      }
       const r = await this.db.q(`INSERT INTO password_reset_requests(user_id) VALUES ($1) ON CONFLICT DO NOTHING RETURNING id`, [u.id]);
       if (r.length) {
         const admins = (await this.db.q(`SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.is_active AND ('*' = ANY(r.permissions) OR 'roles.manage' = ANY(r.permissions))`)).map((x: any) => x.id);
-        await this.notify.send(admins, 'Password reset request', `${u.name ?? u.email} (${u.employee_code ?? u.email}) forgot the password. Open Users, Roles & Permissions → Reset.`, 'password_reset', { type: 'users', id: u.id });
+        await this.notify.send(admins, 'Password reset request', `${[u.first_name, u.last_name].filter(Boolean).join(' ') || u.email} (${u.employee_code ?? u.email}) forgot the password. Open Users, Roles & Permissions → Reset.`, 'password_reset', { type: 'users', id: u.id });
         await this.audit.log(null, 'auth.forgot_password', 'users', u.id);
       }
     }
-    return { ok: true, message: 'Request sent to HR. You will get a new temporary password from HR.' };
+    return { ok: true, channel: 'hr', message: 'Request sent to HR. You will get a new temporary password from HR.' };
+  }
+  @Public() @Post('auth/reset-with-code') async resetWithCode(@Body() b: any) {
+    const d = pick(b, { login: { type: 'string', required: true }, code: { type: 'string', required: true }, new_password: { type: 'string', required: true } });
+    validatePassword(d.new_password);
+    const u = await findLoginUser(this.db, d.login).catch(() => null); const bad = () => new BadRequestException('Wrong or expired code');
+    if (!u) throw bad();
+    const c = await this.db.one(`SELECT * FROM password_reset_codes WHERE user_id=$1 AND used_at IS NULL AND expires_at > now() ORDER BY id DESC LIMIT 1`, [u.id]);
+    if (!c || c.attempts >= 5) throw bad();
+    if (!(await bcrypt.compare(d.code.trim(), c.code_hash))) { await this.db.q('UPDATE password_reset_codes SET attempts=attempts+1 WHERE id=$1', [c.id]); throw bad(); }
+    await this.db.q('UPDATE password_reset_codes SET used_at=now() WHERE id=$1', [c.id]);
+    await this.db.q('UPDATE users SET password_hash=$1, must_change_password=false, failed_logins=0, locked_until=NULL WHERE id=$2', [await bcrypt.hash(d.new_password, 12), u.id]);
+    await this.db.q(`UPDATE password_reset_requests SET status='resolved', resolved_at=now() WHERE user_id=$1 AND status='pending'`, [u.id]).catch(() => {});
+    await this.audit.log(null, 'auth.reset_with_code', 'users', u.id); return { ok: true };
+  }
+  /** Nickname for login (must be unique). */
+  @Post('me/nickname') async nickname(@Body() b: any, @User() u: AuthUser) {
+    const d = pick(b, { nickname: { type: 'string', maxLen: 40 } }); const n = (d.nickname ?? '').trim();
+    if (n && !/^[\p{L}\p{N}._ -]{2,40}$/u.test(n)) throw new BadRequestException('Nickname: 2–40 letters / numbers');
+    if (n && /^\d+$/.test(n)) throw new BadRequestException('Nickname cannot be only numbers');
+    try { await this.db.q('UPDATE users SET nickname=$2 WHERE id=$1', [u.userId, n || null]); } catch { throw new BadRequestException('This nickname is already taken'); }
+    return { nickname: n || null };
   }
   @Perm('roles.manage') @Get('password-reset-requests') resetRequests() {
     return this.db.q(`SELECT p.*, u.email, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name FROM password_reset_requests p JOIN users u ON u.id=p.user_id LEFT JOIN employees e ON e.id=u.employee_id WHERE p.status='pending' ORDER BY p.id`);

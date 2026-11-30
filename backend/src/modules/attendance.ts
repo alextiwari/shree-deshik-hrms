@@ -148,6 +148,14 @@ export class AttendanceController implements OnModuleInit {
     if (offlineAt) await this.applyOffline(res.attendance_id, res.session_seq, 'in', offlineAt, u.userId);
     // (40) Manager alerts: late arrival / punch outside the site → reporting manager
     if (res.session_seq === 1 && !offlineAt) {
+      if (res.late_minutes > 0) {
+        const lang = (await this.db.one('SELECT language FROM users WHERE id=$1', [u.userId]).catch(() => null))?.language;
+        const sh = await this.db.one('SELECT s.start_time::text st, s.grace_minutes g FROM employees e JOIN shifts s ON s.id=e.shift_id WHERE e.id=$1', [eid]).catch(() => null);
+        const lateMonth = await this.db.one(`SELECT count(*)::int n FROM attendance WHERE employee_id=$1 AND late_minutes > 0 AND work_date >= date_trunc('month', $2::date)`, [eid, res.work_date]).catch(() => ({ n: 1 }));
+        const t = sh ? sh.st.slice(0, 5) : ''; const g = sh?.g ? (lang === 'en' ? ` (+${sh.g} min grace)` : ` (+${sh.g} मिनट छूट)`) : (lang === 'en' ? ' (no grace)' : ' (कोई छूट नहीं)');
+        await this.notify.send([u.userId], lang === 'en' ? `⚠️ Late warning – ${res.late_minutes} min late` : `⚠️ Late warning – ${res.late_minutes} मिनट late`,
+          lang === 'en' ? `Your office time is ${t}${g}. This month you were late ${lateMonth.n} time(s). Please come on time.` : `आपका office समय ${t}${g} है। इस महीने आप ${lateMonth.n} बार late आए। कृपया समय पर आएँ।`, 'late_warning');
+      }
       if (res.late_minutes > 0) await managerAlert(this.db, this.notify, eid, 'late', `⏰ ${emp.first_name} ${res.late_minutes} मिनट late आया`, `Punch in ${new Date(res.punch_in_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`);
       if (res.geofence && res.geofence.within === false && d.duty_type !== 'field' && d.duty_type !== 'wfh') await managerAlert(this.db, this.notify, eid, 'outside_site', `📍 ${emp.first_name} ने site से बाहर punch किया`, `${Math.round(res.geofence.distance_m ?? 0)} m दूर`);
     }
@@ -329,7 +337,7 @@ export class AttendanceController implements OnModuleInit {
   @Perm('gps.view') @Get('gps/route') async route(@Query('employee_id') emp: string, @Query('date') date: string, @User() u: AuthUser) {
     const eid = idParam(emp); date = date || istDate(); const p: any[] = [eid];
     if (!(await this.db.one(`SELECT 1 FROM employees e WHERE e.id=$1 AND ${scopeFilter(u, 'e', p)}`, p))) throw new ForbiddenException('Outside your scope');
-    const pts = await this.db.q(`SELECT latitude, longitude, accuracy_m, recorded_at, nearest_site_id FROM gps_points WHERE employee_id=$1 AND (recorded_at + interval '330 minutes')::date = $2 ORDER BY recorded_at`, [eid, date]);
+    const pts = await this.db.q(`SELECT latitude, longitude, accuracy_m, recorded_at, nearest_site_id FROM gps_points WHERE employee_id=$1 AND (recorded_at AT TIME ZONE 'Asia/Kolkata')::date = $2 ORDER BY recorded_at`, [eid, date]);
     const sites = (await this.db.q(`SELECT id, name, latitude lat, longitude lng, geofence_radius_m radius_m FROM sites WHERE latitude IS NOT NULL`)).map(s => ({ ...s, lat: Number(s.lat), lng: Number(s.lng) }));
     const P = pts.map(x => ({ lat: Number(x.latitude), lng: Number(x.longitude), accuracy_m: x.accuracy_m, at: new Date(x.recorded_at) }));
     const visits = detectSiteVisits(P, sites).map(v => ({ ...v, site_name: sites.find(s => s.id === v.site_id)?.name }));
@@ -340,7 +348,7 @@ export class AttendanceController implements OnModuleInit {
   @Perm('gps.view') @Get('gps/report') async report(@Query('date') date: string, @User() u: AuthUser) {
     date = date || istDate(); const p: any[] = [date];
     return this.db.q(`SELECT e.id employee_id, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name, count(gs.id) sessions, COALESCE(sum(gs.distance_m),0) distance_m, COALESCE(sum(gs.point_count),0) points, min(gs.started_at) first_start, max(gs.ended_at) last_end
-      FROM employees e JOIN gps_sessions gs ON gs.employee_id=e.id AND (gs.started_at + interval '330 minutes')::date=$1 WHERE ${scopeFilter(u, 'e', p)} GROUP BY e.id ORDER BY e.id`, p);
+      FROM employees e JOIN gps_sessions gs ON gs.employee_id=e.id AND (gs.started_at AT TIME ZONE 'Asia/Kolkata')::date=$1 WHERE ${scopeFilter(u, 'e', p)} GROUP BY e.id ORDER BY e.id`, p);
   }
 }
 
