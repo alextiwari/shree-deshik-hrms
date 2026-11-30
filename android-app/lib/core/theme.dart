@@ -13,8 +13,17 @@ class Brand {
   /// Light / dark / follow phone. Saved on the phone.
   static final mode = ValueNotifier<ThemeMode>(ThemeMode.system);
   static const _store = FlutterSecureStorage();
-  static Future<void> loadMode() async { final v = await _store.read(key: 'theme_mode'); mode.value = v == 'dark' ? ThemeMode.dark : v == 'light' ? ThemeMode.light : ThemeMode.system; }
-  static Future<void> setMode(ThemeMode m) async { mode.value = m; await _store.write(key: 'theme_mode', value: m == ThemeMode.dark ? 'dark' : m == ThemeMode.light ? 'light' : 'system'); }
+  /// 'time' = dark from 7 PM to 7 AM, light during the day.
+  static String modeKey = 'system';
+  static ThemeMode _byTime() { final h = DateTime.now().hour; return h >= 19 || h < 7 ? ThemeMode.dark : ThemeMode.light; }
+  static Future<void> loadMode() async { modeKey = await _store.read(key: 'theme_mode') ?? 'system'; refreshMode();
+    textScale.value = double.tryParse(await _store.read(key: 'text_scale') ?? '') ?? 1.0; }
+  static void refreshMode() { mode.value = modeKey == 'dark' ? ThemeMode.dark : modeKey == 'light' ? ThemeMode.light : modeKey == 'time' ? _byTime() : ThemeMode.system; }
+  static Future<void> setModeKey(String k) async { modeKey = k; refreshMode(); await _store.write(key: 'theme_mode', value: k); }
+  static Future<void> setMode(ThemeMode m) => setModeKey(m == ThemeMode.dark ? 'dark' : m == ThemeMode.light ? 'light' : 'system');
+  /// Bigger text & buttons for staff who find small text hard to read (1.0 normal, 1.15 large, 1.3 extra large).
+  static final textScale = ValueNotifier<double>(1.0);
+  static Future<void> setTextScale(double v) async { textScale.value = v; await _store.write(key: 'text_scale', value: '$v'); }
 
   static Future<void> load() async {
     try {

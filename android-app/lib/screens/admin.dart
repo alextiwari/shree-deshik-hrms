@@ -178,7 +178,7 @@ class _MatState extends State<MaterialsPage> {
         TextField(controller: veh, decoration: const InputDecoration(labelText: 'Vehicle no.')), const SizedBox(height: 8), TextField(controller: drv, decoration: const InputDecoration(labelText: 'Driver')), const SizedBox(height: 8)],
       TextField(controller: qty, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Quantity')), const SizedBox(height: 8),
       if (kind == 'in') ...[TextField(controller: sup, decoration: const InputDecoration(labelText: 'Supplier')), const SizedBox(height: 8), TextField(controller: rate, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Rate (₹ per unit)')), const SizedBox(height: 8)],
-      TextField(controller: note, decoration: const InputDecoration(labelText: 'Note')), const SizedBox(height: 8),
+      TextField(controller: note, decoration: InputDecoration(labelText: 'Note', suffixIcon: MicButton(controller: note))), const SizedBox(height: 8),
       OutlinedButton.icon(onPressed: () async { final x = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1400); if (x != null) set(() => photo = File(x.path)); }, icon: const Icon(Icons.photo_camera), label: Text(photo == null ? (kind == 'in' ? 'Bill / material photo' : 'Photo') : 'Photo added ✓')),
       const SizedBox(height: 12),
       FilledButton(onPressed: busy ? null : () async { set(() => busy = true);
@@ -189,7 +189,7 @@ class _MatState extends State<MaterialsPage> {
   }
   Future<void> receive(Map m) async {
     final q = TextEditingController(text: '${num.parse('${m['quantity']}')}'), note = TextEditingController();
-    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text('Receive ${m['material']}'), content: Column(mainAxisSize: MainAxisSize.min, children: [Text('${m['from_site']} → ${m['to_site']}'), TextField(controller: q, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Quantity received')), TextField(controller: note, decoration: const InputDecoration(labelText: 'Note (if less)'))]),
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text('Receive ${m['material']}'), content: Column(mainAxisSize: MainAxisSize.min, children: [Text('${m['from_site']} → ${m['to_site']}'), TextField(controller: q, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Quantity received')), TextField(controller: note, decoration: InputDecoration(labelText: 'Note (if less)', suffixIcon: MicButton(controller: note)))]),
       actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Received'))]));
     if (ok != true) return;
     try { await Api.I.post('/materials/movements/${m['id']}/receive', {'received_qty': double.tryParse(q.text), if (note.text.isNotEmpty) 'received_note': note.text}); if (mounted) { toast(context, 'Stock updated ✓'); setState(() => k++); } } catch (e) { if (mounted) toast(context, e.toString(), error: true); }

@@ -70,7 +70,7 @@ class _S extends State<MoneyScreen> {
       Wrap(spacing: 6, children: [for (final x in cats) ChoiceChip(label: Text(x['name']), selected: cat == x['id'], onSelected: (_) => set(() => cat = x['id']))]),
       TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount (₹)')), const SizedBox(height: 8),
       DropdownButtonFormField<int>(value: project, decoration: const InputDecoration(labelText: 'Project'), items: [for (final p in projects) DropdownMenuItem(value: p['id'] as int, child: Text(p['name']))], onChanged: (v) => set(() => project = v)), const SizedBox(height: 8),
-      TextField(controller: purpose, decoration: const InputDecoration(labelText: 'Purpose')),
+      TextField(controller: purpose, decoration: InputDecoration(labelText: 'Purpose', suffixIcon: MicButton(controller: purpose))),
       ListTile(title: Text('Date: ${dmy(ymd(date))}'), trailing: const Icon(Icons.calendar_today), onTap: () async { final d = await showDatePicker(context: c, firstDate: DateTime.now().subtract(const Duration(days: 90)), lastDate: DateTime.now(), initialDate: date); if (d != null) set(() => date = d); }),
       FilledButton(onPressed: busy ? null : () async { set(() => busy = true);
         try { final ids = <String>[]; for (final f in files) { ids.add((await Api.I.upload('/me/files?purpose=receipt', f))['id']); }

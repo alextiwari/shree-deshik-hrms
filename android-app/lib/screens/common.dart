@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 import '../core/theme.dart';
 
 final _inr = NumberFormat.currency(locale: 'en_IN', symbol: '₹ ', decimalDigits: 0);
@@ -96,4 +97,53 @@ Future<XFile?> pickProfilePhoto(BuildContext context, {bool allowGallery = true}
     ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Choose from gallery'), onTap: () => Navigator.pop(c, ImageSource.gallery)), const SizedBox(height: 8)])));
   if (src == null) return null;
   return ImagePicker().pickImage(source: src, preferredCameraDevice: CameraDevice.front, imageQuality: 80, maxWidth: 1000, maxHeight: 1000);
+}
+
+// ---------------- Voice typing: speak in Hindi / English / Gujarati and the words are typed into the field
+final _stt = SpeechToText(); bool _sttReady = false; String _sttLang = 'hi_IN';
+Future<void> voiceType(BuildContext context, TextEditingController c) async {
+  final text = await showModalBottomSheet<String>(context: context, isScrollControlled: true, builder: (_) => const _VoiceSheet());
+  if (text == null || text.trim().isEmpty) return;
+  final t = c.text.trim(); c.text = t.isEmpty ? text.trim() : '$t ${text.trim()}'; c.selection = TextSelection.collapsed(offset: c.text.length);
+}
+class MicButton extends StatelessWidget {
+  final TextEditingController controller; const MicButton({super.key, required this.controller});
+  @override Widget build(BuildContext context) => IconButton(icon: const Icon(Icons.mic_none_rounded, color: Brand.orange), tooltip: 'बोलकर लिखें', onPressed: () => voiceType(context, controller));
+}
+class _VoiceSheet extends StatefulWidget { const _VoiceSheet(); @override State<_VoiceSheet> createState() => _VoiceState(); }
+class _VoiceState extends State<_VoiceSheet> {
+  String words = '', error = ''; bool listening = false;
+  static const langs = {'hi_IN': 'हिंदी', 'en_IN': 'English', 'gu_IN': 'ગુજરાતી'};
+  @override void initState() { super.initState(); _start(); }
+  @override void dispose() { _stt.cancel(); super.dispose(); }
+  Future<void> _start() async {
+    setState(() { error = ''; });
+    try {
+      if (!_sttReady) _sttReady = await _stt.initialize(onStatus: (s) { if (mounted && (s == 'done' || s == 'notListening')) setState(() => listening = false); },
+        onError: (e) { if (mounted) setState(() { listening = false; if (e.errorMsg != 'error_no_match' && e.errorMsg != 'error_speech_timeout') error = 'आवाज़ समझ नहीं आई – फिर से बोलिए'; }); });
+      if (!_sttReady) { setState(() => error = 'Voice typing चालू नहीं हो पाया। Microphone की permission दें, और phone में Google app होना चाहिए।'); return; }
+      await _stt.listen(onResult: (r) { if (mounted) setState(() => words = r.recognizedWords); }, localeId: _sttLang, listenFor: const Duration(seconds: 60), pauseFor: const Duration(seconds: 5),
+        listenOptions: SpeechListenOptions(partialResults: true, listenMode: ListenMode.dictation, cancelOnError: true));
+      if (mounted) setState(() => listening = true);
+    } catch (e) { if (mounted) setState(() => error = 'Voice typing चालू नहीं हो पाया: $e'); }
+  }
+  Future<void> _restart() async { await _stt.stop(); setState(() { words = ''; listening = false; }); await _start(); }
+  @override Widget build(BuildContext c) {
+    final t = Theme.of(c);
+    return Padding(padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Text(listening ? 'बोलिए… सुन रहा हूँ' : 'बोलकर लिखें', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)), const SizedBox(height: 10),
+      Wrap(spacing: 8, children: [for (final e in langs.entries) ChoiceChip(label: Text(e.value), selected: _sttLang == e.key, onSelected: (_) { _sttLang = e.key; _restart(); })]),
+      const SizedBox(height: 16),
+      GestureDetector(onTap: listening ? () => _stt.stop() : _restart, child: AnimatedContainer(duration: const Duration(milliseconds: 300), width: listening ? 92 : 80, height: listening ? 92 : 80,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: listening ? Brand.orange : t.colorScheme.surfaceContainerHighest, boxShadow: listening ? [BoxShadow(color: Brand.orange.withValues(alpha: .4), blurRadius: 24, spreadRadius: 4)] : null),
+        child: Icon(listening ? Icons.mic : Icons.mic_none, size: 40, color: listening ? Colors.white : Brand.orange))),
+      const SizedBox(height: 6), Text(listening ? 'रुकने के लिए mic दबाएँ' : 'फिर बोलने के लिए mic दबाएँ', style: TextStyle(fontSize: 12, color: t.colorScheme.onSurfaceVariant)),
+      const SizedBox(height: 14),
+      Container(width: double.infinity, constraints: const BoxConstraints(minHeight: 70), padding: const EdgeInsets.all(12), decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: t.dividerColor)),
+        child: Text(words.isEmpty ? (error.isEmpty ? '…' : error) : words, style: TextStyle(fontSize: 16, color: words.isEmpty && error.isNotEmpty ? Brand.err : null))),
+      const SizedBox(height: 14),
+      Row(children: [Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel'))), const SizedBox(width: 10),
+        Expanded(child: FilledButton.icon(onPressed: words.isEmpty ? null : () { _stt.stop(); Navigator.pop(c, words); }, icon: const Icon(Icons.check), label: const Text('लिख दो')))]),
+    ]));
+  }
 }

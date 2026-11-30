@@ -53,9 +53,16 @@ class _S extends State<MoreScreen> {
     try { if (!await Session.I.verify('Confirm your fingerprint')) return; await Session.I.enableFingerprint(pw.text); setState(() => fp = true); if (mounted) toast(context, 'Fingerprint login is on ✓'); } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
   }
   Future<void> _theme() async {
-    final m = await showModalBottomSheet<ThemeMode>(context: context, builder: (c) => Column(mainAxisSize: MainAxisSize.min, children: [
-      for (final e in {ThemeMode.system: 'Same as phone', ThemeMode.light: 'Light', ThemeMode.dark: 'Dark'}.entries) ListTile(title: Text(e.value), trailing: Brand.mode.value == e.key ? const Icon(Icons.check, color: Brand.orange) : null, onTap: () => Navigator.pop(c, e.key)), const SizedBox(height: 16)]));
-    if (m != null) { await Brand.setMode(m); setState(() {}); }
+    final m = await showModalBottomSheet<String>(context: context, builder: (c) => Column(mainAxisSize: MainAxisSize.min, children: [
+      for (final e in {'system': 'Same as phone', 'light': 'Light', 'dark': 'Dark', 'time': 'Auto by time (dark 7 PM – 7 AM)'}.entries) ListTile(title: Text(e.value), trailing: Brand.modeKey == e.key ? const Icon(Icons.check, color: Brand.orange) : null, onTap: () => Navigator.pop(c, e.key)),
+      const SizedBox(height: 12)]));
+    if (m != null) { await Brand.setModeKey(m); setState(() {}); }
+  }
+  Future<void> _textSize() async {
+    final m = await showModalBottomSheet<double>(context: context, builder: (c) => Column(mainAxisSize: MainAxisSize.min, children: [
+      for (final e in {1.0: 'Normal', 1.15: 'बड़े अक्षर (Large)', 1.3: 'बहुत बड़े अक्षर (Extra large)'}.entries) ListTile(title: Text(e.value, style: TextStyle(fontSize: 15 * e.key)), trailing: Brand.textScale.value == e.key ? const Icon(Icons.check, color: Brand.orange) : null, onTap: () => Navigator.pop(c, e.key)),
+      const SizedBox(height: 12)]));
+    if (m != null) { await Brand.setTextScale(m); setState(() {}); }
   }
 
   @override Widget build(BuildContext c) {
@@ -71,7 +78,8 @@ class _S extends State<MoreScreen> {
           for (final e in sections.entries) item(const {'profile': Icons.person_outline, 'assets': Icons.laptop_chromebook, 'tasks': Icons.task_alt, 'worklog': Icons.edit_note, 'sounds': Icons.music_note_outlined, 'notifications': Icons.notifications_none}[e.key]!, e.value, onTap: () => open(e.key))]))),
         const SizedBox(height: 12),
         Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
-          item(Icons.dark_mode_outlined, 'Dark mode', onTap: _theme, trailing: Text(Brand.mode.value == ThemeMode.dark ? 'Dark' : Brand.mode.value == ThemeMode.light ? 'Light' : 'Auto', style: TextStyle(color: muted))),
+          item(Icons.dark_mode_outlined, 'Dark mode', onTap: _theme, trailing: Text(const {'dark': 'Dark', 'light': 'Light', 'time': 'By time'}[Brand.modeKey] ?? 'Auto', style: TextStyle(color: muted))),
+          item(Icons.format_size, 'Text size', onTap: _textSize, trailing: Text(Brand.textScale.value >= 1.3 ? 'Extra large' : Brand.textScale.value > 1.0 ? 'Large' : 'Normal', style: TextStyle(color: muted))),
           if (bio || fp) item(Icons.fingerprint, 'Fingerprint login', trailing: Switch(value: fp, activeColor: Brand.orange, onChanged: _toggleFingerprint)),
           item(Icons.key_outlined, 'Change password', onTap: _changePassword),
           item(Icons.system_update_outlined, 'Check for update', onTap: () => Updater.check(context, manual: true), trailing: Text('v${Updater.appVersion}', style: TextStyle(color: muted))),
@@ -100,10 +108,12 @@ class _S extends State<MoreScreen> {
         ListTile(leading: const Icon(Icons.add), title: const Text('Add today’s work'), onTap: () => _addLog(c, reload)),
         for (final l in d) ListTile(title: Text(l['title']), subtitle: Text('${dmy(l['log_date'])} · ${l['activity_type'].toString().replaceAll('_', ' ')}${l['hours'] != null ? ' · ${l['hours']} h' : ''}'), trailing: chip(l['status']))]));
       case 'sounds': return Loader<Map>(load: () async => Map.from(await Api.I.get('/me/audio')), builder: (c, a, reload) { final lib = a['library'] as List; return ListView(padding: const EdgeInsets.all(8), children: [
-        Padding(padding: const EdgeInsets.all(8), child: Text(a['note'], style: const TextStyle(fontSize: 12))),
+        Card(child: ListTile(leading: const Icon(Icons.alarm, color: Brand.orange), title: const Text('Test punch-out alarm'), subtitle: const Text('5 सेकंड में alarm बजेगा – आवाज़ चेक करें'),
+          trailing: FilledButton(onPressed: () async { await Reminders.testAlarm(); if (c.mounted) toast(c, '5 सेकंड रुकिए… alarm बजेगा'); }, child: const Text('Test')))),
+        Padding(padding: const EdgeInsets.all(8), child: Text('${a['note']}\nअगर आवाज़ न आए: phone का volume, “Do not disturb” बंद, और Settings → Apps → SDI HRMS → Notifications → Punch-out alarm → Sound चालू करें।', style: const TextStyle(fontSize: 12))),
         for (final e in a['events'] as List) ListTile(title: Text(e['event_key'].toString().replaceAll('_', ' ')), subtitle: Text(e['muted'] == true ? 'muted' : (lib.where((l) => l['id'] == e['clip_id']).map((l) => l['title']).firstOrNull ?? 'system default')),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (e['clip_id'] != null) IconButton(icon: const Icon(Icons.play_arrow), onPressed: () { final f = lib.firstWhere((l) => l['id'] == e['clip_id']); player.play(UrlSource(Api.I.fileUrl(f['file_id']))); }),
+            if (e['muted'] != true) IconButton(icon: const Icon(Icons.play_arrow), onPressed: () { final f = lib.where((l) => l['id'] == e['clip_id']).toList(); player.play(f.isEmpty ? AssetSource('sounds/${e['event_key']}.wav') : UrlSource(Api.I.fileUrl(f.first['file_id']))); }),
             PopupMenuButton<int>(onSelected: (v) async { await Api.I.post('/me/audio/prefs', {'event_key': e['event_key'], 'clip_id': v > 0 ? v : null, 'enabled': v != -1}); reload(); }, itemBuilder: (_) => [const PopupMenuItem(value: 0, child: Text('Company default')), for (final l in lib.where((l) => l['category'] == e['event_key'] || l['category'] == 'custom_ringtone')) PopupMenuItem(value: l['id'] as int, child: Text(l['title'])), const PopupMenuItem(value: -1, child: Text('Mute'))])])),
         OutlinedButton.icon(onPressed: () async { final r = await FilePicker.platform.pickFiles(type: FileType.audio); if (r?.files.single.path == null) return; try { await Api.I.upload('/me/audio/clips', File(r!.files.single.path!), fields: {'title': r.files.single.name, 'category': 'custom_ringtone', 'source': 'employee_upload'}); reload(); } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } }, icon: const Icon(Icons.upload), label: const Text('Upload my ringtone / voice'))]); });
       default: return Loader<List>(load: () async => List.from(await Api.I.get('/me/notifications')), builder: (c, d, reload) => ListView(children: [for (final n in d) ListTile(tileColor: n['is_read'] == true ? null : Theme.of(c).colorScheme.primary.withOpacity(.06), title: Text(n['title']), subtitle: Text('${n['body'] ?? ''}\n${hhmm(n['created_at'])}'), isThreeLine: true)]));
@@ -119,8 +129,8 @@ class _S extends State<MoreScreen> {
     final title = TextEditingController(), hours = TextEditingController(), km = TextEditingController(), ach = TextEditingController(); String type = 'site_visit';
     await showModalBottomSheet(context: c, isScrollControlled: true, builder: (c) => StatefulBuilder(builder: (c, set) => Padding(padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(c).viewInsets.bottom + 20), child: Column(mainAxisSize: MainAxisSize.min, children: [
       DropdownButtonFormField<String>(value: type, items: [for (final t in ['site_visit', 'client_meeting', 'vendor_meeting', 'purchase', 'travel', 'office_work', 'other']) DropdownMenuItem(value: t, child: Text(t.replaceAll('_', ' ')))], onChanged: (v) => set(() => type = v!)),
-      TextField(controller: title, decoration: const InputDecoration(labelText: 'What did you do?')), TextField(controller: hours, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Hours')),
-      TextField(controller: km, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Km travelled')), TextField(controller: ach, decoration: const InputDecoration(labelText: 'Achievement')), const SizedBox(height: 10),
+      TextField(controller: title, decoration: InputDecoration(labelText: 'What did you do?', suffixIcon: MicButton(controller: title))), TextField(controller: hours, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Hours')),
+      TextField(controller: km, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Km travelled')), TextField(controller: ach, decoration: InputDecoration(labelText: 'Achievement', suffixIcon: MicButton(controller: ach))), const SizedBox(height: 10),
       FilledButton(onPressed: () async { try { await Api.I.post('/me/worklogs', {'log_date': ymd(DateTime.now()), 'activity_type': type, 'title': title.text, 'hours': double.tryParse(hours.text), 'km_travelled': double.tryParse(km.text), 'achievements': ach.text}..removeWhere((k, v) => v == null)); if (c.mounted) Navigator.pop(c); reload(); } catch (e) { toast(c, e.toString(), error: true); } }, child: const Text('Save'))]))));
   }
 }

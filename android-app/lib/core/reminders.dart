@@ -25,9 +25,18 @@ class Reminders {
     await android?.requestNotificationsPermission();
     await android?.requestExactAlarmsPermission();
     await android?.requestFullScreenIntentPermission();
+    try { await android?.deleteNotificationChannel('punch_out_alarm_v1'); } catch (_) {}
+  }
+
+  /// "Test alarm" button: rings the real punch-out alarm in 5 seconds so the employee can check volume / permissions.
+  static Future<void> testAlarm() async {
+    final at = tz.TZDateTime.now(tz.local).add(const Duration(seconds: 5));
+    await _n.zonedSchedule(alarmBase + alarmCount, 'Test alarm – SDI HRMS', 'Alarm is working ✓  Tap to stop.', at, NotificationDetails(android: _alarm),
+      androidScheduleMode: AndroidScheduleMode.alarmClock, uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime, payload: 'test_alarm');
   }
 
   static void _onTap(String? action, String? payload) {
+    if (payload == 'test_alarm') { stopAlarmSound(); return; }
     if (payload == 'punch_out_alarm' || action == 'punch_out' || action == 'still_working') {
       stopAlarmSound();
       pendingAction.value = action == 'still_working' ? 'still_working' : 'open_punch_out';
@@ -51,10 +60,12 @@ class Reminders {
     } catch (_) {}
   }
 
-  static AndroidNotificationDetails get _alarm => AndroidNotificationDetails('punch_out_alarm_v1', 'Punch-out alarm',
+  // v2 channel: the alarm tone ships inside the app (res/raw/sdi_alarm.wav). The v1 channel pointed at the phone's
+  // alarm-tone setting, which several phones (Vivo, Oppo, Xiaomi, some Samsung) block for apps -> the alarm was silent.
+  static AndroidNotificationDetails get _alarm => AndroidNotificationDetails('punch_out_alarm_v2', 'Punch-out alarm',
     channelDescription: 'Rings at the end of your shift until you punch out', importance: Importance.max, priority: Priority.max,
     category: AndroidNotificationCategory.alarm, fullScreenIntent: true, audioAttributesUsage: AudioAttributesUsage.alarm,
-    sound: const UriAndroidNotificationSound('content://settings/system/alarm_alert'), playSound: true, enableVibration: true,
+    sound: const RawResourceAndroidNotificationSound('sdi_alarm'), playSound: true, enableVibration: true,
     vibrationPattern: Int64List.fromList([0, 800, 400, 800, 400, 800]), additionalFlags: Int32List.fromList(<int>[4]), // FLAG_INSISTENT: keeps ringing
     ongoing: true, autoCancel: false, visibility: NotificationVisibility.public, ticker: 'Punch out',
     actions: const [AndroidNotificationAction('punch_out', 'Punch out now', showsUserInterface: true, cancelNotification: true),
@@ -78,7 +89,7 @@ class Reminders {
   static Future<void> stopAlarmSound() async { try { await _stop(); } catch (_) {} }
   static Future<void> _stop() async {
     final active = await _n.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.getActiveNotifications() ?? [];
-    for (final a in active) { if (a.id != null && a.id! >= alarmBase && a.id! < alarmBase + alarmCount) await _n.cancel(a.id!); }
+    for (final a in active) { if (a.id != null && a.id! >= alarmBase && a.id! <= alarmBase + alarmCount) await _n.cancel(a.id!); }
   }
 
   static String _title(String k) => const {'attendance_reminder': 'Time to mark attendance', 'late_alert': 'You have not punched in yet', 'break_alert': 'Break reminder'}[k] ?? k.replaceAll('_', ' ');

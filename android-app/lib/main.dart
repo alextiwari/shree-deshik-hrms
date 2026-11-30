@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'core/api.dart';
@@ -15,6 +16,7 @@ Future<void> main() async {
   await Brand.loadMode();
   Brand.load();
   await Reminders.init();
+  Timer.periodic(const Duration(minutes: 5), (_) => Brand.refreshMode()); // time-based dark mode
   runApp(const SdiApp());
 }
 
@@ -24,6 +26,8 @@ class SdiApp extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(valueListenable: Brand.mode, builder: (_, mode, __) => MaterialApp(
         title: 'SDI HRMS', debugShowCheckedModeBanner: false,
         theme: Brand.theme(Brightness.light), darkTheme: Brand.theme(Brightness.dark), themeMode: mode,
+        builder: (c, child) => ValueListenableBuilder<double>(valueListenable: Brand.textScale, builder: (c, k, _) {
+          final mq = MediaQuery.of(c); return MediaQuery(data: mq.copyWith(textScaler: TextScaler.linear((mq.textScaler.scale(1) * k).clamp(0.8, 1.6))), child: child!); }),
         // A saved token opens the app directly; returning users without a token see their photo + fingerprint login.
         home: Api.I.token == null ? const LoginScreen() : const Shell()));
 }

@@ -13,7 +13,7 @@ import 'common.dart';
 
 class HomeScreen extends StatefulWidget { final void Function(int, [String?]) go; const HomeScreen({super.key, required this.go}); @override State<HomeScreen> createState() => _S(); }
 class _S extends State<HomeScreen> with WidgetsBindingObserver {
-  Map? me, today, month; List ann = []; bool busy = false; String busyText = ''; late final player = AudioPlayer(); Map<String, String> sounds = {}; Timer? tick;
+  Map? me, today, month; List ann = []; bool busy = false; String busyText = ''; late final player = AudioPlayer(); Map<String, String> sounds = {}; Set<String> muted = {}; Timer? tick;
 
   @override void initState() {
     super.initState(); WidgetsBinding.instance.addObserver(this); load();
@@ -29,7 +29,7 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
       final period = DateFormat('yyyy-MM').format(DateTime.now());
       final r = await Future.wait([Api.I.get('/auth/me'), Api.I.get('/me/attendance/today'), Api.I.get('/me/announcements'), Api.I.get('/me/audio'), Api.I.get('/me/attendance?period=$period').catchError((_) => null)]);
       final audio = r[3] as Map; final lib = audio['library'] as List;
-      for (final e in audio['events'] as List) { final c = lib.where((l) => l['id'] == e['clip_id']).toList(); if (c.isNotEmpty && e['muted'] != true) sounds[e['event_key']] = c.first['file_id']; }
+      for (final e in audio['events'] as List) { final c = lib.where((l) => l['id'] == e['clip_id']).toList(); if (e['muted'] == true) { muted.add(e['event_key']); } else if (c.isNotEmpty) { sounds[e['event_key']] = c.first['file_id']; } }
       if (!mounted) return;
       setState(() { me = r[0] as Map; today = r[1] as Map; ann = r[2] as List; month = r[4] as Map?; });
       final pid = me?['employee']?['photo_file_id']; if (pid != null && Session.I.photo == null) { Session.I.cachePhoto(pid).then((_) { if (mounted) setState(() {}); }); }
@@ -84,14 +84,17 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
       Text('Shift ended at ${shiftEnd == null ? '—' : DateFormat('hh:mm a').format(shiftEnd!)}. Punch out now, or tell us why you are still working.\nआपका समय पूरा हो गया – punch out करें या कारण लिखें।', textAlign: TextAlign.center, style: TextStyle(color: Theme.of(c).colorScheme.onSurfaceVariant)),
       const SizedBox(height: 16), FilledButton.icon(onPressed: () => Navigator.pop(c, 'out'), icon: const Icon(Icons.logout), label: const Text('Punch out now')), const SizedBox(height: 8),
       OutlinedButton.icon(onPressed: () => Navigator.pop(c, 'still'), icon: const Icon(Icons.timelapse), label: const Text('Still working – remind me in 1 hour')), const SizedBox(height: 14),
-      TextField(controller: reason, maxLines: 2, decoration: const InputDecoration(labelText: 'Reason for staying late (optional)', hintText: 'e.g. slab casting at site till 9 PM')), const SizedBox(height: 8),
+      TextField(controller: reason, maxLines: 2, decoration: InputDecoration(labelText: 'Reason for staying late (optional)', suffixIcon: MicButton(controller: reason), hintText: 'e.g. slab casting at site till 9 PM')), const SizedBox(height: 8),
       TextButton.icon(onPressed: () => Navigator.pop(c, 'reason'), icon: const Icon(Icons.edit_note), label: const Text('Save reason'))])));
     if (choice == 'out') { await punch(reason: reason.text.trim().isEmpty ? null : reason.text.trim()); }
     else if (choice == 'still') { await _declare('still_working'); if (reason.text.trim().isNotEmpty) await _declare('reason', reason.text.trim()); }
     else if (choice == 'reason' && reason.text.trim().isNotEmpty) { await _declare('reason', reason.text.trim()); }
   }
 
-  Future<void> play(String? ev) async { if (ev == null) return; final f = sounds[ev]; if (f == null) return; try { await player.play(UrlSource(Api.I.fileUrl(f))); } catch (_) {} }
+  /// Company sound from the server if one is set; otherwise the built-in tone that ships with the app (works offline).
+  Future<void> play(String? ev) async { if (ev == null || muted.contains(ev)) return; final f = sounds[ev];
+    try { if (f != null) { await player.play(UrlSource(Api.I.fileUrl(f))); } else { await player.play(AssetSource('sounds/$ev.wav')); } }
+    catch (_) { try { await player.play(AssetSource('sounds/$ev.wav')); } catch (_) {} } }
 
   /// Selfie → accurate GPS → punch. Works from anywhere; the place, accuracy and distance from site are recorded.
   Future<void> punch({String? reason}) async {

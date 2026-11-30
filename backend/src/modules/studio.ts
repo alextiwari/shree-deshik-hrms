@@ -1,20 +1,39 @@
-import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, OnModuleInit, Get, NotFoundException, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { config } from '../core/config';
 import { Db } from '../core/db';
 import { Audit } from '../core/audit';
 import { Files } from '../core/files';
 import { Live } from '../core/notify';
 import { AuthUser, Perm, Public, User, can, requireEmployee } from '../core/auth';
 import { idParam, pick } from '../core/validate';
-import { AUDIO_EVENTS, buildCacheManifest, wavDurationSec } from '@sdi/audio-studio';
+import { AUDIO_EVENTS, buildCacheManifest, generateToneWav, wavDurationSec } from '@sdi/audio-studio';
 import { planReminders, resolveClip } from '@sdi/notification-engine';
 import { validatePalette, toCssVars, SHREE_DESHIK_LIGHT, SHREE_DESHIK_DARK } from '@sdi/theme-builder';
 import { Calc, istDate } from './calc';
 
 @Controller()
-export class StudioController {
+export class StudioController implements OnModuleInit {
   constructor(private db: Db, private audit: Audit, private files: Files, private calc: Calc, private live: Live) {}
+
+  /** Fresh installs had no sounds at all (they came only with demo data), so nothing played. Create the built-in tones once. */
+  async onModuleInit() {
+    try {
+      const has = await this.db.one(`SELECT 1 FROM audio_assignments WHERE scope='company' LIMIT 1`); if (has) return;
+      const tones: [string, string, number[]][] = [['good_morning', 'Morning chime', [523, 659, 784]], ['good_afternoon', 'Afternoon chime', [587, 740, 880]], ['attendance_success', 'Punch-in success', [784, 1047]], ['checkout_thanks', 'Check-out thank you', [880, 698, 587]], ['attendance_reminder', 'Attendance reminder', [660, 660, 880]], ['late_alert', 'Late alert', [440, 330, 440, 330]], ['duty_ending', 'Duty ending', [698, 587, 523]], ['custom_ringtone', 'Classic ring', [880, 0, 880, 0, 880]]];
+      fs.mkdirSync(path.join(config.storageDir, 'builtin'), { recursive: true });
+      for (const [ev, title, f] of tones) {
+        if (!AUDIO_EVENTS.includes(ev as any)) continue;
+        const buf = Buffer.from(generateToneWav(f, 200)); const name = `builtin/${crypto.randomUUID()}.wav`; fs.writeFileSync(path.join(config.storageDir, name), buf);
+        const fid = (await this.db.one(`INSERT INTO files(original_name, stored_name, mime_type, size_bytes, sha256, purpose) VALUES ($1,$2,'audio/wav',$3,$4,'audio') RETURNING id`, [`${title}.wav`, name, buf.length, crypto.createHash('sha256').update(buf).digest('hex')])).id;
+        const clip = (await this.db.one(`INSERT INTO audio_clips(file_id, title, category, source, license_note, duration_sec) VALUES ($1,$2,$3,'company_recording','Built-in tone',$4) RETURNING id`, [fid, title, ev, f.length * 0.2])).id;
+        await this.db.q(`INSERT INTO audio_assignments(event_key, clip_id, scope) VALUES ($1,$2,'company')`, [ev, clip]);
+      }
+    } catch (e) { console.warn('built-in sounds not created:', (e as Error).message); }
+  }
 
   // ---------------- Audio studio (Modules 19, 20)
   @Perm('audio.manage') @Get('audio/clips') clips() { return this.db.q(`SELECT a.*, f.mime_type, f.size_bytes, e.employee_code owner_code FROM audio_clips a JOIN files f ON f.id=a.file_id LEFT JOIN employees e ON e.id=a.owner_employee_id ORDER BY a.id DESC`); }

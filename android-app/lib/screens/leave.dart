@@ -55,7 +55,7 @@ class _S extends State<LeaveScreen> {
           else { final d = await showDatePicker(context: c, firstDate: DateTime.now().subtract(const Duration(days: 30)), lastDate: DateTime.now().add(const Duration(days: 365)), initialDate: from); if (d != null) set(() => from = to = d); } }),
         if (rk == 'half_day' || rk == 'emergency') Wrap(spacing: 6, children: [for (final s in ['first_half', 'second_half']) ChoiceChip(label: Text(s.replaceAll('_', ' ')), selected: session == s, onSelected: (v) => set(() => session = v ? s : null))]),
         if (perm) Wrap(spacing: 6, children: [for (final h in [1.0, 2.0, 3.0]) ChoiceChip(label: Text('${h.toInt()} h'), selected: hours == h, onSelected: (_) => set(() => hours = h)), SizedBox(width: 110, child: TextField(keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Custom h', isDense: true), onChanged: (v) => hours = double.tryParse(v)))]),
-        const SizedBox(height: 8), TextField(controller: reason, decoration: const InputDecoration(labelText: 'Reason'), maxLines: 2),
+        const SizedBox(height: 8), TextField(controller: reason, decoration: InputDecoration(labelText: 'Reason', suffixIcon: MicButton(controller: reason)), maxLines: 2),
         TextButton.icon(onPressed: () async { final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png']); if (r?.files.single.path != null) set(() => file = File(r!.files.single.path!)); }, icon: const Icon(Icons.attach_file), label: Text(file == null ? 'Attach document (optional)' : file!.path.split('/').last)),
         FilledButton(onPressed: () async {
           try {
