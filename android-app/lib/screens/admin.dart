@@ -8,6 +8,7 @@ import '../core/theme.dart';
 import 'common.dart';
 import 'tasks.dart';
 import 'owner.dart';
+import '../core/lang.dart';
 
 /// (66) Admin section in the mobile app – shown to Super Admin, Admin/Manager, Founder, Director, Accountant, Supervisors.
 /// Everyone sees only what their rights allow (the server checks every call).
@@ -16,16 +17,16 @@ class _S extends State<AdminScreen> {
   bool can(String p) => widget.perms.contains('*') || widget.perms.contains(p);
   @override Widget build(BuildContext c) {
     final tiles = <(IconData, String, Color, Widget)>[
-      if (can('attendance.read')) (Icons.groups_2_outlined, 'Today’s team', Brand.ok, const TeamToday()),
-      (Icons.supervisor_account_outlined, 'My Team', Brand.navy2, const MyTeamPage()),
-      (Icons.task_alt, 'Tasks', Brand.orange, const TasksPage()),
-      if (can('meetings.request') || can('meetings.host')) (Icons.event_available, 'Meetings', Brand.blue, const MeetingsPage()),
-      if (can('visitors.manage') || can('meetings.host')) (Icons.room_service_outlined, 'Reception', const Color(0xFF7A3FB0), const ReceptionPage()),
-      (Icons.add_a_photo_outlined, 'Site report', Brand.warn, const SiteReportPage()),
-      (Icons.inbox_outlined, 'Approvals', Brand.orange, const ApprovalsPage()),
-      if (can('materials.read')) (Icons.inventory_2_outlined, 'Material stock', Brand.warn, MaterialsPage(canWrite: can('materials.write'))),
-      if (can('gps.view')) (Icons.location_on_outlined, 'Live locations', Brand.blue, const LivePage()),
-      if (can('employees.read')) (Icons.badge_outlined, 'Employees', Brand.navy2, EmployeesPage(canAdd: can('employees.write'), canRights: can('roles.manage'))),
+      if (can('attendance.read')) (Icons.groups_2_outlined, L.t('Today’s team'), Brand.ok, const TeamToday()),
+      (Icons.supervisor_account_outlined, L.t('My Team'), Brand.navy2, const MyTeamPage()),
+      (Icons.task_alt, L.t('Tasks'), Brand.orange, const TasksPage()),
+      if (can('meetings.request') || can('meetings.host')) (Icons.event_available, L.t('Meetings'), Brand.blue, const MeetingsPage()),
+      if (can('visitors.manage') || can('meetings.host')) (Icons.room_service_outlined, L.t('Reception'), const Color(0xFF7A3FB0), const ReceptionPage()),
+      (Icons.add_a_photo_outlined, L.t('Site report'), Brand.warn, const SiteReportPage()),
+      (Icons.inbox_outlined, L.t('Approvals'), Brand.orange, const ApprovalsPage()),
+      if (can('materials.read')) (Icons.inventory_2_outlined, L.t('Material stock'), Brand.warn, MaterialsPage(canWrite: can('materials.write'))),
+      if (can('gps.view')) (Icons.location_on_outlined, L.t('Live locations'), Brand.blue, const LivePage()),
+      if (can('employees.read')) (Icons.badge_outlined, L.t('Employees'), Brand.navy2, EmployeesPage(canAdd: can('employees.write'), canRights: can('roles.manage'))),
     ];
     return Scaffold(body: Column(children: [
       const PageTitle('Admin', sub: 'Dashboard, approvals, material, team'),

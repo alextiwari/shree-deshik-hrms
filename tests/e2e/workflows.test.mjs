@@ -570,3 +570,21 @@ test('meetings with Sir: request, no double booking, free slots, approve / resch
   const o = ok(await api('admin', 'GET', '/owner/today')); assert.ok('attendance' in o && 'important' in o && 'meetings' in o && o.greeting);
   assert.equal((await api('ravi', 'GET', '/owner/today')).status, 403);
 });
+
+test('voice assistant Shree: answers by role, does tasks & meetings, refuses what you cannot see', async () => {
+  const ask = async (who, text) => ok(await api(who, 'POST', '/assistant/ask', { text }));
+  let r = await ask('admin', 'आज कितने लोग आए?'); assert.equal(r.intent, 'attendance.count'); assert.match(r.reply, /लोग आए/);
+  r = await ask('ravi', 'आज कितने लोग आए?'); assert.match(r.reply, /access में नहीं/, 'employee cannot see company attendance');
+  r = await ask('ravi', 'मेरी छुट्टी कितनी बची है'); assert.equal(r.intent, 'me.leave');
+  r = await ask('ravi', 'मेरे task बताओ'); assert.equal(r.intent, 'me.tasks');
+  r = await ask('ravi', 'Ajay की salary कितनी है'); assert.match(r.reply, /access में नहीं/);
+  r = await ask('admin', 'Ayodhya पर कौन है'); assert.equal(r.intent, 'attendance.who');
+  r = await ask('admin', 'cement कितना बचा है'); assert.equal(r.intent, 'material');
+  r = await ask('ravi', 'cement कितना बचा है'); assert.match(r.reply, /access में नहीं/);
+  r = await ask('site', 'Ravi को task दो कि कल तक shuttering साफ़ करे'); assert.equal(r.intent, 'task.create'); assert.ok(r.action?.id);
+  const t = ok(await api('ravi', 'GET', `/tasks/${r.action.id}`)); assert.match(t.title, /shuttering/);
+  r = await ask('acc', 'कल 4 बजे Patel ji के साथ meeting लगाओ'); assert.equal(r.intent, 'meeting.create');
+  r = await ask('admin', 'blah blah'); assert.equal(r.intent, 'unknown');
+  const log = ok(await api('admin', 'GET', '/assistant/log')); assert.ok(log.length >= 10);
+  assert.equal((await api('ravi', 'GET', '/assistant/log')).status, 403);
+});

@@ -12,6 +12,7 @@ import '../core/updater.dart';
 import 'common.dart';
 import 'login.dart';
 import 'tasks.dart';
+import '../core/lang.dart';
 
 class MoreScreen extends StatefulWidget { final String? start; const MoreScreen({super.key, this.start}); @override State<MoreScreen> createState() => _S(); }
 class _S extends State<MoreScreen> {
@@ -30,7 +31,7 @@ class _S extends State<MoreScreen> {
   Future<void> _changePassword() async {
     final a = TextEditingController(), b = TextEditingController(), cc = TextEditingController();
     await showModalBottomSheet(context: context, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Text('Change password', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4), const Text('कम से कम 10 अक्षर – अक्षर और अंक दोनों', style: TextStyle(fontSize: 12.5)), const SizedBox(height: 14),
+      const Text(L.t('Change password'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4), const Text('कम से कम 10 अक्षर – अक्षर और अंक दोनों', style: TextStyle(fontSize: 12.5)), const SizedBox(height: 14),
       PasswordField(controller: a, label: 'Current password', action: TextInputAction.next), const SizedBox(height: 10),
       PasswordField(controller: b, label: 'New password', action: TextInputAction.next), const SizedBox(height: 10), PasswordField(controller: cc, label: 'Confirm new password'), const SizedBox(height: 16),
       FilledButton(onPressed: () async {
@@ -60,6 +61,12 @@ class _S extends State<MoreScreen> {
       const SizedBox(height: 12)]));
     if (m != null) { await Brand.setModeKey(m); setState(() {}); }
   }
+  Future<void> _language() async {
+    final m = await showModalBottomSheet<String>(context: context, builder: (c) => Column(mainAxisSize: MainAxisSize.min, children: [
+      for (final e in L.names.entries) ListTile(title: Text(e.value, style: const TextStyle(fontSize: 17)), trailing: L.lang.value == e.key ? const Icon(Icons.check, color: Brand.orange) : null, onTap: () => Navigator.pop(c, e.key)),
+      const SizedBox(height: 12)]));
+    if (m != null) { await L.set(m); setState(() {}); }
+  }
   Future<void> _textSize() async {
     final m = await showModalBottomSheet<double>(context: context, builder: (c) => Column(mainAxisSize: MainAxisSize.min, children: [
       for (final e in {1.0: 'Normal', 1.15: 'बड़े अक्षर (Large)', 1.3: 'बहुत बड़े अक्षर (Extra large)'}.entries) ListTile(title: Text(e.value, style: TextStyle(fontSize: 15 * e.key)), trailing: Brand.textScale.value == e.key ? const Icon(Icons.check, color: Brand.orange) : null, onTap: () => Navigator.pop(c, e.key)),
@@ -77,15 +84,16 @@ class _S extends State<MoreScreen> {
           const SizedBox(height: 4), Wrap(spacing: 6, children: [for (final p in [s.code, s.designation]) if (p != null && p.isNotEmpty) Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3), decoration: BoxDecoration(color: Colors.white.withValues(alpha: .14), borderRadius: BorderRadius.circular(20)), child: Text(p, style: const TextStyle(color: Colors.white, fontSize: 11)))])])),
       Transform.translate(offset: const Offset(0, -44), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Constrained(child: Column(children: [
         Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
-          for (final e in sections.entries) item(const {'profile': Icons.person_outline, 'documents': Icons.badge_outlined, 'assets': Icons.laptop_chromebook, 'tasks': Icons.task_alt, 'worklog': Icons.edit_note, 'sounds': Icons.music_note_outlined, 'notifications': Icons.notifications_none}[e.key]!, e.value, onTap: () => open(e.key))]))),
+          for (final e in sections.entries) item(const {'profile': Icons.person_outline, 'documents': Icons.badge_outlined, 'assets': Icons.laptop_chromebook, 'tasks': Icons.task_alt, 'worklog': Icons.edit_note, 'sounds': Icons.music_note_outlined, 'notifications': Icons.notifications_none}[e.key]!, L.t(e.value), onTap: () => open(e.key))]))),
         const SizedBox(height: 12),
         Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
-          item(Icons.dark_mode_outlined, 'Dark mode', onTap: _theme, trailing: Text(const {'dark': 'Dark', 'light': 'Light', 'time': 'By time'}[Brand.modeKey] ?? 'Auto', style: TextStyle(color: muted))),
-          item(Icons.format_size, 'Text size', onTap: _textSize, trailing: Text(Brand.textScale.value >= 1.3 ? 'Extra large' : Brand.textScale.value > 1.0 ? 'Large' : 'Normal', style: TextStyle(color: muted))),
+          item(Icons.dark_mode_outlined, L.t('Dark mode'), onTap: _theme, trailing: Text(const {'dark': 'Dark', 'light': 'Light', 'time': 'By time'}[Brand.modeKey] ?? 'Auto', style: TextStyle(color: muted))),
+          item(Icons.translate, L.t('Language'), onTap: _language, trailing: Text(L.names[L.lang.value] ?? '', style: TextStyle(color: muted))),
+          item(Icons.format_size, L.t('Text size'), onTap: _textSize, trailing: Text(Brand.textScale.value >= 1.3 ? 'Extra large' : Brand.textScale.value > 1.0 ? 'Large' : 'Normal', style: TextStyle(color: muted))),
           if (bio || fp) item(Icons.fingerprint, 'Fingerprint login', trailing: Switch(value: fp, activeColor: Brand.orange, onChanged: _toggleFingerprint)),
-          item(Icons.key_outlined, 'Change password', onTap: _changePassword),
-          item(Icons.system_update_outlined, 'Check for update', onTap: () => Updater.check(context, manual: true), trailing: Text('v${Updater.appVersion}', style: TextStyle(color: muted))),
-          item(Icons.logout, 'Log out', color: Brand.err, trailing: const SizedBox.shrink(), onTap: () async {
+          item(Icons.key_outlined, L.t('Change password'), onTap: _changePassword),
+          item(Icons.system_update_outlined, L.t('Check for update'), onTap: () => Updater.check(context, manual: true), trailing: Text('v${Updater.appVersion}', style: TextStyle(color: muted))),
+          item(Icons.logout, L.t('Log out'), color: Brand.err, trailing: const SizedBox.shrink(), onTap: () async {
             final all = await showDialog<String>(context: c, builder: (c) => AlertDialog(title: const Text('Log out?'), content: const Text('Keep your photo and fingerprint login on this phone for next time?'), actions: [
               TextButton(onPressed: () => Navigator.pop(c, 'all'), child: const Text('Remove everything')), FilledButton(onPressed: () => Navigator.pop(c, 'keep'), child: const Text('Keep & log out'))]));
             if (all == null) return; await Tracker.I.stop(); await Reminders.cancelPunchOutAlarms(); await Api.I.setToken(null); if (all == 'all') { await Session.I.disableFingerprint(); await Session.I.forget(); }
