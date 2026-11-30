@@ -34,7 +34,7 @@ class SdiApp extends StatelessWidget {
           final mq = MediaQuery.of(c);
           // Keep every screen and bottom sheet above the phone's own navigation buttons / gesture bar (Android 15 draws apps edge-to-edge)
           return ColoredBox(color: Theme.of(c).colorScheme.surface, child: SafeArea(top: false, left: false, right: false, maintainBottomViewPadding: true,
-            child: MediaQuery(data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear((mq.textScaler.scale(1) * k).clamp(0.8, 1.6))), child: child!))); }),
+            child: Builder(builder: (c2) => MediaQuery(data: MediaQuery.of(c2).copyWith(textScaler: TextScaler.linear((mq.textScaler.scale(1) * k).clamp(0.8, 1.6))), child: child!)))); }),
         // A saved token opens the app directly; returning users without a token see their photo + fingerprint login.
         home: Api.I.token == null ? const LoginScreen() : const Shell())));
 }
