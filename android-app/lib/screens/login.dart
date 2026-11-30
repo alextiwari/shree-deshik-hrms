@@ -4,6 +4,7 @@ import '../core/session.dart';
 import '../core/theme.dart';
 import 'common.dart';
 import 'onboarding.dart';
+import '../core/lang.dart';
 
 /// Login: first time → Employee ID + password. Next time → "Namaste, <name>" with photo + fingerprint, or password.
 class LoginScreen extends StatefulWidget { const LoginScreen({super.key}); @override State<LoginScreen> createState() => _S(); }
@@ -79,14 +80,14 @@ class _S extends State<LoginScreen> {
             if (s.fingerprintOn) ...[const SizedBox(height: 18),
               InkWell(borderRadius: BorderRadius.circular(26), onTap: busy ? null : fingerprint, child: Container(width: 78, height: 78, decoration: BoxDecoration(color: Brand.orange.withValues(alpha: .12), borderRadius: BorderRadius.circular(26)), child: const Icon(Icons.fingerprint, size: 46, color: Brand.orange))),
               const SizedBox(height: 8), const Text('Touch to login with fingerprint', style: TextStyle(fontWeight: FontWeight.w700)),
-              Text('या Face unlock / phone lock से', style: TextStyle(fontSize: 11.5, color: t.colorScheme.onSurfaceVariant)),
+              Text(L.t('या Face unlock / phone lock से'), style: TextStyle(fontSize: 11.5, color: t.colorScheme.onSurfaceVariant)),
               const SizedBox(height: 14), Row(children: [const Expanded(child: Divider()), Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text('OR', style: TextStyle(fontSize: 11, color: t.colorScheme.onSurfaceVariant))), const Expanded(child: Divider())])],
           ])),
         ] else ...[const SizedBox(height: 24), const Text('Welcome 👋', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-          Text('अपनी Employee ID / email से login करें', style: TextStyle(color: t.colorScheme.onSurfaceVariant)), const SizedBox(height: 18),
+          Text(L.t('अपनी Employee ID / email से login करें'), style: TextStyle(color: t.colorScheme.onSurfaceVariant)), const SizedBox(height: 18),
           TextField(controller: id, textInputAction: TextInputAction.next, autocorrect: false, decoration: const InputDecoration(labelText: 'Employee ID or email', hintText: 'SDI-0004', prefixIcon: Icon(Icons.badge_outlined))), const SizedBox(height: 12)],
         Transform.translate(offset: Offset(0, returning ? -24 : 0), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          PasswordField(controller: pw, label: returning ? 'Password डालें' : 'Password', action: TextInputAction.done, onSubmit: login),
+          PasswordField(controller: pw, label: returning ? L.t('Password डालें') : 'Password', action: TextInputAction.done, onSubmit: login),
           Align(alignment: Alignment.centerRight, child: TextButton(onPressed: forgot, child: const Text('Forgot password?'))),
           FilledButton(onPressed: busy ? null : login, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Text(busy ? 'Please wait…' : 'Login'), if (!busy) ...[const SizedBox(width: 8), const Icon(Icons.arrow_forward, size: 19)]])),
           if (returning) TextButton(onPressed: () => setState(() { switched = true; id.clear(); pw.clear(); }), child: Text('Not ${(s.name ?? '').split(' ').first}? Switch account')),

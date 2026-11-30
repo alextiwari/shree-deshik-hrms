@@ -5,6 +5,7 @@ import '../core/session.dart';
 import '../core/theme.dart';
 import 'common.dart';
 import 'shell.dart';
+import '../core/lang.dart';
 
 /// After login: (1) change the temporary password, (2) profile photo, (3) fingerprint login, (4) location consent.
 /// Steps already done are skipped; when nothing is left the app opens.
@@ -48,24 +49,24 @@ class _S extends State<Onboarding> {
       Text(sub, textAlign: TextAlign.center, style: TextStyle(color: muted, height: 1.4)), const SizedBox(height: 22), ...body]))));
 
     if (mustChange) {
-      return page(Icons.key_rounded, Brand.orange, 'FIRST LOGIN · STEP 1', 'Set your own password', 'HR ने जो temporary password दिया है, उसे बदलकर अपना password बनाइए। कम से कम 10 अक्षर – अक्षर और अंक दोनों।', [
+      return page(Icons.key_rounded, Brand.orange, 'FIRST LOGIN · STEP 1', 'Set your own password', L.t('HR ने जो temporary password दिया है, उसे बदलकर अपना password बनाइए। कम से कम 10 अक्षर – अक्षर और अंक दोनों।'), [
         if (password == null) ...[PasswordField(controller: cur, label: 'Temporary password', action: TextInputAction.next), const SizedBox(height: 10)],
         PasswordField(controller: n1, label: 'New password', action: TextInputAction.next), const SizedBox(height: 10), PasswordField(controller: n2, label: 'Confirm new password', onSubmit: changePw), const SizedBox(height: 18),
         FilledButton(onPressed: busy ? null : changePw, child: Text(busy ? 'Saving…' : 'Save password'))]);
     }
     if (needPhoto) {
-      return page(Icons.face_retouching_natural, Brand.blue, 'PROFILE PHOTO', 'Take your profile photo', 'यह photo HR / Admin system में आपकी profile पर और login screen पर दिखेगी। सामने वाले camera से साफ़ photo लें।', [
+      return page(Icons.face_retouching_natural, Brand.blue, 'PROFILE PHOTO', 'Take your profile photo', L.t('यह photo HR / Admin system में आपकी profile पर और login screen पर दिखेगी। सामने वाले camera से साफ़ photo लें।'), [
         FilledButton.icon(onPressed: busy ? null : takePhoto, icon: const Icon(Icons.photo_camera_front), label: Text(busy ? 'Uploading…' : 'Add photo')),
         TextButton(onPressed: () { setState(() => needPhoto = false); _maybeDone(); }, child: const Text('Later'))]);
     }
     if (needBio) {
-      return page(Icons.fingerprint, Brand.orange, 'FASTER LOGIN', 'Login with fingerprint?', 'हर बार password डालने की ज़रूरत नहीं। Password भूल जाएँ तो fingerprint से नया password बना सकेंगे।', [
+      return page(Icons.fingerprint, Brand.orange, 'FASTER LOGIN', 'Login with fingerprint?', L.t('हर बार password डालने की ज़रूरत नहीं। Password भूल जाएँ तो fingerprint से नया password बना सकेंगे।'), [
         if (Session.I.photo != null) Center(child: Padding(padding: const EdgeInsets.only(bottom: 18), child: Avatar(name: Session.I.name ?? '', file: Session.I.photo, size: 84, ring: Brand.orange))),
         FilledButton.icon(onPressed: busy ? null : enableBio, icon: const Icon(Icons.fingerprint), label: const Text('Turn on fingerprint login')),
         TextButton(onPressed: () { setState(() => bioAsked = true); _maybeDone(); }, child: const Text('Not now'))]);
     }
     if (needConsent) {
-      return page(Icons.location_on_rounded, Brand.ok, 'LOCATION', 'Allow location for attendance', 'Punch in / out के समय आपकी सही location दर्ज होगी, और सिर्फ़ punch in से punch out तक काम के दौरान location share होगी। आप इसे कभी भी बंद कर सकते हैं (Me → Profile)।', [
+      return page(Icons.location_on_rounded, Brand.ok, 'LOCATION', 'Allow location for attendance', L.t('Punch in / out के समय आपकी सही location दर्ज होगी, और सिर्फ़ punch in से punch out तक काम के दौरान location share होगी। आप इसे कभी भी बंद कर सकते हैं (Me → Profile)।'), [
         FilledButton.icon(onPressed: busy ? null : consent, icon: const Icon(Icons.check), label: const Text('I agree – allow')),
         TextButton(onPressed: () { setState(() => needConsent = false); _maybeDone(); }, child: const Text('Not now'))]);
     }

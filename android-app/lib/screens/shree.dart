@@ -7,6 +7,7 @@ import 'common.dart';
 import 'tasks.dart';
 import 'owner.dart';
 import 'admin.dart';
+import '../core/lang.dart';
 
 /// (90) Voice assistant "Shree": press the button, speak (Hindi / English), Shree answers in voice and text —
 /// always with the asking person's own rights.
@@ -27,7 +28,7 @@ class _ShreeState extends State<ShreeChat> {
   bool listening = false, thinking = false, speak = true; String partial = '';
   static const examples = ['आज कितने लोग आए?', 'Ayodhya पर कौन है?', 'मेरे task बताओ', 'मेरी छुट्टी कितनी बची है?', 'आज की meetings', 'Sanjan पर cement कितना है?'];
 
-  @override void initState() { super.initState(); _initTts(); msgs.add({'me': false, 'text': 'नमस्ते! मैं Shree हूँ 🙏 Mic दबाकर बोलिए या लिखिए।'}); }
+  @override void initState() { super.initState(); _initTts(); msgs.add({'me': false, 'text': L.t('नमस्ते! मैं Shree हूँ 🙏 Mic दबाकर बोलिए या लिखिए।')}); }
   @override void dispose() { _stt.cancel(); _tts.stop(); super.dispose(); }
   Future<void> _initTts() async {
     if (_ttsReady) return;
@@ -42,7 +43,7 @@ class _ShreeState extends State<ShreeChat> {
     await _tts.stop();
     try {
       if (!_ready) _ready = await _stt.initialize(onStatus: (s) { if (s == 'done' || s == 'notListening') { if (mounted && listening) { setState(() => listening = false); if (partial.trim().isNotEmpty) { final q = partial; partial = ''; send(q); } } } }, onError: (_) { if (mounted) setState(() => listening = false); });
-      if (!_ready) { if (mounted) toast(context, 'Microphone की permission दें', error: true); return; }
+      if (!_ready) { if (mounted) toast(context, L.t('Microphone की permission दें'), error: true); return; }
       setState(() { listening = true; partial = ''; });
       await _stt.listen(onResult: (r) { if (mounted) setState(() => partial = r.recognizedWords); }, localeId: 'hi_IN', listenFor: const Duration(seconds: 20), pauseFor: const Duration(seconds: 3),
         listenOptions: SpeechListenOptions(partialResults: true, listenMode: ListenMode.confirmation, cancelOnError: true));
@@ -73,21 +74,21 @@ class _ShreeState extends State<ShreeChat> {
     return Column(children: [
       Container(padding: const EdgeInsets.fromLTRB(16, 14, 8, 10), decoration: const BoxDecoration(gradient: LinearGradient(colors: [Brand.navy, Brand.navy3]), borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
         child: Row(children: [const CircleAvatar(backgroundColor: Brand.orange, child: Icon(Icons.graphic_eq, color: Colors.white)), const SizedBox(width: 10),
-          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Shree', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)), Text('आपकी assistant', style: TextStyle(color: Colors.white70, fontSize: 12))])),
-          IconButton(tooltip: speak ? 'आवाज़ बंद' : 'आवाज़ चालू', icon: Icon(speak ? Icons.volume_up : Icons.volume_off, color: Colors.white), onPressed: () { setState(() => speak = !speak); if (!speak) _tts.stop(); }),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Shree', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)), Text(L.t('आपकी assistant'), style: TextStyle(color: Colors.white70, fontSize: 12))])),
+          IconButton(tooltip: speak ? L.t('आवाज़ बंद') : L.t('आवाज़ चालू'), icon: Icon(speak ? Icons.volume_up : Icons.volume_off, color: Colors.white), onPressed: () { setState(() => speak = !speak); if (!speak) _tts.stop(); }),
           IconButton(icon: const Icon(Icons.close, color: Colors.white), onPressed: () => Navigator.pop(c))])),
       Expanded(child: ListView(controller: scroll, padding: const EdgeInsets.all(12), children: [
         for (final m in msgs) Align(alignment: m['me'] == true ? Alignment.centerRight : Alignment.centerLeft, child: Container(
           constraints: BoxConstraints(maxWidth: MediaQuery.of(c).size.width * .8), margin: const EdgeInsets.symmetric(vertical: 4), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(color: m['me'] == true ? Brand.orange : t.colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(16)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${m['text']}', style: TextStyle(fontSize: 15.5, color: m['me'] == true ? Colors.white : null)),
-            if (m['action'] is Map && (m['action'] as Map)['type'] != null) TextButton(onPressed: () => _act(m['action'] as Map), child: const Text('खोलें →'))]))),
-        if (thinking) const Align(alignment: Alignment.centerLeft, child: Padding(padding: EdgeInsets.all(8), child: Text('Shree सोच रही है…', style: TextStyle(fontStyle: FontStyle.italic)))),
-        if (listening) Align(alignment: Alignment.centerRight, child: Padding(padding: const EdgeInsets.all(8), child: Text(partial.isEmpty ? 'सुन रही हूँ…' : partial, style: const TextStyle(color: Brand.orange, fontWeight: FontWeight.w700)))),
+            if (m['action'] is Map && (m['action'] as Map)['type'] != null) TextButton(onPressed: () => _act(m['action'] as Map), child: Text(L.t('खोलें →')))]))),
+        if (thinking) Align(alignment: Alignment.centerLeft, child: Padding(padding: EdgeInsets.all(8), child: Text(L.t('Shree सोच रही है…'), style: TextStyle(fontStyle: FontStyle.italic)))),
+        if (listening) Align(alignment: Alignment.centerRight, child: Padding(padding: const EdgeInsets.all(8), child: Text(partial.isEmpty ? L.t('सुन रही हूँ…') : partial, style: const TextStyle(color: Brand.orange, fontWeight: FontWeight.w700)))),
         if (msgs.length <= 1) Padding(padding: const EdgeInsets.only(top: 12), child: Wrap(spacing: 6, runSpacing: 6, children: [for (final e in examples) ActionChip(label: Text(e), onPressed: () => send(e))])),
       ])),
       SafeArea(top: false, child: Padding(padding: EdgeInsets.fromLTRB(10, 6, 10, MediaQuery.of(c).viewInsets.bottom + 8), child: Row(children: [
-        Expanded(child: TextField(controller: input, textInputAction: TextInputAction.send, onSubmitted: send, decoration: const InputDecoration(hintText: 'लिखें…', isDense: true))),
+        Expanded(child: TextField(controller: input, textInputAction: TextInputAction.send, onSubmitted: send, decoration: InputDecoration(hintText: L.t('लिखें…'), isDense: true))),
         const SizedBox(width: 6),
         IconButton(icon: const Icon(Icons.send, color: Brand.blue), onPressed: () => send(input.text)),
         GestureDetector(onTap: listen, child: AnimatedContainer(duration: const Duration(milliseconds: 250), width: listening ? 64 : 56, height: listening ? 64 : 56,

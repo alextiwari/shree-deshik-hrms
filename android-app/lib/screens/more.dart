@@ -32,7 +32,7 @@ class _S extends State<MoreScreen> {
   Future<void> _changePassword() async {
     final a = TextEditingController(), b = TextEditingController(), cc = TextEditingController();
     await showModalBottomSheet(context: context, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(L.t('Change password'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4), const Text('कम से कम 10 अक्षर – अक्षर और अंक दोनों', style: TextStyle(fontSize: 12.5)), const SizedBox(height: 14),
+      Text(L.t('Change password'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4), Text(L.t('कम से कम 10 अक्षर – अक्षर और अंक दोनों'), style: TextStyle(fontSize: 12.5)), const SizedBox(height: 14),
       PasswordField(controller: a, label: 'Current password', action: TextInputAction.next), const SizedBox(height: 10),
       PasswordField(controller: b, label: 'New password', action: TextInputAction.next), const SizedBox(height: 10), PasswordField(controller: cc, label: 'Confirm new password'), const SizedBox(height: 16),
       FilledButton(onPressed: () async {
@@ -70,7 +70,7 @@ class _S extends State<MoreScreen> {
   }
   Future<void> _textSize() async {
     final m = await showModalBottomSheet<double>(context: context, builder: (c) => Column(mainAxisSize: MainAxisSize.min, children: [
-      for (final e in {1.0: 'Normal', 1.15: 'बड़े अक्षर (Large)', 1.3: 'बहुत बड़े अक्षर (Extra large)'}.entries) ListTile(title: Text(e.value, style: TextStyle(fontSize: 15 * e.key)), trailing: Brand.textScale.value == e.key ? const Icon(Icons.check, color: Brand.orange) : null, onTap: () => Navigator.pop(c, e.key)),
+      for (final e in {1.0: 'Normal', 1.15: L.t('बड़े अक्षर (Large)'), 1.3: L.t('बहुत बड़े अक्षर (Extra large)')}.entries) ListTile(title: Text(e.value, style: TextStyle(fontSize: 15 * e.key)), trailing: Brand.textScale.value == e.key ? const Icon(Icons.check, color: Brand.orange) : null, onTap: () => Navigator.pop(c, e.key)),
       const SizedBox(height: 12)]));
     if (m != null) { await Brand.setTextScale(m); setState(() {}); }
   }
@@ -113,14 +113,14 @@ class _S extends State<MoreScreen> {
         SwitchListTile(title: const Text('Share location during work sessions'), subtitle: const Text('Only between punch-in and punch-out. You can withdraw anytime.'), value: consent, onChanged: (v) async { await Api.I.post('/me/gps-consent', {'granted': v}); if (!v) await Tracker.I.stop(); reload(); }),
         OutlinedButton(onPressed: () => _editProfile(c, p, reload), child: const Text('Update my contact details'))]); });
       case 'documents': return Loader<List>(load: () async => List.from(await Api.I.get('/me/documents')), builder: (c, d, reload) => ListView(padding: const EdgeInsets.all(8), children: [
-        const Padding(padding: EdgeInsets.all(8), child: Text('Aadhaar, PAN, bank passbook, certificates – photo या PDF upload करें। Admin check करके ✔ verify करेंगे।', style: TextStyle(fontSize: 12.5))),
+        Padding(padding: EdgeInsets.all(8), child: Text(L.t('Aadhaar, PAN, bank passbook, certificates – photo या PDF upload करें। Admin check करके ✔ verify करेंगे।'), style: TextStyle(fontSize: 12.5))),
         for (final x in d) ListTile(leading: Icon(x['status'] == 'verified' ? Icons.verified : x['status'] == 'rejected' ? Icons.cancel_outlined : Icons.hourglass_top, color: x['status'] == 'verified' ? Brand.ok : x['status'] == 'rejected' ? Brand.err : Brand.warn),
           title: Text(x['doc_type'].toString().replaceAll('_', ' ')), subtitle: Text('${x['original_name'] ?? ''}\n${x['status'] == 'verified' ? 'Verified ✓' : x['status'] == 'rejected' ? 'Rejected – ${x['remarks'] ?? 'upload again'}' : 'Waiting for verification'}'), isThreeLine: true),
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 8, children: [for (final t in const {'aadhaar': 'Aadhaar', 'pan': 'PAN card', 'bank_passbook': 'Bank passbook / cheque', 'photo_id': 'Driving licence / Voter ID', 'education': 'Education certificate', 'other': 'Other'}.entries)
           ActionChip(avatar: const Icon(Icons.upload_file, size: 18), label: Text(t.value), onPressed: () async {
             final src = await showModalBottomSheet<String>(context: c, builder: (c) => Column(mainAxisSize: MainAxisSize.min, children: [
-              ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('Camera से photo'), onTap: () => Navigator.pop(c, 'camera')),
+              ListTile(leading: const Icon(Icons.photo_camera_outlined), title: Text(L.t('Camera से photo')), onTap: () => Navigator.pop(c, 'camera')),
               ListTile(leading: const Icon(Icons.folder_open), title: const Text('Gallery / PDF file'), onTap: () => Navigator.pop(c, 'file')), const SizedBox(height: 10)]));
             if (src == null) return; String? path;
             if (src == 'camera') { path = (await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1600))?.path; }
@@ -137,8 +137,8 @@ class _S extends State<MoreScreen> {
         ListTile(leading: const Icon(Icons.add), title: const Text('Add today’s work'), onTap: () => _addLog(c, reload)),
         for (final l in d) ListTile(title: Text(l['title']), subtitle: Text('${dmy(l['log_date'])} · ${l['activity_type'].toString().replaceAll('_', ' ')}${l['hours'] != null ? ' · ${l['hours']} h' : ''}'), trailing: chip(l['status']))]));
       case 'sounds': return Loader<Map>(load: () async => Map.from(await Api.I.get('/me/audio')), builder: (c, a, reload) { final lib = a['library'] as List; return ListView(padding: const EdgeInsets.all(8), children: [
-        Card(child: ListTile(leading: const Icon(Icons.alarm, color: Brand.orange), title: const Text('Test punch-out alarm'), subtitle: const Text('5 सेकंड में alarm बजेगा – आवाज़ चेक करें'),
-          trailing: FilledButton(onPressed: () async { await Reminders.testAlarm(); if (c.mounted) toast(c, '5 सेकंड रुकिए… alarm बजेगा'); }, child: const Text('Test')))),
+        Card(child: ListTile(leading: const Icon(Icons.alarm, color: Brand.orange), title: const Text('Test punch-out alarm'), subtitle: Text(L.t('5 सेकंड में alarm बजेगा – आवाज़ चेक करें')),
+          trailing: FilledButton(onPressed: () async { await Reminders.testAlarm(); if (c.mounted) toast(c, L.t('5 सेकंड रुकिए… alarm बजेगा')); }, child: const Text('Test')))),
         Padding(padding: const EdgeInsets.all(8), child: Text('${a['note']}\nअगर आवाज़ न आए: phone का volume, “Do not disturb” बंद, और Settings → Apps → SDI HRMS → Notifications → Punch-out alarm → Sound चालू करें।', style: const TextStyle(fontSize: 12))),
         for (final e in a['events'] as List) ListTile(title: Text(e['event_key'].toString().replaceAll('_', ' ')), subtitle: Text(e['muted'] == true ? 'muted' : (lib.where((l) => l['id'] == e['clip_id']).map((l) => l['title']).firstOrNull ?? 'system default')),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [

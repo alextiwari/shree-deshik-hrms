@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:google_mlkit_translation/google_mlkit_translation.dart';
 import '../core/theme.dart';
+import '../core/lang.dart';
 
 final _inr = NumberFormat.currency(locale: 'en_IN', symbol: '₹ ', decimalDigits: 0);
 String inr(dynamic v) => v == null ? '—' : _inr.format(num.tryParse(v.toString()) ?? 0);
@@ -116,7 +117,7 @@ Future<void> voiceType(BuildContext context, TextEditingController c) async {
 }
 class MicButton extends StatelessWidget {
   final TextEditingController controller; const MicButton({super.key, required this.controller});
-  @override Widget build(BuildContext context) => IconButton(icon: const Icon(Icons.mic_none_rounded, color: Brand.orange), tooltip: 'बोलकर लिखें', onPressed: () => voiceType(context, controller));
+  @override Widget build(BuildContext context) => IconButton(icon: const Icon(Icons.mic_none_rounded, color: Brand.orange), tooltip: L.t('बोलकर लिखें'), onPressed: () => voiceType(context, controller));
 }
 class _VoiceSheet extends StatefulWidget { const _VoiceSheet(); @override State<_VoiceSheet> createState() => _VoiceState(); }
 class _VoiceState extends State<_VoiceSheet> {
@@ -134,8 +135,8 @@ class _VoiceState extends State<_VoiceSheet> {
     setState(() { error = ''; });
     try {
       if (!_sttReady) _sttReady = await _stt.initialize(onStatus: (s) { if (mounted && (s == 'done' || s == 'notListening')) { setState(() => listening = false); if (_sttLang == 'hi_en' && english.isEmpty) _translate(); } },
-        onError: (e) { if (mounted) setState(() { listening = false; if (e.errorMsg != 'error_no_match' && e.errorMsg != 'error_speech_timeout') error = 'आवाज़ समझ नहीं आई – फिर से बोलिए'; }); });
-      if (!_sttReady) { setState(() => error = 'Voice typing चालू नहीं हो पाया। Microphone की permission दें, और phone में Google app होना चाहिए।'); return; }
+        onError: (e) { if (mounted) setState(() { listening = false; if (e.errorMsg != 'error_no_match' && e.errorMsg != 'error_speech_timeout') error = L.t('आवाज़ समझ नहीं आई – फिर से बोलिए'); }); });
+      if (!_sttReady) { setState(() => error = L.t('Voice typing चालू नहीं हो पाया। Microphone की permission दें, और phone में Google app होना चाहिए।')); return; }
       await _stt.listen(onResult: (r) { if (mounted) setState(() => words = r.recognizedWords); }, localeId: _sttLang == 'hi_en' ? 'hi_IN' : _sttLang, listenFor: const Duration(seconds: 60), pauseFor: const Duration(seconds: 5),
         listenOptions: SpeechListenOptions(partialResults: true, listenMode: ListenMode.dictation, cancelOnError: true));
       if (mounted) setState(() => listening = true);
@@ -145,21 +146,21 @@ class _VoiceState extends State<_VoiceSheet> {
   @override Widget build(BuildContext c) {
     final t = Theme.of(c);
     return Padding(padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, children: [
-      Text(listening ? 'बोलिए… सुन रहा हूँ' : 'बोलकर लिखें', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)), const SizedBox(height: 10),
+      Text(listening ? L.t('बोलिए… सुन रहा हूँ') : L.t('बोलकर लिखें'), style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)), const SizedBox(height: 10),
       Wrap(spacing: 8, children: [for (final e in langs.entries) ChoiceChip(label: Text(e.value), selected: _sttLang == e.key, onSelected: (_) { _sttLang = e.key; _restart(); })]),
       const SizedBox(height: 16),
       GestureDetector(onTap: listening ? () => _stt.stop() : _restart, child: AnimatedContainer(duration: const Duration(milliseconds: 300), width: listening ? 92 : 80, height: listening ? 92 : 80,
         decoration: BoxDecoration(shape: BoxShape.circle, color: listening ? Brand.orange : t.colorScheme.surfaceContainerHighest, boxShadow: listening ? [BoxShadow(color: Brand.orange.withValues(alpha: .4), blurRadius: 24, spreadRadius: 4)] : null),
         child: Icon(listening ? Icons.mic : Icons.mic_none, size: 40, color: listening ? Colors.white : Brand.orange))),
-      const SizedBox(height: 6), Text(listening ? 'रुकने के लिए mic दबाएँ' : 'फिर बोलने के लिए mic दबाएँ', style: TextStyle(fontSize: 12, color: t.colorScheme.onSurfaceVariant)),
+      const SizedBox(height: 6), Text(listening ? L.t('रुकने के लिए mic दबाएँ') : L.t('फिर बोलने के लिए mic दबाएँ'), style: TextStyle(fontSize: 12, color: t.colorScheme.onSurfaceVariant)),
       const SizedBox(height: 14),
       Container(width: double.infinity, constraints: const BoxConstraints(minHeight: 70), padding: const EdgeInsets.all(12), decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: t.dividerColor)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(words.isEmpty ? (error.isEmpty ? '…' : error) : words, style: TextStyle(fontSize: 16, color: words.isEmpty && error.isNotEmpty ? Brand.err : null)),
-          if (_sttLang == 'hi_en' && (english.isNotEmpty || translating)) ...[const Divider(), Text(translating ? 'English में बदल रहा हूँ…' : english, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Brand.blue))],
+          if (_sttLang == 'hi_en' && (english.isNotEmpty || translating)) ...[const Divider(), Text(translating ? L.t('English में बदल रहा हूँ…') : english, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Brand.blue))],
           if (words.isNotEmpty && error.isNotEmpty) Text(error, style: const TextStyle(color: Brand.err, fontSize: 12))])),
       const SizedBox(height: 14),
       Row(children: [Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel'))), const SizedBox(width: 10),
-        Expanded(child: FilledButton.icon(onPressed: words.isEmpty || translating ? null : () async { await _stt.stop(); if (_sttLang == 'hi_en') { if (english.isEmpty) await _translate(); if (!c.mounted) return; Navigator.pop(c, english.isEmpty ? words : english); } else { if (c.mounted) Navigator.pop(c, words); } }, icon: const Icon(Icons.check), label: const Text('लिख दो')))]),
+        Expanded(child: FilledButton.icon(onPressed: words.isEmpty || translating ? null : () async { await _stt.stop(); if (_sttLang == 'hi_en') { if (english.isEmpty) await _translate(); if (!c.mounted) return; Navigator.pop(c, english.isEmpty ? words : english); } else { if (c.mounted) Navigator.pop(c, words); } }, icon: const Icon(Icons.check), label: Text(L.t('लिख दो'))))]),
     ]));
   }
 }
