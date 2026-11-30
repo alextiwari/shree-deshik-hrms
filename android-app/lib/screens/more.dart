@@ -31,7 +31,7 @@ class _S extends State<MoreScreen> {
   Future<void> _changePassword() async {
     final a = TextEditingController(), b = TextEditingController(), cc = TextEditingController();
     await showModalBottomSheet(context: context, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Text(L.t('Change password'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4), const Text('कम से कम 10 अक्षर – अक्षर और अंक दोनों', style: TextStyle(fontSize: 12.5)), const SizedBox(height: 14),
+      Text(L.t('Change password'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4), const Text('कम से कम 10 अक्षर – अक्षर और अंक दोनों', style: TextStyle(fontSize: 12.5)), const SizedBox(height: 14),
       PasswordField(controller: a, label: 'Current password', action: TextInputAction.next), const SizedBox(height: 10),
       PasswordField(controller: b, label: 'New password', action: TextInputAction.next), const SizedBox(height: 10), PasswordField(controller: cc, label: 'Confirm new password'), const SizedBox(height: 16),
       FilledButton(onPressed: () async {
