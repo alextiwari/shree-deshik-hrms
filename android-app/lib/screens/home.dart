@@ -10,6 +10,7 @@ import '../core/reminders.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
 import 'common.dart';
+import 'tasks.dart';
 
 class HomeScreen extends StatefulWidget { final void Function(int, [String?]) go; const HomeScreen({super.key, required this.go}); @override State<HomeScreen> createState() => _S(); }
 class _S extends State<HomeScreen> with WidgetsBindingObserver {
@@ -206,7 +207,8 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
           tile(Icons.flight_takeoff, 'Apply leave', Brand.orange, () => widget.go(2, 'full_day')), tile(Icons.timer_outlined, 'Permission', Brand.blue, () => widget.go(2, 'hourly')),
           tile(Icons.emergency_outlined, 'Emergency', Brand.err, () => widget.go(2, 'emergency')), tile(Icons.receipt_long, 'Add expense', Brand.ok, () => widget.go(3, 'new')),
           tile(Icons.description_outlined, 'Payslips', Brand.blue, () => widget.go(3, 'payslips')), tile(Icons.laptop_chromebook, 'My assets', Brand.warn, () => widget.go(4, 'assets')),
-          tile(Icons.edit_note, 'Work log', Brand.orange, () => widget.go(4, 'worklog')), tile(Icons.edit_calendar, 'Correction', Brand.ok, () => widget.go(1, 'correction'))]))),
+          tile(Icons.edit_note, 'Work log', Brand.orange, () => widget.go(4, 'worklog')), tile(Icons.edit_calendar, 'Correction', Brand.ok, () => widget.go(1, 'correction')),
+          tile(Icons.task_alt, 'Tasks', Brand.navy2, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksPage()))), tile(Icons.add_a_photo_outlined, 'Site report', Brand.warn, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SiteReportPage())))]))),
         if (sum != null) ...[const SizedBox(height: 14), Section('${DateFormat('MMMM').format(DateTime.now())} summary', action: 'View all', onAction: () => widget.go(1)),
           Card(child: Padding(padding: const EdgeInsets.all(12), child: Row(children: [stat('${sum['present'] ?? 0}', 'Present', Brand.ok), const SizedBox(width: 8), stat('${sum['late'] ?? 0}', 'Late', Brand.warn), const SizedBox(width: 8), stat('${sum['on_leave'] ?? 0}', 'Leave', Brand.blue), const SizedBox(width: 8), stat('${sum['absent'] ?? 0}', 'Absent', Brand.err)])))],
         for (final x in ann.take(3)) ...[const SizedBox(height: 12), Card(child: Padding(padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [const IconBox(Icons.campaign_outlined, Brand.orange, size: 40), const SizedBox(width: 12),

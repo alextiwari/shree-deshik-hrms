@@ -78,14 +78,16 @@ export class Approvals {
     return this.db.tx(async c => {
       const t = (await c.query('SELECT * FROM approval_tasks WHERE id=$1 FOR UPDATE', [taskId])).rows[0];
       if (!t) throw new NotFoundException('Approval task not found');
-      const override = user.permissions.includes('*') && t.approver_user_id !== user.userId;
-      if (t.approver_user_id !== user.userId && !override) throw new ForbiddenException('This approval is assigned to someone else');
+      // (33) a delegate approves for someone on leave
+      const delegate = t.approver_user_id !== user.userId && !!(await c.query(`SELECT 1 FROM approval_delegations WHERE from_user=$1 AND to_user=$2 AND revoked_at IS NULL AND (now() AT TIME ZONE 'Asia/Kolkata')::date BETWEEN from_date AND to_date`, [t.approver_user_id, user.userId])).rows[0];
+      const override = user.permissions.includes('*') && t.approver_user_id !== user.userId && !delegate;
+      if (t.approver_user_id !== user.userId && !override && !delegate) throw new ForbiddenException('This approval is assigned to someone else');
       if (t.status !== 'pending') throw new BadRequestException(`This approval is already ${t.status}`);
       if (decision === 'reject' && !comment) throw new BadRequestException('A comment is required when rejecting');
       const h = this.handlers.get(t.request_type); if (!h) throw new BadRequestException('Unknown request type');
       // lock all tasks of the request to serialize parallel decisions
       await c.query('SELECT id FROM approval_tasks WHERE request_type=$1 AND request_id=$2 FOR UPDATE', [t.request_type, t.request_id]);
-      await c.query(`UPDATE approval_tasks SET status=$2, comment=$3, decided_at=now() WHERE id=$1`, [taskId, decision === 'approve' ? 'approved' : 'rejected', (override ? '[Super Admin override] ' : '') + (comment ?? '')]);
+      await c.query(`UPDATE approval_tasks SET status=$2, comment=$3, decided_at=now() WHERE id=$1`, [taskId, decision === 'approve' ? 'approved' : 'rejected', (override ? '[Super Admin override] ' : delegate ? `[Delegate: ${user.email}] ` : '') + (comment ?? '')]);
       const info = await h.title(t.request_id, c);
       const empUser = await this.notify.userOfEmployee(info.employee_id, c);
       let final: 'approved' | 'rejected' | null = null;
@@ -113,9 +115,21 @@ export class Approvals {
   }
 
   async inbox(user: AuthUser, status = 'pending') {
-    const tasks = await this.db.q(`SELECT t.* FROM approval_tasks t WHERE t.approver_user_id=$1 AND t.status=$2 ORDER BY t.created_at DESC LIMIT 200`, [user.userId, status]);
+    // own approvals + those of people who delegated to me (33)
+    const tasks = await this.db.q(`SELECT t.*, (t.approver_user_id <> $1) delegated, du.email delegated_from FROM approval_tasks t LEFT JOIN users du ON du.id=t.approver_user_id AND t.approver_user_id <> $1
+      WHERE t.status=$2 AND (t.approver_user_id=$1 OR t.approver_user_id IN (SELECT from_user FROM approval_delegations WHERE to_user=$1 AND revoked_at IS NULL AND (now() AT TIME ZONE 'Asia/Kolkata')::date BETWEEN from_date AND to_date))
+      ORDER BY t.created_at DESC LIMIT 200`, [user.userId, status]);
     const out = [];
-    for (const t of tasks) { const h = this.handlers.get(t.request_type); if (!h) continue; out.push({ ...t, ...(await h.title(t.request_id, this.db.pool)) }); }
+    for (const t of tasks) {
+      const h = this.handlers.get(t.request_type); if (!h) continue; const info: any = await h.title(t.request_id, this.db.pool);
+      // (32) full picture while approving: who, photo, designation, site, this month's leave / late count
+      const e = info.employee_id ? await this.db.one(`SELECT e.first_name || ' ' || COALESCE(e.last_name,'') name, e.employee_code, e.photo_file_id, e.phone, g.name designation, s.name site,
+          (SELECT COALESCE(sum(days),0) FROM leave_requests l WHERE l.employee_id=e.id AND l.status='approved' AND l.from_date >= date_trunc('year', now())) leave_days_year,
+          (SELECT count(*) FROM attendance a WHERE a.employee_id=e.id AND a.late_minutes > 0 AND a.work_date >= date_trunc('month', now()))::int late_this_month,
+          (SELECT count(*) FROM attendance a WHERE a.employee_id=e.id AND a.work_date >= date_trunc('month', now()))::int present_this_month
+        FROM employees e LEFT JOIN designations g ON g.id=e.designation_id LEFT JOIN sites s ON s.id=e.site_id WHERE e.id=$1`, [info.employee_id]).catch(() => null) : null;
+      out.push({ ...t, ...info, employee: e });
+    }
     return out;
   }
   async trail(type: string, id: number) {

@@ -11,13 +11,14 @@ import '../core/theme.dart';
 import '../core/updater.dart';
 import 'common.dart';
 import 'login.dart';
+import 'tasks.dart';
 
 class MoreScreen extends StatefulWidget { final String? start; const MoreScreen({super.key, this.start}); @override State<MoreScreen> createState() => _S(); }
 class _S extends State<MoreScreen> {
   late final player = AudioPlayer(); int k = 0;
   static const sections = {'profile': 'My profile', 'documents': 'My documents', 'assets': 'My assets', 'tasks': 'My tasks', 'worklog': 'Daily work log', 'sounds': 'Sounds & ringtones', 'notifications': 'Notifications'};
   @override void didUpdateWidget(MoreScreen o) { super.didUpdateWidget(o); if (widget.start != null && widget.start != o.start && sections.containsKey(widget.start)) WidgetsBinding.instance.addPostFrameCallback((_) => open(widget.start!)); }
-  void open(String s) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: Text(sections[s]!)), body: Constrained(child: _section(s)))));
+  void open(String s) => s == 'tasks' ? Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TasksPage())) : Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: Text(sections[s]!)), body: Constrained(child: _section(s)))));
   bool fp = Session.I.fingerprintOn; bool bio = false;
   @override void initState() { super.initState(); Session.I.canUseBiometrics().then((v) { if (mounted) setState(() => bio = v); }); }
 

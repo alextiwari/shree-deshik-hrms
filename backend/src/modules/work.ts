@@ -27,7 +27,10 @@ export class WorkController {
     if (q.employee_id) { p.push(Number(q.employee_id)); w.push(`w.employee_id=$${p.length}`); } if (q.date) { p.push(q.date); w.push(`w.log_date=$${p.length}`); }
     return this.db.q(`SELECT w.*, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') employee_name, p.name project, s.name site FROM work_logs w JOIN employees e ON e.id=w.employee_id LEFT JOIN projects p ON p.id=w.project_id LEFT JOIN sites s ON s.id=w.site_id WHERE ${w.join(' AND ')} ORDER BY w.log_date DESC, w.id DESC LIMIT 500`, p);
   }
-  @Perm('tasks.manage') @Post('worklogs/:id/review') async review(@Param('id') id: string, @User() u: AuthUser) { await this.db.q(`UPDATE work_logs SET status='reviewed' WHERE id=$1`, [idParam(id)]); await this.audit.log(u, 'review', 'work_logs', id); return { ok: true }; }
+  @Perm('tasks.manage') @Post('worklogs/:id/review') async review(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const d = pick(b ?? {}, { review_note: 'text', rating: { type: 'int', min: 1, max: 5 } });
+    const w = await this.db.one(`UPDATE work_logs SET status='reviewed', review_note=COALESCE($2, review_note), rating=COALESCE($3, rating) WHERE id=$1 RETURNING *`, [idParam(id), d.review_note ?? null, d.rating ?? null]);
+    if (w) { const eu = await this.notify.userOfEmployee(w.employee_id); if (eu) await this.notify.send([eu], `Work log reviewed: ${w.title}`, `${d.rating ? '★'.repeat(d.rating) + ' ' : ''}${d.review_note ?? ''}`, 'task'); } await this.audit.log(u, 'review', 'work_logs', id); return { ok: true }; }
 
   // ---- Allowances self view (Module 15)
   @Get('me/allowances') myAllowances(@User() u: AuthUser) {
@@ -42,33 +45,6 @@ export class WorkController {
     const eid = requireEmployee(u); const d = pick(b, { usage_date: { type: 'date', required: true }, quantity: { type: 'number', required: true, min: 0.1, max: 2000 }, note: 'text' });
     const a = (await this.myAllowances(u)).find((x: any) => x.id === idParam(id)); if (!a || !['per_km', 'per_trip'].includes(a.calc_method)) throw new BadRequestException('Usage entry applies to per-km / per-trip allowances only');
     return (await this.db.q(`INSERT INTO allowance_usage(employee_allowance_id, employee_id, usage_date, quantity, note, status) VALUES ($1,$2,$3,$4,$5,'pending') RETURNING *`, [a.id, eid, d.usage_date, d.quantity, d.note ?? null]))[0];
-  }
-
-  // ---- Tasks (Module 22)
-  @Perm('tasks.manage') @Post('tasks') async createTask(@Body() b: any, @User() u: AuthUser) {
-    const d = pick(b, { title: { type: 'string', required: true }, description: 'text', assigned_to: { type: 'int', required: true }, project_id: 'int', site_id: 'int', priority: { type: 'string', enum: ['low', 'medium', 'high', 'urgent'] }, due_date: 'date', attachment_file_id: 'uuid' });
-    const t = (await this.db.q(`INSERT INTO tasks(title, description, assigned_to, assigned_by, project_id, site_id, priority, due_date, attachment_file_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`, [d.title, d.description ?? null, d.assigned_to, u.userId, d.project_id ?? null, d.site_id ?? null, d.priority ?? 'medium', d.due_date ?? null, d.attachment_file_id ?? null]))[0];
-    const eu = await this.notify.userOfEmployee(d.assigned_to); if (eu) await this.notify.send([eu], `New task: ${d.title}`, d.due_date ? `Due ${d.due_date}` : '', 'task', { type: 'task', id: t.id });
-    await this.audit.log(u, 'create', 'tasks', t.id, null, t); return t;
-  }
-  @Perm('tasks.manage') @Get('tasks') tasks(@Query() q: any, @User() u: AuthUser) {
-    const p: any[] = []; const w = [scopeFilter(u, 'e', p)]; if (q.status) { p.push(q.status); w.push(`t.status=$${p.length}`); }
-    return this.db.q(`SELECT t.*, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') assignee, p.name project, s.name site FROM tasks t JOIN employees e ON e.id=t.assigned_to LEFT JOIN projects p ON p.id=t.project_id LEFT JOIN sites s ON s.id=t.site_id WHERE ${w.join(' AND ')} ORDER BY t.id DESC LIMIT 500`, p);
-  }
-  @Get('me/tasks') myTasks(@User() u: AuthUser) { return this.db.q(`SELECT t.*, p.name project, s.name site FROM tasks t LEFT JOIN projects p ON p.id=t.project_id LEFT JOIN sites s ON s.id=t.site_id WHERE assigned_to=$1 AND status<>'cancelled' ORDER BY (status='completed'), due_date NULLS LAST`, [requireEmployee(u)]); }
-  @Post('me/tasks/:id/status') async taskStatus(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
-    const d = pick(b, { status: { type: 'string', required: true, enum: ['in_progress', 'submitted'] }, completion_note: 'text', attachment_file_id: 'uuid' });
-    const t = await this.db.one(`UPDATE tasks SET status=$3, completion_note=COALESCE($4,completion_note), attachment_file_id=COALESCE($5,attachment_file_id) WHERE id=$1 AND assigned_to=$2 AND status IN ('open','in_progress','reopened') RETURNING *`, [idParam(id), requireEmployee(u), d.status, d.completion_note ?? null, d.attachment_file_id ?? null]);
-    if (!t) throw new BadRequestException('Task cannot be updated');
-    if (d.status === 'submitted' && t.assigned_by) await this.notify.send([t.assigned_by], `Task submitted: ${t.title}`, d.completion_note ?? '', 'task', { type: 'task', id: t.id });
-    return t;
-  }
-  @Perm('tasks.manage') @Post('tasks/:id/decide') async decideTask(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
-    const d = pick(b, { decision: { type: 'string', required: true, enum: ['complete', 'reopen', 'cancel'] }, comment: 'text' });
-    const st = { complete: 'completed', reopen: 'reopened', cancel: 'cancelled' }[d.decision as 'complete'];
-    const t = await this.db.one(`UPDATE tasks SET status=$2, approved_by=CASE WHEN $2='completed' THEN $3::int ELSE approved_by END, completed_at=CASE WHEN $2='completed' THEN now() ELSE completed_at END WHERE id=$1 RETURNING *`, [idParam(id), st, u.userId]);
-    if (!t) throw new NotFoundException(); const eu = await this.notify.userOfEmployee(t.assigned_to); if (eu) await this.notify.send([eu], `Task ${st}: ${t.title}`, d.comment ?? '', 'task', { type: 'task', id: t.id });
-    await this.audit.log(u, d.decision, 'tasks', t.id); return t;
   }
 
   // ---- Announcements (Module 23)

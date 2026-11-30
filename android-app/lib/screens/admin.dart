@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/api.dart';
 import '../core/theme.dart';
 import 'common.dart';
+import 'tasks.dart';
 
 /// (66) Admin section in the mobile app – shown to Super Admin, Admin/Manager, Founder, Director, Accountant, Supervisors.
 /// Everyone sees only what their rights allow (the server checks every call).
@@ -15,6 +16,8 @@ class _S extends State<AdminScreen> {
   @override Widget build(BuildContext c) {
     final tiles = <(IconData, String, Color, Widget)>[
       if (can('attendance.read')) (Icons.groups_2_outlined, 'Today’s team', Brand.ok, const TeamToday()),
+      (Icons.supervisor_account_outlined, 'My Team', Brand.navy2, const MyTeamPage()),
+      (Icons.task_alt, 'Tasks', Brand.orange, const TasksPage()),
       (Icons.inbox_outlined, 'Approvals', Brand.orange, const ApprovalsPage()),
       if (can('materials.read')) (Icons.inventory_2_outlined, 'Material stock', Brand.warn, MaterialsPage(canWrite: can('materials.write'))),
       if (can('gps.view')) (Icons.location_on_outlined, 'Live locations', Brand.blue, const LivePage()),

@@ -258,3 +258,13 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; }
 
 .dash-cell { position: relative; } .dash-cell > .stat, .dash-cell > div { height: 100%; }
 .dash-hide { position: absolute; bottom: 6px; right: 8px; z-index: 3; font-size: 11px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 6px; padding: 1px 6px; display: flex; gap: 4px; align-items: center; cursor: pointer; }
+/* Tasks */
+.kanban { display: grid; grid-template-columns: repeat(4, minmax(240px, 1fr)); gap: 14px; overflow-x: auto; align-items: start; }
+.kanban-col { background: var(--c-background); border-radius: 12px; padding: 10px; min-height: 200px; }
+.kanban-h { display: flex; justify-content: space-between; border-top: 3px solid; padding: 8px 4px 10px; }
+.task-card { padding: 10px 12px; margin-bottom: 10px; cursor: pointer; transition: transform .1s; } .task-card:hover { transform: translateY(-1px); box-shadow: var(--shadow-lg); }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; padding: 10px; } .cal-h { font-size: 11px; font-weight: 700; color: var(--c-text-muted); text-align: center; }
+.cal-d { min-height: 96px; border: 1px solid var(--c-border); border-radius: 8px; padding: 4px; } .cal-d.today { border-color: var(--c-primary); background: var(--tint); }
+.cal-t { font-size: 11px; border-left: 3px solid; padding: 1px 4px; margin-top: 2px; background: var(--c-surface); border-radius: 3px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-line { padding: 6px 0; border-bottom: 1px dashed var(--c-border); } .chat-line.sys { padding: 3px 0; border: 0; }
+@media (max-width: 860px) { .kanban { grid-template-columns: repeat(4, 80vw); } }

@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import * as I from 'lucide-react';
 import { AdminPage } from '@/components/AdminPage';
-import { Badge, Modal, PageHead, Tabs, ErrorBox, useLoad, useToast } from '@/components/ui';
+import { Avatar, Badge, Modal, PageHead, Tabs, ErrorBox, useLoad, useToast } from '@/components/ui';
 import { post, fmtDT, fmtDate, inr, fileUrl } from '@/lib/api';
 
 const ICON: Record<string, any> = { leave: I.Plane, expense: I.Receipt, attendance_correction: I.CalendarClock, policy_change: I.SlidersHorizontal };
@@ -13,6 +13,11 @@ function Decide({ t, onClose, onDone }: any) {
   return <Modal title={t.title} onClose={onClose} size="lg" footer={<><button className="btn danger" onClick={() => go('reject')}><I.X size={15} />Reject</button><button className="btn success" onClick={() => go('approve')}><I.Check size={15} />Approve</button></>}>
     <ErrorBox e={err} />
     <div className="row mb"><Badge c="b-navy">{t.request_type.replace('_', ' ')}</Badge><Badge c="plain">Level {t.step_index + 1} · {t.approver_kind.replace('_', ' ')}</Badge><span className="muted small right">Received {fmtDT(t.created_at)}</span></div>
+    {t.delegated && <div className="note mb">आप यह approval <b>{t.delegated_from}</b> की जगह कर रहे हैं (delegation)।</div>}
+    {t.employee && <div className="card mb" style={{ padding: 12, display: 'flex', gap: 12, alignItems: 'center' }}><Avatar name={t.employee.name} photo={t.employee.photo_file_id} size="md" />
+      <div style={{ flex: 1 }}><b>{t.employee.name}</b> <span className="muted small">{t.employee.employee_code} · {t.employee.designation ?? ''}{t.employee.site ? ' · ' + t.employee.site : ''}</span>
+        <div className="small mt">इस महीने हाज़िरी: <b>{t.employee.present_this_month}</b> दिन · late: <b style={{ color: t.employee.late_this_month ? 'var(--c-warning)' : undefined }}>{t.employee.late_this_month}</b> · इस साल छुट्टी: <b>{Number(t.employee.leave_days_year)}</b> दिन</div></div>
+      {t.employee.phone && <a className="btn sm" href={`tel:${t.employee.phone}`}><I.Phone size={13} />Call</a>}</div>}
     <dl className="dl">{Object.entries(s).filter(([k]) => !['attachments', 'rules', 'attachment_file_id'].includes(k)).flatMap(([k, v]) => [<dt key={k + 'k'}>{k.replace(/_/g, ' ')}</dt>, <dd key={k}>{k.includes('amount') ? inr(v) : String(v ?? '—')}</dd>])}</dl>
     {s.rules && <pre className="mono card card-b mt" style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto' }}>{JSON.stringify(s.rules, null, 2)}</pre>}
     {s.attachments?.length > 0 && <><h3 className="mt mb">Bills / receipts</h3><div className="row wrap">{s.attachments.map((a: any) => <a key={a.id} href={fileUrl(a.id)} target="_blank" className="card" style={{ padding: 6 }}>{a.mime_type.startsWith('image') ? <img src={fileUrl(a.id)} alt="" style={{ width: 140, height: 180, objectFit: 'cover', borderRadius: 8 }} /> : <div className="empty"><I.FileText />PDF</div>}<div className="small" style={{ padding: 4 }}>{a.original_name}</div></a>)}</div></>}

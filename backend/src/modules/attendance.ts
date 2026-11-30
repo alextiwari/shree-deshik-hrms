@@ -5,6 +5,7 @@ import { Audit } from '../core/audit';
 import { Files } from '../core/files';
 import { Live, Notify } from '../core/notify';
 import { checkPunchDevice } from './security';
+import { managerAlert } from './team';
 import { Approvals } from '../core/approvals';
 import { AuthUser, Perm, User, requireEmployee, scopeFilter } from '../core/auth';
 import { idParam, pick, periodParam } from '../core/validate';
@@ -86,7 +87,7 @@ export class AttendanceController implements OnModuleInit {
     const gps = await this.settings('gps'); const rem = await this.settings('punch_out_reminder');
     if ((await this.selfieMode(eid)) === 'required' && !d.selfie_file_id) throw new BadRequestException('Selfie is required to punch in');
     const now = new Date(); const workDate = istDate(now);
-    return this.db.tx(async c => {
+    const res = await this.db.tx(async c => {
       const { hasLoc, geo, siteId } = await this.locate(emp, d, c);
       if (gps.geofence_required_for_punch && d.duty_type !== 'field' && d.duty_type !== 'wfh') {
         if (!hasLoc) throw new BadRequestException('Location is required to mark attendance');
@@ -122,6 +123,12 @@ export class AttendanceController implements OnModuleInit {
       return { attendance_id: a.id, work_date: workDate, punch_in_at: a.punch_in_at, session_seq: seq, session_in_at: now, worked_before_minutes: await this.closedMinutes(a.id, c), geofence: geo, late_minutes: day.late_minutes,
         tracking: session ? 'started' : emp.consent ? 'already_active' : 'not_consented', sound_event: seq > 1 ? 'attendance_success' : greetingFor(now) === 'good_afternoon' ? 'good_afternoon' : 'good_morning', success_sound: 'attendance_success' };
     });
+    // (40) Manager alerts: late arrival / punch outside the site → reporting manager
+    if (res.session_seq === 1) {
+      if (res.late_minutes > 0) await managerAlert(this.db, this.notify, eid, 'late', `⏰ ${emp.first_name} ${res.late_minutes} मिनट late आया`, `Punch in ${new Date(res.punch_in_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`);
+      if (res.geofence && res.geofence.within === false && d.duty_type !== 'field' && d.duty_type !== 'wfh') await managerAlert(this.db, this.notify, eid, 'outside_site', `📍 ${emp.first_name} ने site से बाहर punch किया`, `${Math.round(res.geofence.distance_m ?? 0)} m दूर`);
+    }
+    return res;
   }
 
   @Post('me/attendance/punch-out') async punchOut(@Body() b: any, @User() u: AuthUser, @Headers() h: any = {}) {

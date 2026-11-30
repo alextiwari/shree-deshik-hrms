@@ -478,3 +478,64 @@ test('documents verify, letters PDF, TV board, dashboard site filter, built-in s
   const dly = ok(await api('admin', 'GET', `/attendance/daily?site_id=${sites[0].id}`)); assert.equal(dly.length, one.total_employees);
   const au = ok(await api('ravi', 'GET', '/me/audio')); assert.ok(au.events.some(e => e.clip_id), 'sounds are configured');
 });
+
+test('task system v2: hierarchy, checklist, dependency, group, chat & expense, submit rules, rating, reopen, transfer, recurring, dashboard', async () => {
+  const ravi = ok(await api('ravi', 'GET', '/auth/me')).employee.id; const anjali = ok(await api('anjali', 'GET', '/auth/me')).employee.id;
+  const site = ok(await api('site', 'GET', '/auth/me')).employee.id;
+  // designation level: smaller number = senior (Founder 1 … Peon 6). Ravi (4) cannot give work to Anjali (3).
+  assert.equal((await api('ravi', 'POST', '/tasks', { title: 'x', assigned_to: anjali })).status, 403);
+  assert.ok(ok(await api('ravi', 'GET', '/tasks-assignable')).every(p => p.id !== anjali));
+  const first = ok(await api('site', 'POST', '/tasks', { title: 'Shuttering check', assigned_to: ravi, due_date: '2026-01-01', follow_up_by: site }));
+  const t = ok(await api('site', 'POST', '/tasks', { title: 'Pour slab', assigned_to: ravi, checklist: ['Steel checked', 'Concrete ordered'], require_photo: true, depends_on: first.id, budget: 1000, priority: 'high' }));
+  let det = ok(await api('ravi', 'GET', `/tasks/${t.id}`)); assert.equal(det.checklist.length, 2); assert.equal(det.is_assignee, true);
+  assert.equal((await api('ravi', 'POST', `/me/tasks/${t.id}/start`, {})).status, 400, 'blocked by dependency');
+  ok(await api('ravi', 'POST', `/me/tasks/${first.id}/start`, {})); ok(await api('ravi', 'POST', `/me/tasks/${first.id}/status`, { status: 'submitted', completion_note: 'done' }));
+  ok(await api('site', 'POST', `/tasks/${first.id}/decide`, { decision: 'complete', rating: 5 }));
+  ok(await api('ravi', 'POST', `/me/tasks/${t.id}/start`, {})); ok(await api('ravi', 'POST', `/me/tasks/${t.id}/pause`));
+  assert.equal((await api('ravi', 'POST', `/me/tasks/${t.id}/status`, { status: 'submitted' })).status, 400, 'checklist pending');
+  for (const c of det.checklist) ok(await api('ravi', 'POST', `/tasks/${t.id}/checklist/${c.id}`, { done: true }));
+  assert.match((await api('ravi', 'POST', `/me/tasks/${t.id}/status`, { status: 'submitted' })).body.message, /photo/, 'photo required');
+  const ph = ok(await api('ravi', 'POST', '/me/files?purpose=task', form({}, png(10, 10, [1, 2, 3]), 'after.png', 'image/png')));
+  ok(await api('ravi', 'POST', `/tasks/${t.id}/comments`, { kind: 'expense', amount: 1200, body: 'Extra cement' }));
+  assert.ok(ok(await api('site', 'GET', '/me/notifications')).some(n => n.title.startsWith('Budget')), 'over budget alert');
+  ok(await api('site', 'POST', `/tasks/${t.id}/comments`, { body: 'Photo bhejo' }));
+  ok(await api('ravi', 'POST', `/me/tasks/${t.id}/status`, { status: 'submitted', after_file_id: ph.id }));
+  assert.equal((await api('site', 'POST', `/tasks/${t.id}/decide`, { decision: 'reopen' })).status, 400, 'reopen needs reason');
+  ok(await api('site', 'POST', `/tasks/${t.id}/decide`, { decision: 'reopen', comment: 'Edge finishing pending' }));
+  ok(await api('site', 'POST', `/tasks/${t.id}/transfer`, { to: anjali, note: 'Anjali will finish' }));
+  det = ok(await api('anjali', 'GET', `/tasks/${t.id}`)); assert.equal(det.assigned_to, anjali); assert.ok(det.comments.some(c => c.kind === 'expense') && det.comments.some(c => c.body?.startsWith('Transferred')));
+  assert.equal(Number(det.spent), 1200);
+  // private task: hidden from other managers
+  const priv = ok(await api('site', 'POST', '/tasks', { title: 'Secret', assigned_to: ravi, is_private: true }));
+  assert.equal((await api('hr', 'GET', `/tasks/${priv.id}`)).status, 404);
+  // group task
+  const g = ok(await api('site', 'POST', '/tasks', { title: 'Safety meeting', assignees: [ravi, anjali] })); assert.equal(g.tasks.length, 2);
+  // recurring: today's copy is created at once
+  const rec = ok(await api('site', 'POST', '/tasks', { title: 'Daily site round', assigned_to: ravi, recurrence: { every: 'daily' }, checklist: ['Helmets'] }));
+  const mine = ok(await api('ravi', 'GET', '/me/tasks')); const copy = mine.find(x => x.recurring_from === rec.id); assert.ok(copy, 'instance created'); assert.equal(copy.check_total, 1);
+  assert.ok(!mine.some(x => x.id === rec.id), 'master hidden');
+  const dash = ok(await api('site', 'GET', '/tasks/dashboard')); assert.ok(dash.people.length > 0 && 'overdue' in dash);
+  assert.ok(ok(await api('ravi', 'GET', '/task-templates')).length >= 4);
+});
+
+test('manager tools: my team, punch reminder, mark attendance, delegation, site daily report, approval details', async () => {
+  const team = ok(await api('site', 'GET', '/team/today')); assert.ok(team.rows.length > 0 && 'open_tasks' in team.rows[0]);
+  const ravi = ok(await api('ravi', 'GET', '/auth/me')).employee.id;
+  ok(await api('site', 'POST', '/team/remind', { employee_ids: [ravi] }));
+  assert.ok(ok(await api('ravi', 'GET', '/me/notifications')).some(n => n.title.includes('Punch in')));
+  assert.equal((await api('site', 'POST', '/attendance/mark', { employee_id: ravi, work_date: '2026-11-02', punch_in_at: '2026-11-02T03:30:00Z' })).status, 400, 'reason required');
+  const m = ok(await api('site', 'POST', '/attendance/mark', { employee_id: ravi, work_date: '2026-11-02', punch_in_at: '2026-11-02T03:30:00Z', punch_out_at: '2026-11-02T12:30:00Z', reason: 'Phone was not working' }));
+  assert.equal(m.source, 'admin');
+  // delegation: pm delegates to hr → hr sees pm's approvals and can decide
+  const hrUser = ok(await api('hr', 'GET', '/auth/me')).user_id;
+  const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  ok(await api('pm', 'POST', '/me/delegations', { to_user: hrUser, from_date: today, to_date: today }));
+  const pmInbox = ok(await api('pm', 'GET', '/approvals/inbox')); const hrInbox = ok(await api('hr', 'GET', '/approvals/inbox'));
+  if (pmInbox.length) { assert.ok(hrInbox.some(x => x.id === pmInbox[0].id && x.delegated), 'delegate sees it'); assert.ok(pmInbox[0].employee?.name, 'approval shows employee details'); }
+  // site daily report
+  const sites = ok(await api('site', 'GET', '/my-sites'));
+  assert.equal((await api('site', 'POST', '/site-reports', { site_id: sites[0].id, work_done: '-', work_stopped: true })).status, 400, 'stop reason needed');
+  const r = ok(await api('site', 'POST', '/site-reports', { site_id: sites[0].id, weather: 'rain', work_stopped: true, stop_reason: 'Heavy rain', work_done: 'Material covered', labour_count: 12 }));
+  const list = ok(await api('admin', 'GET', `/site-reports?site_id=${sites[0].id}`)); assert.ok(list.some(x => x.id === r.id && 'staff_present' in x));
+  ok(await api('pm', 'POST', `/site-reports/${r.id}/review`, { review_note: 'OK' }));
+});
