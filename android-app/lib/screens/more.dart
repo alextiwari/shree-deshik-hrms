@@ -12,14 +12,15 @@ import '../core/updater.dart';
 import 'common.dart';
 import 'login.dart';
 import 'tasks.dart';
+import 'extras.dart';
 import '../core/lang.dart';
 
 class MoreScreen extends StatefulWidget { final String? start; const MoreScreen({super.key, this.start}); @override State<MoreScreen> createState() => _S(); }
 class _S extends State<MoreScreen> {
   late final player = AudioPlayer(); int k = 0;
-  static const sections = {'profile': 'My profile', 'documents': 'My documents', 'assets': 'My assets', 'tasks': 'My tasks', 'worklog': 'Daily work log', 'sounds': 'Sounds & ringtones', 'notifications': 'Notifications'};
+  static const sections = {'profile': 'My profile', 'documents': 'My documents', 'rules': 'Company rules', 'advance': 'Advance / loan', 'help': 'Help / complaint', 'assets': 'My assets', 'tasks': 'My tasks', 'worklog': 'Daily work log', 'sounds': 'Sounds & ringtones', 'notifications': 'Notifications'};
   @override void didUpdateWidget(MoreScreen o) { super.didUpdateWidget(o); if (widget.start != null && widget.start != o.start && sections.containsKey(widget.start)) WidgetsBinding.instance.addPostFrameCallback((_) => open(widget.start!)); }
-  void open(String s) => s == 'tasks' ? Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TasksPage())) : Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: Text(sections[s]!)), body: Constrained(child: _section(s)))));
+  void open(String s) => const {'tasks', 'rules', 'advance', 'help'}.contains(s) ? Navigator.of(context).push(MaterialPageRoute(builder: (_) => s == 'tasks' ? const TasksPage() : s == 'rules' ? const RulesPage() : s == 'advance' ? const AdvancePage() : const HelpPage())) : Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: Text(sections[s]!)), body: Constrained(child: _section(s)))));
   bool fp = Session.I.fingerprintOn; bool bio = false;
   @override void initState() { super.initState(); Session.I.canUseBiometrics().then((v) { if (mounted) setState(() => bio = v); }); }
 
@@ -84,13 +85,14 @@ class _S extends State<MoreScreen> {
           const SizedBox(height: 4), Wrap(spacing: 6, children: [for (final p in [s.code, s.designation]) if (p != null && p.isNotEmpty) Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3), decoration: BoxDecoration(color: Colors.white.withValues(alpha: .14), borderRadius: BorderRadius.circular(20)), child: Text(p, style: const TextStyle(color: Colors.white, fontSize: 11)))])])),
       Transform.translate(offset: const Offset(0, -44), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Constrained(child: Column(children: [
         Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
-          for (final e in sections.entries) item(const {'profile': Icons.person_outline, 'documents': Icons.badge_outlined, 'assets': Icons.laptop_chromebook, 'tasks': Icons.task_alt, 'worklog': Icons.edit_note, 'sounds': Icons.music_note_outlined, 'notifications': Icons.notifications_none}[e.key]!, L.t(e.value), onTap: () => open(e.key))]))),
+          for (final e in sections.entries) item(const {'profile': Icons.person_outline, 'documents': Icons.badge_outlined, 'rules': Icons.menu_book_outlined, 'advance': Icons.currency_rupee, 'help': Icons.support_agent, 'assets': Icons.laptop_chromebook, 'tasks': Icons.task_alt, 'worklog': Icons.edit_note, 'sounds': Icons.music_note_outlined, 'notifications': Icons.notifications_none}[e.key]!, L.t(e.value), onTap: () => open(e.key))]))),
         const SizedBox(height: 12),
         Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
           item(Icons.dark_mode_outlined, L.t('Dark mode'), onTap: _theme, trailing: Text(const {'dark': 'Dark', 'light': 'Light', 'time': 'By time'}[Brand.modeKey] ?? 'Auto', style: TextStyle(color: muted))),
           item(Icons.translate, L.t('Language'), onTap: _language, trailing: Text(L.names[L.lang.value] ?? '', style: TextStyle(color: muted))),
           item(Icons.format_size, L.t('Text size'), onTap: _textSize, trailing: Text(Brand.textScale.value >= 1.3 ? 'Extra large' : Brand.textScale.value > 1.0 ? 'Large' : 'Normal', style: TextStyle(color: muted))),
           if (bio || fp) item(Icons.fingerprint, 'Fingerprint login', trailing: Switch(value: fp, activeColor: Brand.orange, onChanged: _toggleFingerprint)),
+          item(Icons.lock_outline, 'App lock', trailing: Switch(value: AppLock.on, activeColor: Brand.orange, onChanged: (v) async { final ok = await AppLock.set(v); if (ok && mounted) setState(() {}); })),
           item(Icons.key_outlined, L.t('Change password'), onTap: _changePassword),
           item(Icons.system_update_outlined, L.t('Check for update'), onTap: () => Updater.check(context, manual: true), trailing: Text('v${Updater.appVersion}', style: TextStyle(color: muted))),
           item(Icons.logout, L.t('Log out'), color: Brand.err, trailing: const SizedBox.shrink(), onTap: () async {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../core/api.dart';
 import '../core/updater.dart';
@@ -10,16 +11,18 @@ import 'admin.dart';
 import 'owner.dart';
 import '../core/lang.dart';
 import 'shree.dart';
+import 'extras.dart';
 
 class Shell extends StatefulWidget { const Shell({super.key}); @override State<Shell> createState() => ShellState(); }
 class ShellState extends State<Shell> with WidgetsBindingObserver {
   int i = 0; String? sub; List perms = []; String role = '';
   bool get showAdmin => perms.contains('*') || ['attendance.read', 'approvals.act', 'materials.read', 'employees.read', 'gps.view', 'visitors.manage', 'meetings.request'].any(perms.contains);
   bool get owner => ['founder', 'director'].contains(role);
-  void _lang() { if (mounted) setState(() {}); }
-  @override void dispose() { L.lang.removeListener(_lang); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
-  @override void didChangeAppLifecycleState(AppLifecycleState st) { if (st == AppLifecycleState.resumed && mounted) Updater.check(context); }
-  @override void initState() { super.initState(); L.lang.addListener(_lang); WidgetsBinding.instance.addObserver(this); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) Future.delayed(const Duration(seconds: 2), () { if (mounted) Updater.check(context); }); }); Api.I.get('/auth/me').then((m) { if (mounted) setState(() { perms = List.from(m['permissions'] ?? []); role = '${m['role'] ?? ''}'; }); }).catchError((_) {}); }
+  Timer? _urgent; void _lang() { if (mounted) setState(() {}); }
+  @override void dispose() { _urgent?.cancel(); L.lang.removeListener(_lang); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
+  @override void didChangeAppLifecycleState(AppLifecycleState st) { if (st == AppLifecycleState.paused) AppLock.paused(); if (st == AppLifecycleState.resumed && mounted) { AppLock.resumed(context); Updater.check(context); Urgent.check(context); } }
+  @override void initState() { super.initState(); L.lang.addListener(_lang); WidgetsBinding.instance.addObserver(this); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) Future.delayed(const Duration(seconds: 2), () { if (mounted) { Updater.check(context); Urgent.check(context); } }); }); _urgent = Timer.periodic(const Duration(minutes: 1), (_) { if (mounted) Urgent.check(context); });
+    Api.I.get('/auth/me').then((m) { if (mounted) setState(() { perms = List.from(m['permissions'] ?? []); role = '${m['role'] ?? ''}'; }); }).catchError((_) {}); }
   void go(int tab, [String? s]) => setState(() { i = tab; sub = s; });
   @override Widget build(BuildContext c) {
     final pages = [owner ? OwnerHome(go: go) : HomeScreen(go: go), AttendanceScreen(start: i == 1 ? sub : null), LeaveScreen(start: i == 2 ? sub : null), MoneyScreen(start: i == 3 ? sub : null), MoreScreen(start: i == 4 ? sub : null), if (showAdmin) AdminScreen(perms: perms)];

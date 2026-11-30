@@ -6,6 +6,7 @@ import 'core/theme.dart';
 import 'core/reminders.dart';
 import 'core/session.dart';
 import 'core/lang.dart';
+import 'screens/extras.dart';
 import 'screens/login.dart';
 import 'screens/shell.dart';
 
@@ -16,6 +17,7 @@ Future<void> main() async {
   await Session.I.load();
   await Brand.loadMode();
   await L.load();
+  await AppLock.load();
   Brand.load();
   await Reminders.init();
   Timer.periodic(const Duration(minutes: 5), (_) => Brand.refreshMode()); // time-based dark mode

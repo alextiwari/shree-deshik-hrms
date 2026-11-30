@@ -12,6 +12,7 @@ import '../core/theme.dart';
 import 'common.dart';
 import 'tasks.dart';
 import '../core/lang.dart';
+import '../core/offline.dart';
 
 class HomeScreen extends StatefulWidget { final void Function(int, [String?]) go; const HomeScreen({super.key, required this.go}); @override State<HomeScreen> createState() => _S(); }
 class _S extends State<HomeScreen> with WidgetsBindingObserver {
@@ -27,6 +28,7 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
   @override void didChangeAppLifecycleState(AppLifecycleState s) { if (s == AppLifecycleState.resumed) { Reminders.stopAlarmSound(); load(); } }
 
   Future<void> load() async {
+    try { final n = await OfflinePunch.sync(); if (n > 0 && mounted) toast(context, '$n offline punch भेज दिए ✓'); } catch (_) {}
     try {
       final period = DateFormat('yyyy-MM').format(DateTime.now());
       final r = await Future.wait([Api.I.get('/auth/me'), Api.I.get('/me/attendance/today'), Api.I.get('/me/announcements'), Api.I.get('/me/audio'), Api.I.get('/me/attendance?period=$period').catchError((_) => null)]);
@@ -110,6 +112,7 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
         if (ok != true) return; if (r.text.trim().isNotEmpty) reason = r.text.trim();
       }
     }
+    Map<String, dynamic>? pendingBody; String? selfiePath;
     setState(() { busy = true; busyText = today?['selfie_mode'] == 'off' ? 'Getting location…' : 'Opening camera…'; });
     try {
       String? selfieId; final mode = (today?['selfie_mode'] ?? (today?['selfie_required'] == true ? 'required' : 'optional')) as String;
@@ -121,6 +124,7 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
       final pos = await Tracker.accurate(goodEnoughM: ((today?['reminder']?['min_accuracy_m'] ?? 50) as num).toDouble().clamp(10, 100) * .6, onProgress: (a) { if (mounted) setState(() => busyText = 'Location accuracy ±${a.round()} m…'); });
       if (Tracker.mockDetected) { try { await Api.I.post('/me/security/mock-location', {'action': goingIn ? 'punch in' : 'punch out'}); } catch (_) {}
         throw ApiException(0, 'Fake GPS / location-changer app मिला। उसे बंद (uninstall) करके फिर punch करें। Admin को सूचना भेज दी गई है।'); }
+      selfiePath = x?.path; pendingBody = { if (pos != null) ...{'latitude': pos.latitude, 'longitude': pos.longitude, 'accuracy_m': pos.accuracy}, if (reason != null) 'reason': reason, if (goingIn) 'duty_type': 'site' };
       if (x != null) { setState(() => busyText = 'Uploading selfie…'); selfieId = (await Api.I.upload('/me/selfie', File(x.path)))['id']; }
       setState(() => busyText = goingIn ? 'Punching in…' : 'Punching out…');
       final body = <String, dynamic>{ if (pos != null) ...{'latitude': pos.latitude, 'longitude': pos.longitude, 'accuracy_m': pos.accuracy}, if (selfieId != null) 'selfie_file_id': selfieId, if (reason != null) 'reason': reason };
@@ -135,7 +139,12 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
         if (mounted) toast(context, 'Punched out ✓ · worked ${hm((r['worked_minutes'] ?? 0) as int)} · you can punch in again today if needed');
       }
       await load();
-    } catch (e) { if (mounted) toast(context, e.toString(), error: true); } finally { if (mounted) setState(() { busy = false; busyText = ''; }); }
+    } catch (e) {
+      if (e is! ApiException && pendingBody != null) {   // no network → keep the punch on the phone, send later
+        await OfflinePunch.save(goingIn ? 'in' : 'out', pendingBody, selfiePath);
+        if (mounted) toast(context, 'Internet नहीं है – punch phone में save किया (${hhmm(DateTime.now().toIso8601String())})। Net आते ही अपने-आप भेज देंगे ✓');
+      } else if (mounted) { toast(context, e.toString(), error: true); }
+    } finally { if (mounted) setState(() { busy = false; busyText = ''; }); }
   }
   String _dist(dynamic m) { final d = (m as num?)?.toInt() ?? 0; return d > 999 ? '${(d / 1000).toStringAsFixed(1)} km' : '$d m'; }
 

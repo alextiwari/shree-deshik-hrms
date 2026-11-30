@@ -39,6 +39,27 @@ export class AttendanceController implements OnModuleInit {
   private async settings(key: string) { return (await this.db.one('SELECT value FROM system_settings WHERE key=$1', [key]))?.value ?? {}; }
 
   /** Recompute stored day metrics for an attendance row from the active policy. */
+  /** (2) Offline punch: the phone had no network; it sends the real punch time when the network comes back (same day, max 12 h old). */
+  private offlineTime(v?: string): Date | null {
+    if (!v) return null; const t = new Date(v); if (isNaN(t.getTime())) throw new BadRequestException('offline_at must be a date-time');
+    const now = Date.now(); if (t.getTime() > now + 2 * 60000) throw new BadRequestException('Offline punch time is in the future');
+    if (now - t.getTime() > 12 * 3600000 || istDate(t) !== istDate()) throw new BadRequestException('यह offline punch पुराना है (पिछले दिन का)। HR से attendance correction करवाएँ।');
+    return now - t.getTime() < 60000 ? null : t;
+  }
+  private async applyOffline(attendanceId: number, seq: number | null, kind: 'in' | 'out', at: Date, userId: number) {
+    await this.db.tx(async c => {
+      if (kind === 'in') {
+        if (seq === 1) await c.query('UPDATE attendance SET punch_in_at=$2 WHERE id=$1', [attendanceId, at]);
+        await c.query('UPDATE attendance_sessions SET in_at=$3 WHERE attendance_id=$1 AND seq=$2', [attendanceId, seq ?? 1, at]);
+      } else {
+        await c.query('UPDATE attendance SET punch_out_at=$2 WHERE id=$1 AND punch_in_at < $2', [attendanceId, at]);
+        await c.query('UPDATE attendance_sessions SET out_at=$2 WHERE id=(SELECT id FROM attendance_sessions WHERE attendance_id=$1 ORDER BY seq DESC LIMIT 1) AND in_at < $2', [attendanceId, at]);
+      }
+      await this.recompute(attendanceId, c);
+      await c.query(`INSERT INTO attendance_history(attendance_id, changed_by, change_type, after, reason) VALUES ($1,$2,'offline_sync',$3,'Punched without network; synced later')`, [attendanceId, userId, JSON.stringify({ kind, at })]);
+    });
+  }
+
   async recompute(attendanceId: number, c: Q = this.db.pool) {
     const a = (await c.query('SELECT * FROM attendance WHERE id=$1', [attendanceId])).rows[0];
     const ev = await this.calc.evaluate(a.employee_id, a.work_date, a.work_date, c); const d = ev.days[0];
@@ -80,7 +101,8 @@ export class AttendanceController implements OnModuleInit {
 
   @Post('me/attendance/punch-in') async punchIn(@Body() b: any, @User() u: AuthUser, @Headers() h: any = {}) {
     const eid = requireEmployee(u);
-    const d = pick(b, { latitude: 'number', longitude: 'number', accuracy_m: { type: 'number', min: 0 }, selfie_file_id: 'uuid', duty_type: { type: 'string', enum: ['office', 'site', 'field', 'wfh'] }, device_info: 'string' });
+    const d = pick(b, { latitude: 'number', longitude: 'number', accuracy_m: { type: 'number', min: 0 }, selfie_file_id: 'uuid', duty_type: { type: 'string', enum: ['office', 'site', 'field', 'wfh'] }, device_info: 'string', offline_at: 'string' });
+    const offlineAt = this.offlineTime(d.offline_at);
     const emp = await this.db.one('SELECT e.*, e.gps_consent_at IS NOT NULL AND e.gps_consent_revoked_at IS NULL consent FROM employees e WHERE id=$1', [eid]);
     if (!['active', 'on_notice', 'onboarding'].includes(emp.status)) throw new ForbiddenException('Your employment status does not allow attendance marking');
     await checkPunchDevice(this.db, this.notify, emp, h);
@@ -123,8 +145,9 @@ export class AttendanceController implements OnModuleInit {
       return { attendance_id: a.id, work_date: workDate, punch_in_at: a.punch_in_at, session_seq: seq, session_in_at: now, worked_before_minutes: await this.closedMinutes(a.id, c), geofence: geo, late_minutes: day.late_minutes,
         tracking: session ? 'started' : emp.consent ? 'already_active' : 'not_consented', sound_event: seq > 1 ? 'attendance_success' : greetingFor(now) === 'good_afternoon' ? 'good_afternoon' : 'good_morning', success_sound: 'attendance_success' };
     });
+    if (offlineAt) await this.applyOffline(res.attendance_id, res.session_seq, 'in', offlineAt, u.userId);
     // (40) Manager alerts: late arrival / punch outside the site → reporting manager
-    if (res.session_seq === 1) {
+    if (res.session_seq === 1 && !offlineAt) {
       if (res.late_minutes > 0) await managerAlert(this.db, this.notify, eid, 'late', `⏰ ${emp.first_name} ${res.late_minutes} मिनट late आया`, `Punch in ${new Date(res.punch_in_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`);
       if (res.geofence && res.geofence.within === false && d.duty_type !== 'field' && d.duty_type !== 'wfh') await managerAlert(this.db, this.notify, eid, 'outside_site', `📍 ${emp.first_name} ने site से बाहर punch किया`, `${Math.round(res.geofence.distance_m ?? 0)} m दूर`);
     }
@@ -133,11 +156,12 @@ export class AttendanceController implements OnModuleInit {
 
   @Post('me/attendance/punch-out') async punchOut(@Body() b: any, @User() u: AuthUser, @Headers() h: any = {}) {
     const eid = requireEmployee(u);
-    const d = pick(b, { latitude: 'number', longitude: 'number', accuracy_m: { type: 'number', min: 0 }, selfie_file_id: 'uuid', reason: 'text' });
+    const d = pick(b, { latitude: 'number', longitude: 'number', accuracy_m: { type: 'number', min: 0 }, selfie_file_id: 'uuid', reason: 'text', offline_at: 'string' });
     const emp = await this.db.one('SELECT e.*, e.gps_consent_at IS NOT NULL AND e.gps_consent_revoked_at IS NULL consent FROM employees e WHERE id=$1', [eid]);
     await checkPunchDevice(this.db, this.notify, emp, h);
     if ((await this.selfieMode(eid)) === 'required' && !d.selfie_file_id) throw new BadRequestException('Selfie is required to punch out');
-    return this.db.tx(async c => {
+    const offlineAt = this.offlineTime(d.offline_at);
+    const out = await this.db.tx(async c => {
       // open record: today, or yesterday for overnight shifts
       const a = (await c.query(`SELECT * FROM attendance WHERE employee_id=$1 AND punch_in_at IS NOT NULL AND punch_out_at IS NULL AND work_date >= $2::date - 1 ORDER BY work_date DESC LIMIT 1 FOR UPDATE`, [eid, istDate()])).rows[0];
       if (!a) throw new ConflictException('You are not punched in. Punch in first.');
@@ -154,6 +178,8 @@ export class AttendanceController implements OnModuleInit {
       this.live.emit('dashboard', 'attendance', { employee_id: eid, type: 'out' }); this.live.emit('gps', 'gps:stopped', { employee_id: eid });
       return { attendance_id: a.id, punch_out_at: row.punch_out_at, worked_minutes: day.worked_minutes, day_status: day.status, overtime_minutes: day.overtime_minutes, geofence: geo, tracking: sess.length ? 'stopped' : 'none', sound_event: 'checkout_thanks', can_punch_in_again: true };
     });
+    if (offlineAt && out?.attendance_id) await this.applyOffline(out.attendance_id, null, 'out', offlineAt, u.userId);
+    return out;
   }
 
   /** Punch-out reminder response from the app: "still working" (snooze) or a reason for not punching out after shift end. */

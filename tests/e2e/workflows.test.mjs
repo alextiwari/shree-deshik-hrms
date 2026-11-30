@@ -588,3 +588,22 @@ test('voice assistant Shree: answers by role, does tasks & meetings, refuses wha
   const log = ok(await api('admin', 'GET', '/assistant/log')); assert.ok(log.length >= 10);
   assert.equal((await api('ravi', 'GET', '/assistant/log')).status, 403);
 });
+
+test('employee extras: advance request → approve, complaint (anonymous) → reply, rules "I have read", urgent message, offline punch time', async () => {
+  const a = ok(await api('ravi', 'POST', '/me/advance-requests', { amount: 6000, installments: 3, reason: 'Medical' }));
+  assert.equal((await api('ravi', 'POST', '/me/advance-requests', { amount: 100, reason: 'x' })).status, 400, 'one pending at a time');
+  assert.equal((await api('ravi', 'POST', `/advance-requests/${a.id}/decide`, { decision: 'approve' })).status, 403);
+  const d = ok(await api('acc', 'POST', `/advance-requests/${a.id}/decide`, { decision: 'approve' })); assert.equal(d.status, 'approved'); assert.ok(d.advance_id);
+  const c = ok(await api('ravi', 'POST', '/me/complaints', { category: 'facility', subject: 'Drinking water at site', body: 'No water cooler', anonymous: true }));
+  const list = ok(await api('hr', 'GET', '/complaints')); const row = list.find(x => x.id === c.id); assert.equal(row.name, null, 'anonymous hides the name');
+  ok(await api('hr', 'POST', `/complaints/${c.id}/reply`, { reply: 'Cooler arranged' })); assert.equal(ok(await api('ravi', 'GET', '/me/complaints'))[0].status, 'resolved');
+  const pol = ok(await api('ravi', 'GET', '/me/policies')); assert.ok(pol.length >= 2 && !pol[0].acked_at);
+  ok(await api('ravi', 'POST', `/me/policies/${pol[0].id}/ack`)); assert.ok(ok(await api('ravi', 'GET', '/me/policies')).find(p => p.id === pol[0].id).acked_at);
+  const pp = ok(await api('hr', 'GET', '/company-policies')); assert.ok(pp.find(p => p.id === pol[0].id).acked >= 1);
+  const u = ok(await api('hr', 'POST', '/announcements/urgent', { title: 'Site band – heavy rain', body: 'Aaj sab sites band rahengi' })); assert.ok(u.sent_to > 0);
+  let ur = ok(await api('ravi', 'GET', '/me/urgent')); assert.ok(ur.some(x => x.id === u.id));
+  ok(await api('ravi', 'POST', `/me/urgent/${u.id}/read`)); ur = ok(await api('ravi', 'GET', '/me/urgent')); assert.ok(!ur.some(x => x.id === u.id));
+  // offline punch: a time from yesterday is refused
+  const y = new Date(Date.now() - 30 * 3600000).toISOString();
+  assert.equal((await api('anjali', 'POST', '/me/attendance/punch-in', { duty_type: 'field', offline_at: y })).status, 400);
+});
