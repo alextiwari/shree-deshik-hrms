@@ -21,7 +21,7 @@ function Dashboard() {
     <PageHead title="Overview" sub={<>Live workforce status for {fmtDate(d.date)} · all figures from the central database</>}>
       <Link className="btn" href="/reports/"><I.BarChart3 size={15} />Reports</Link><Link className="btn primary" href="/employees/?new=1"><I.UserPlus size={15} />Add Employee</Link>
     </PageHead>
-    <div className="grid g4">
+    <div className="grid g8">
       <Stat icon={<I.Users size={20} />} label="Total employees" value={d.total_employees} onClick={open('total')} sub={`${d.off_today} on weekly off / holiday today`} color="var(--c-secondary)" />
       <Stat icon={<I.UserCheck size={20} />} label="Present today" value={d.present} onClick={open('present')} sub={<><b style={{ color: 'var(--c-success)' }}>{pct}%</b> attendance · {d.half_day} half-day</>} color="var(--c-success)" />
       <Stat icon={<I.UserX size={20} />} label="Absent" value={d.absent} onClick={open('absent')} sub="No punch & no approved leave" color="var(--c-danger)" />

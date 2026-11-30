@@ -22,21 +22,24 @@ const NAV: [string, Item[]][] = [
 export function Shell({ children }: { children: ReactNode }) {
   const { me, branding, loading, can, logout, mode, setMode } = useApp(); const path = usePathname(); const router = useRouter();
   const [notes, setNotes] = useState<any[]>([]); const [open, setOpen] = useState(false); const [pending, setPending] = useState(0);
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => { try { setCollapsed(localStorage.getItem('sdi.menu') === 'mini'); } catch {} }, []);
   useEffect(() => { if (loading) return; if (!me) { router.replace('/login/'); return; } if (!can('employees.read', 'attendance.read', 'payroll.run', 'expenses.read_all', 'assets.manage', 'branding.manage', 'roles.manage', 'leave.manage', 'approvals.act')) router.replace('/m/'); }, [me, loading]);
   useEffect(() => { if (!me) return; const f = () => { get('/me/notifications').then(setNotes).catch(() => {}); get('/approvals/inbox').then(x => setPending(x.length)).catch(() => {}); }; f(); const t = setInterval(f, 30000); return () => clearInterval(t); }, [me, path]);
   if (loading || !me) return <div className="empty" style={{ paddingTop: 120 }}>Loading…</div>;
   const unread = notes.filter(n => !n.is_read).length; const name = me.employee ? `${me.employee.first_name} ${me.employee.last_name ?? ''}` : me.email;
-  return <div className="shell">
+  return <div className={`shell${collapsed ? ' collapsed' : ''}`}>
     <aside className="sidebar">
       <div className="brand"><img src={branding?.logo_url ? apiBase() + branding.logo_url.slice(4) : '/sdi-mark.png'} alt="" onError={e => ((e.target as HTMLImageElement).src = '/sdi-mark.png')} /><div><b>{(branding?.company_name ?? 'SHREE DESHIK INFRA').toUpperCase()}</b><small>{branding?.tagline ?? 'YOUR FUTURE, OUR FOUNDATION'}</small></div></div>
       <nav className="nav">{NAV.map(([g, items]) => { const vis = items.filter(i => !i.perm || can(...i.perm)); if (!vis.length) return null;
         return <div key={g}><div className="nav-group">{g}</div>{vis.map(i => { const Ico = i.icon; const act = i.href === '/' ? path === '/' : path.startsWith(i.href);
-          return <Link key={i.href} href={i.href} className={act ? 'active' : ''}><Ico size={16} />{i.label}{i.href === '/approvals/' && pending > 0 && <span className="count">{pending}</span>}</Link>; })}</div>; })}
-        <div className="nav-group">Employee</div><Link href="/m/"><I.Smartphone size={16} />Employee App (preview)</Link>
+          return <Link key={i.href} href={i.href} title={i.label} className={act ? 'active' : ''}><Ico size={16} /><span className="lbl">{i.label}</span>{i.href === '/approvals/' && pending > 0 && <span className="count">{pending}</span>}</Link>; })}</div>; })}
+        <div className="nav-group">Employee</div><Link href="/m/" title="Employee App (preview)"><I.Smartphone size={16} /><span className="lbl">Employee App (preview)</span></Link>
       </nav>
     </aside>
     <div className="main">
       <header className="topbar">
+        <button className="iconbtn" title={collapsed ? 'Show menu' : 'Hide menu labels'} onClick={() => { const v = !collapsed; setCollapsed(v); try { localStorage.setItem('sdi.menu', v ? 'mini' : 'full'); } catch {} }}><I.PanelLeft size={16} /></button>
         <div className="search"><I.Search size={15} /><input placeholder="Search employees, claims, assets…" onKeyDown={e => { if (e.key === 'Enter') router.push(`/employees/?q=${encodeURIComponent((e.target as HTMLInputElement).value)}`); }} /></div>
         <div className="spacer" />
         <button className="iconbtn" title="Toggle dark mode" onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')}>{mode === 'dark' ? <I.Sun size={16} /> : <I.Moon size={16} />}</button>

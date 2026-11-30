@@ -58,6 +58,7 @@ img.avatar { background: var(--c-border); }
 .userchip { display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 4px; border-radius: 22px; }
 .userchip small { display: block; color: var(--c-text-muted); font-size: 11px; }
 .content { padding: 24px; max-width: 1480px; width: 100%; }
+.g8 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .pagehead { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
 .pagehead p { margin: 4px 0 0; color: var(--c-text-muted); }
 .pagehead .actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
@@ -240,3 +241,17 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; }
 
 @media (max-width: 1100px) { .g4, .g6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .g3 { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 860px) { .shell { grid-template-columns: 1fr; } .sidebar { display: none; } .g2, .g3 { grid-template-columns: 1fr; } .form { grid-template-columns: 1fr; } .auth { grid-template-columns: 1fr; } .auth-art { padding: 28px 24px 56px; } .hero { padding: 26px 0 0; margin: 0; } .chips, .ring, .art-foot { display: none; } .auth-form { border-radius: 24px 24px 0 0; margin-top: -28px; padding: 28px 20px; box-shadow: 0 -10px 40px rgba(0,0,0,.25); } .content { padding: 16px; } .span2 { grid-column: auto; } }
+
+/* ---- Big screens: use the full width, more columns, slightly larger text ---- */
+@media (min-width: 1500px) { .content { max-width: none; padding: 26px 32px; } .g8 { grid-template-columns: repeat(8, minmax(0, 1fr)); } .g8 .stat small { display: none; } }
+@media (min-width: 1500px) { .wide-g4 { grid-template-columns: 2fr 1fr 1fr 1fr; } }
+@media (min-width: 1900px) { html { font-size: 17px; } body { zoom: 1.1; } }
+@media (min-width: 2400px) { body { zoom: 1.3; } }
+@media (max-width: 1499px) { .wide-g4 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .wide-g4 > .wide-only { display: none; } }
+@media (max-width: 1100px) { .g8 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .wide-g4 { grid-template-columns: 1fr 1fr; } }
+/* ---- Collapsible menu (icons only) ---- */
+.shell.collapsed { grid-template-columns: 68px 1fr; }
+.shell.collapsed .sidebar .brand > div, .shell.collapsed .nav-group, .shell.collapsed .nav a .lbl, .shell.collapsed .nav a .count { display: none; }
+.shell.collapsed .nav a { justify-content: center; padding: 10px 0; }
+.shell.collapsed .sidebar .brand { justify-content: center; }
+.nav a .lbl { flex: 1; }
