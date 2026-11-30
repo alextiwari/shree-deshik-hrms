@@ -10,7 +10,7 @@ export const PERMISSIONS = {
   'assets.manage': 'Manage asset inventory & assignments', 'allowances.manage': 'Manage allowances & benefits', 'audio.manage': 'Manage audio studio & reminders',
   'branding.manage': 'Manage logo, branding & themes', 'tasks.manage': 'Assign & review tasks', 'hr.lifecycle': 'Recruitment, documents, exits, announcements',
   'materials.read': 'View material stock & movements', 'materials.write': 'Material IN / used / transfer entries', 'materials.manage': 'Material items, adjustments & cancellations',
-  'visitors.manage': 'Reception: visitor entry & check-out', 'meetings.request': 'Request a meeting time with Sir', 'meetings.host': 'Receive meeting requests (Founder / Director)',
+  'purchase.manage': 'Suppliers, purchase orders, bills & payments', 'visitors.manage': 'Reception: visitor entry & check-out', 'meetings.request': 'Request a meeting time with Sir', 'meetings.host': 'Receive meeting requests (Founder / Director)',
   'reports.read': 'Reports & exports', 'roles.manage': 'Manage users, roles & permissions', 'settings.manage': 'System settings', 'audit.read': 'Audit logs',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
@@ -24,7 +24,7 @@ export const SYSTEM_ROLES: Record<string, { name: string; permissions: string[] 
   founder: { name: 'Founder', permissions: all.filter(p => !OWNER_EXCLUDED.includes(p)) },
   director: { name: 'Director', permissions: all.filter(p => !OWNER_EXCLUDED.includes(p)) },
   hr_manager: { name: 'HR Manager', permissions: all.filter(p => !['roles.manage', 'settings.manage', 'payroll.lock', 'payments.record', 'branding.manage'].includes(p)) },
-  accountant: { name: 'Accountant', permissions: ['meetings.request', 'employees.read', 'employees.sensitive', 'attendance.read', 'payroll.run', 'expenses.read_all', 'expenses.review', 'payments.record', 'ledger.read', 'reports.read', 'approvals.act', 'tasks.manage', 'materials.read'] },
+  accountant: { name: 'Accountant', permissions: ['purchase.manage', 'meetings.request', 'employees.read', 'employees.sensitive', 'attendance.read', 'payroll.run', 'expenses.read_all', 'expenses.review', 'payments.record', 'ledger.read', 'reports.read', 'approvals.act', 'tasks.manage', 'materials.read'] },
   site_manager: { name: 'Site Manager', permissions: ['materials.read', 'materials.write', 'employees.read', 'attendance.read', 'attendance.manage', 'gps.view', 'approvals.act', 'tasks.manage', 'assets.manage', 'reports.read', 'expenses.read_all'] },
   department_head: { name: 'Department Head', permissions: ['employees.read', 'attendance.read', 'approvals.act', 'tasks.manage', 'reports.read', 'gps.view'] },
   reception: { name: 'Reception', permissions: ['visitors.manage', 'meetings.request'] },

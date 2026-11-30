@@ -23,6 +23,7 @@ import { TeamController } from './modules/team';
 import { FrontDeskController } from './modules/frontdesk';
 import { AssistantController } from './modules/assistant';
 import { SelfServiceController } from './modules/selfservice';
+import { OperationsController } from './modules/operations';
 import { WorkController } from './modules/work';
 import { DashboardController } from './modules/dashboard';
 import { WhatsAppController, WhatsAppReport } from './modules/whatsapp';
@@ -30,7 +31,7 @@ import { MaterialsController } from './modules/materials';
 import { UpdatesController } from './modules/updates';
 
 @Module({
-  controllers: [AuthController, MastersController, EmployeesController, AttendanceController, LeaveController, PayrollController, ExpensesController, AssetsController, StudioController, WorkController, DashboardController, WhatsAppController, MaterialsController, UpdatesController, SecurityController, TasksController, TeamController, FrontDeskController, AssistantController, SelfServiceController],
+  controllers: [AuthController, MastersController, EmployeesController, AttendanceController, LeaveController, PayrollController, ExpensesController, AssetsController, StudioController, WorkController, DashboardController, WhatsAppController, MaterialsController, UpdatesController, SecurityController, TasksController, TeamController, FrontDeskController, AssistantController, SelfServiceController, OperationsController],
   providers: [Db, Audit, Files, Live, Notify, Approvals, Calc, WhatsAppReport, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ErrorFilter }],
 })
 export class AppModule {}
