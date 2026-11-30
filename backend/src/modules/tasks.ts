@@ -43,9 +43,9 @@ export class TasksController implements OnModuleInit, OnModuleDestroy {
     throw new ForbiddenException('आप सिर्फ़ अपने से नीचे वाले पद के लोगों को task दे सकते हैं');
   }
   private visibleSql(u: AuthUser, p: any[]) {
+    if (can(u, '*')) return 'true';
     p.push(u.userId); const uid = `$${p.length}`; p.push(u.employeeId ?? -1); const eid = `$${p.length}`;
     const mine = `(t.assigned_by=${uid} OR t.assigned_to=${eid} OR t.follow_up_by=${eid})`;
-    if (can(u, '*')) return 'true';
     if (can(u, 'tasks.manage')) { const sc = scopeFilter(u, 'e', p); return `(${mine} OR (NOT t.is_private AND ${sc}))`; }
     return mine;
   }

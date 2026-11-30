@@ -514,6 +514,7 @@ test('task system v2: hierarchy, checklist, dependency, group, chat & expense, s
   const rec = ok(await api('site', 'POST', '/tasks', { title: 'Daily site round', assigned_to: ravi, recurrence: { every: 'daily' }, checklist: ['Helmets'] }));
   const mine = ok(await api('ravi', 'GET', '/me/tasks')); const copy = mine.find(x => x.recurring_from === rec.id); assert.ok(copy, 'instance created'); assert.equal(copy.check_total, 1);
   assert.ok(!mine.some(x => x.id === rec.id), 'master hidden');
+  assert.ok(ok(await api('admin', 'GET', '/tasks')).length > 0, 'super admin sees all'); assert.ok(ok(await api('admin', 'GET', '/tasks/dashboard')).people.length > 0);
   const dash = ok(await api('site', 'GET', '/tasks/dashboard')); assert.ok(dash.people.length > 0 && 'overdue' in dash);
   assert.ok(ok(await api('ravi', 'GET', '/task-templates')).length >= 4);
 });
