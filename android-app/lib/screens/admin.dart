@@ -29,10 +29,10 @@ class _S extends State<AdminScreen> {
       if (can('employees.read')) (Icons.badge_outlined, L.t('Employees'), Brand.navy2, EmployeesPage(canAdd: can('employees.write'), canRights: can('roles.manage'))),
     ];
     return Scaffold(body: Column(children: [
-      const PageTitle('Admin', sub: 'Dashboard, approvals, material, team'),
+      PageTitle(L.t('Admin'), sub: L.t('Dashboard, approvals, material, team')),
       Expanded(child: ListView(padding: const EdgeInsets.all(14), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (can('attendance.read')) const DashboardCards(),
-        const SizedBox(height: 14), const Section('Manage'),
+        const SizedBox(height: 14), Section(L.t('Manage')),
         Card(child: Padding(padding: const EdgeInsets.fromLTRB(8, 14, 8, 10), child: AdaptiveGrid(children: [for (final t in tiles) InkWell(borderRadius: BorderRadius.circular(16), onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => t.$4)),
           child: Column(mainAxisSize: MainAxisSize.min, children: [IconBox(t.$1, t.$3, size: 50), const SizedBox(height: 7), Text(t.$2, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600))]))]))),
       ]))]))]));
@@ -77,8 +77,8 @@ class PeopleList extends StatelessWidget {
         if (r['in_within_geofence'] == false) Text('Outside site${r['in_distance_m'] != null ? ' · ${r['in_distance_m']} m' : ''}', style: const TextStyle(fontSize: 11.5, color: Brand.warn)),
         if (r['declaration'] != null) Text(r['declaration']['action'] == 'still_working' ? '⏳ still working' : '📝 ${r['declaration']['reason'] ?? ''}', style: TextStyle(fontSize: 11.5, color: muted)),
         Wrap(spacing: 4, children: [
-          if (r['phone'] != null) TextButton.icon(onPressed: () => _open('tel:${r['phone']}'), icon: const Icon(Icons.call, size: 16), label: const Text('Call')),
-          if (r['in_lat'] != null) TextButton.icon(onPressed: () => _open('https://www.google.com/maps?q=${r['in_lat']},${r['in_lng']}'), icon: const Icon(Icons.map_outlined, size: 16), label: const Text('Map')),
+          if (r['phone'] != null) TextButton.icon(onPressed: () => _open('tel:${r['phone']}'), icon: const Icon(Icons.call, size: 16), label: Text(L.t('Call'))),
+          if (r['in_lat'] != null) TextButton.icon(onPressed: () => _open('https://www.google.com/maps?q=${r['in_lat']},${r['in_lng']}'), icon: const Icon(Icons.map_outlined, size: 16), label: Text(L.t('Map'))),
         ]),
       ])),
       if (r['in_selfie_file_id'] != null) ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(Api.I.fileUrl(r['in_selfie_file_id']), width: 52, height: 52, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())),
@@ -88,7 +88,7 @@ class PeopleList extends StatelessWidget {
 
 class TeamToday extends StatelessWidget {
   const TeamToday({super.key});
-  @override Widget build(BuildContext c) => Scaffold(body: Loader<List>(load: () async => List.from(await Api.I.get('/attendance/daily')), builder: (c, d, _) => PeopleList(title: 'Today’s team', rows: d.cast<Map>())));
+  @override Widget build(BuildContext c) => Scaffold(body: Loader<List>(load: () async => List.from(await Api.I.get('/attendance/daily')), builder: (c, d, _) => PeopleList(title: L.t('Today’s team'), rows: d.cast<Map>())));
 }
 
 class ApprovalsPage extends StatefulWidget { const ApprovalsPage({super.key}); @override State<ApprovalsPage> createState() => _ApprovalsState(); }
@@ -96,24 +96,24 @@ class _ApprovalsState extends State<ApprovalsPage> {
   int k = 0;
   Future<void> decide(Map t, String decision) async {
     final ctl = TextEditingController();
-    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text(decision == 'approve' ? 'Approve?' : 'Reject?'), content: TextField(controller: ctl, decoration: InputDecoration(hintText: decision == 'approve' ? 'Comment (optional)' : 'Reason')), actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(decision == 'approve' ? 'Approve' : 'Reject'))]));
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text(decision == 'approve' ? 'Approve?' : 'Reject?'), content: TextField(controller: ctl, decoration: InputDecoration(hintText: decision == 'approve' ? 'Comment (optional)' : 'Reason')), actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(L.t('Cancel'))), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(decision == 'approve' ? 'Approve' : 'Reject'))]));
     if (ok != true) return;
     try { await Api.I.post('/approvals/${t['id']}/decide', {'decision': decision, 'comment': ctl.text}); if (mounted) { toast(context, decision == 'approve' ? 'Approved ✓' : 'Rejected'); setState(() => k++); } } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
   }
-  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: const Text('Approvals')), body: Loader<List>(key: ValueKey(k), load: () async => List.from(await Api.I.get('/approvals/inbox')), builder: (c, d, _) => ListView(padding: const EdgeInsets.all(12), children: [Constrained(child: Column(children: [
-    if (d.isEmpty) const Padding(padding: EdgeInsets.all(30), child: Text('Nothing waiting for you ✓')),
+  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('Approvals'))), body: Loader<List>(key: ValueKey(k), load: () async => List.from(await Api.I.get('/approvals/inbox')), builder: (c, d, _) => ListView(padding: const EdgeInsets.all(12), children: [Constrained(child: Column(children: [
+    if (d.isEmpty) Padding(padding: EdgeInsets.all(30), child: Text(L.t('Nothing waiting for you ✓'))),
     for (final t in d) Padding(padding: const EdgeInsets.only(bottom: 10), child: Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [IconBox(t['request_type'] == 'leave' ? Icons.flight_takeoff : t['request_type'] == 'expense' ? Icons.receipt_long : Icons.fact_check_outlined, Brand.orange, size: 40), const SizedBox(width: 10),
         Expanded(child: Text('${t['title'] ?? t['request_type']}', style: const TextStyle(fontWeight: FontWeight.w800)))]),
       if (t['summary'] is Map) Padding(padding: const EdgeInsets.only(top: 8), child: Text((t['summary'] as Map).entries.where((e) => e.value != null && '${e.value}'.isNotEmpty).map((e) => '${e.key.replaceAll('_', ' ')}: ${e.value}').join('\n'), style: const TextStyle(fontSize: 12.5))),
       const SizedBox(height: 10),
-      Row(children: [Expanded(child: OutlinedButton.icon(onPressed: () => decide(t, 'reject'), icon: const Icon(Icons.close, color: Brand.err), label: const Text('Reject'))), const SizedBox(width: 8), Expanded(child: FilledButton.icon(style: FilledButton.styleFrom(minimumSize: const Size(0, 46)), onPressed: () => decide(t, 'approve'), icon: const Icon(Icons.check), label: const Text('Approve')))]),
+      Row(children: [Expanded(child: OutlinedButton.icon(onPressed: () => decide(t, 'reject'), icon: const Icon(Icons.close, color: Brand.err), label: Text(L.t('Reject')))), const SizedBox(width: 8), Expanded(child: FilledButton.icon(style: FilledButton.styleFrom(minimumSize: const Size(0, 46)), onPressed: () => decide(t, 'approve'), icon: const Icon(Icons.check), label: Text(L.t('Approve'))))]),
     ]))))]))])));
 }
 
 class LivePage extends StatelessWidget {
   const LivePage({super.key});
-  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: const Text('Live locations')), body: Loader<List>(load: () async => List.from(await Api.I.get('/gps/live')), builder: (c, d, _) => ListView(padding: const EdgeInsets.all(12), children: [Constrained(child: Card(child: Column(children: [
+  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('Live locations'))), body: Loader<List>(load: () async => List.from(await Api.I.get('/gps/live')), builder: (c, d, _) => ListView(padding: const EdgeInsets.all(12), children: [Constrained(child: Card(child: Column(children: [
     for (final r in d) ListTile(leading: CircleAvatar(radius: 6, backgroundColor: r['tracking'] == 'active' ? Brand.ok : Colors.grey), title: Text('${r['name']}'.trim(), style: const TextStyle(fontWeight: FontWeight.w700)),
       subtitle: Text(r['latitude'] == null ? 'No location' : '${r['site'] ?? ''} · ${hhmm(r['recorded_at'])}${r['accuracy_m'] != null ? ' · ±${(r['accuracy_m'] as num).round()} m' : ''} · ${r['freshness']}'),
       trailing: r['latitude'] == null ? null : IconButton(icon: const Icon(Icons.map_outlined), onPressed: () => _open('https://www.google.com/maps?q=${r['latitude']},${r['longitude']}')))]))) ])));
@@ -125,31 +125,31 @@ class _EmpState extends State<EmployeesPage> {
   Future<void> add() async {
     final f = TextEditingController(), l = TextEditingController(), ph = TextEditingController(); String role = 'employee';
     final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (c) => StatefulBuilder(builder: (c, set) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 20), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Text('Add employee', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 12),
-      TextField(controller: f, decoration: const InputDecoration(labelText: 'First name')), const SizedBox(height: 8), TextField(controller: l, decoration: const InputDecoration(labelText: 'Last name')), const SizedBox(height: 8),
-      TextField(controller: ph, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Mobile')), const SizedBox(height: 8),
-      DropdownButtonFormField<String>(value: role, decoration: const InputDecoration(labelText: 'Role'), items: const [DropdownMenuItem(value: 'employee', child: Text('Employee')), DropdownMenuItem(value: 'site_manager', child: Text('Supervisor')), DropdownMenuItem(value: 'accountant', child: Text('Accountant'))], onChanged: (v) => set(() => role = v!)),
-      const SizedBox(height: 14), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Add & create login'))]))));
+      Text(L.t('Add employee'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 12),
+      TextField(controller: f, decoration: InputDecoration(labelText: L.t('First name'))), const SizedBox(height: 8), TextField(controller: l, decoration: InputDecoration(labelText: L.t('Last name'))), const SizedBox(height: 8),
+      TextField(controller: ph, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: L.t('Mobile'))), const SizedBox(height: 8),
+      DropdownButtonFormField<String>(value: role, decoration: InputDecoration(labelText: L.t('Role')), items: [DropdownMenuItem(value: 'employee', child: Text(L.t('Employee'))), DropdownMenuItem(value: 'site_manager', child: Text(L.t('Supervisor'))), DropdownMenuItem(value: 'accountant', child: Text(L.t('Accountant')))], onChanged: (v) => set(() => role = v!)),
+      const SizedBox(height: 14), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(L.t('Add & create login')))]))));
     if (ok != true || f.text.trim().isEmpty) return;
     try {
       final e = await Api.I.post('/employees', {'first_name': f.text.trim(), 'last_name': l.text.trim(), 'phone': ph.text.trim(), 'joining_date': ymd(DateTime.now())});
       final r = await Api.I.post('/users/bulk-create', {'employee_ids': [e['id']], 'role_key': role}); final u = (r['users'] as List).isNotEmpty ? r['users'][0] : null;
       if (!mounted) return; setState(() => k++);
-      if (u != null) await showDialog(context: context, builder: (c) => AlertDialog(title: const Text('Login created'), content: SelectableText('Login ID: ${u['login']}\nTemporary password: ${u['temporary_password']}\n\nApp: ${Api.I.server}/download/SDI-Employee.apk'),
-        actions: [if (ph.text.trim().isNotEmpty) TextButton.icon(onPressed: () => _open('https://wa.me/91${ph.text.replaceAll(RegExp(r'\D'), '').substring(ph.text.replaceAll(RegExp(r'\D'), '').length >= 10 ? ph.text.replaceAll(RegExp(r'\D'), '').length - 10 : 0)}?text=${Uri.encodeComponent('SDI HRMS app: ${Api.I.server}/download/SDI-Employee.apk\nLogin ID: ${u['login']}\nPassword: ${u['temporary_password']}')}'), icon: const Icon(Icons.send), label: const Text('WhatsApp')), FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Done'))]));
+      if (u != null) await showDialog(context: context, builder: (c) => AlertDialog(title: Text(L.t('Login created')), content: SelectableText('Login ID: ${u['login']}\nTemporary password: ${u['temporary_password']}\n\nApp: ${Api.I.server}/download/SDI-Employee.apk'),
+        actions: [if (ph.text.trim().isNotEmpty) TextButton.icon(onPressed: () => _open('https://wa.me/91${ph.text.replaceAll(RegExp(r'\D'), '').substring(ph.text.replaceAll(RegExp(r'\D'), '').length >= 10 ? ph.text.replaceAll(RegExp(r'\D'), '').length - 10 : 0)}?text=${Uri.encodeComponent('SDI HRMS app: ${Api.I.server}/download/SDI-Employee.apk\nLogin ID: ${u['login']}\nPassword: ${u['temporary_password']}')}'), icon: const Icon(Icons.send), label: const Text('WhatsApp')), FilledButton(onPressed: () => Navigator.pop(c), child: Text(L.t('Done')))]));
     } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
   }
-  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: const Text('Employees')), floatingActionButton: widget.canAdd ? FloatingActionButton.extended(onPressed: add, icon: const Icon(Icons.person_add_alt), label: const Text('Add')) : null,
+  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('Employees'))), floatingActionButton: widget.canAdd ? FloatingActionButton.extended(onPressed: add, icon: const Icon(Icons.person_add_alt), label: Text(L.t('Add'))) : null,
     body: Loader<List>(key: ValueKey(k), load: () async => [await Api.I.get('/employees'), widget.canRights ? await Api.I.get('/users') : []], builder: (c, d, _) {
       final users = {for (final u in d[1] as List) u['employee_id']: u};
       final list = (d[0] as List).where((e) => q.isEmpty || '${e['full_name']} ${e['employee_code']} ${e['phone'] ?? ''}'.toLowerCase().contains(q.toLowerCase())).toList();
       return ListView(padding: const EdgeInsets.all(12), children: [Constrained(child: Column(children: [
-        TextField(onChanged: (v) => setState(() => q = v), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search name, ID, phone')), const SizedBox(height: 10),
+        TextField(onChanged: (v) => setState(() => q = v), decoration: InputDecoration(prefixIcon: Icon(Icons.search), hintText: L.t('Search name, ID, phone'))), const SizedBox(height: 10),
         Card(child: Column(children: [for (final e in list) ListTile(leading: _Photo(e['photo_file_id'], '${e['full_name']}', size: 40), title: Text('${e['full_name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text([e['employee_code'], e['designation'], e['site']].where((x) => x != null).join(' · ')),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             if (e['phone'] != null) IconButton(icon: const Icon(Icons.call_outlined), onPressed: () => _open('tel:${e['phone']}')),
-            if (widget.canRights && users[e['id']] != null && users[e['id']]['role'] != 'super_admin') IconButton(tooltip: 'Rights', icon: const Icon(Icons.toggle_on_outlined), onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => RightsPage(user: users[e['id']])))),
+            if (widget.canRights && users[e['id']] != null && users[e['id']]['role'] != 'super_admin') IconButton(tooltip: L.t('Rights'), icon: const Icon(Icons.toggle_on_outlined), onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => RightsPage(user: users[e['id']])))),
           ]))]))]))]);
     }));
 }
@@ -180,46 +180,46 @@ class _MatState extends State<MaterialsPage> {
     int? mat, a = site, b; final qty = TextEditingController(), note = TextEditingController(), sup = TextEditingController(), rate = TextEditingController(), veh = TextEditingController(), drv = TextEditingController(); File? photo; bool busy = false;
     await showModalBottomSheet(context: context, isScrollControlled: true, builder: (c) => StatefulBuilder(builder: (c, set) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 20), child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(const {'in': 'Material IN (purchase)', 'used': 'Material used at site', 'transfer': 'Send to another site'}[kind]!, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 12),
-      DropdownButtonFormField<int>(value: mat, isExpanded: true, decoration: const InputDecoration(labelText: 'Material'), items: [for (final m in mats) DropdownMenuItem(value: m['id'] as int, child: Text('${m['name']} (${m['unit']})'))], onChanged: (v) => set(() => mat = v)), const SizedBox(height: 8),
+      DropdownButtonFormField<int>(value: mat, isExpanded: true, decoration: InputDecoration(labelText: L.t('Material')), items: [for (final m in mats) DropdownMenuItem(value: m['id'] as int, child: Text('${m['name']} (${m['unit']})'))], onChanged: (v) => set(() => mat = v)), const SizedBox(height: 8),
       DropdownButtonFormField<int>(value: a, isExpanded: true, decoration: InputDecoration(labelText: kind == 'transfer' ? 'From site' : 'Site'), items: [for (final s in sites) DropdownMenuItem(value: s['id'] as int, child: Text('${s['name']}'))], onChanged: (v) => set(() => a = v)), const SizedBox(height: 8),
-      if (kind == 'transfer') ...[DropdownButtonFormField<int>(value: b, isExpanded: true, decoration: const InputDecoration(labelText: 'To site'), items: [for (final s in sites) DropdownMenuItem(value: s['id'] as int, child: Text('${s['name']}'))], onChanged: (v) => set(() => b = v)), const SizedBox(height: 8),
-        TextField(controller: veh, decoration: const InputDecoration(labelText: 'Vehicle no.')), const SizedBox(height: 8), TextField(controller: drv, decoration: const InputDecoration(labelText: 'Driver')), const SizedBox(height: 8)],
-      TextField(controller: qty, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Quantity')), const SizedBox(height: 8),
-      if (kind == 'in') ...[TextField(controller: sup, decoration: const InputDecoration(labelText: 'Supplier')), const SizedBox(height: 8), TextField(controller: rate, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Rate (₹ per unit)')), const SizedBox(height: 8)],
-      TextField(controller: note, decoration: InputDecoration(labelText: 'Note', suffixIcon: MicButton(controller: note))), const SizedBox(height: 8),
+      if (kind == 'transfer') ...[DropdownButtonFormField<int>(value: b, isExpanded: true, decoration: InputDecoration(labelText: L.t('To site')), items: [for (final s in sites) DropdownMenuItem(value: s['id'] as int, child: Text('${s['name']}'))], onChanged: (v) => set(() => b = v)), const SizedBox(height: 8),
+        TextField(controller: veh, decoration: InputDecoration(labelText: L.t('Vehicle no.'))), const SizedBox(height: 8), TextField(controller: drv, decoration: InputDecoration(labelText: L.t('Driver'))), const SizedBox(height: 8)],
+      TextField(controller: qty, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: L.t('Quantity'))), const SizedBox(height: 8),
+      if (kind == 'in') ...[TextField(controller: sup, decoration: InputDecoration(labelText: L.t('Supplier'))), const SizedBox(height: 8), TextField(controller: rate, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('Rate (₹ per unit)'))), const SizedBox(height: 8)],
+      TextField(controller: note, decoration: InputDecoration(labelText: L.t('Note'), suffixIcon: MicButton(controller: note))), const SizedBox(height: 8),
       OutlinedButton.icon(onPressed: () async { final x = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1400); if (x != null) set(() => photo = File(x.path)); }, icon: const Icon(Icons.photo_camera), label: Text(photo == null ? (kind == 'in' ? 'Bill / material photo' : 'Photo') : 'Photo added ✓')),
       const SizedBox(height: 12),
       FilledButton(onPressed: busy ? null : () async { set(() => busy = true);
         try { String? pid; if (photo != null) pid = (await Api.I.upload('/materials/files', photo!))['id'];
           await Api.I.post('/materials/movements', {'kind': kind, 'material_id': mat, if (kind == 'transfer') ...{'from_site_id': a, 'to_site_id': b, 'vehicle_no': veh.text, 'driver_name': drv.text} else 'site_id': a, 'quantity': double.tryParse(qty.text), if (kind == 'in') ...{'supplier': sup.text, if (rate.text.isNotEmpty) 'rate': double.tryParse(rate.text), if (pid != null) 'bill_file_id': pid} else if (pid != null) 'photo_file_id': pid, 'note': note.text}..removeWhere((k, v) => v == null || v == ''));
-          if (c.mounted) Navigator.pop(c); if (mounted) { toast(context, 'Saved · Founder, Director, Admin, Manager & Accountant notified'); setState(() => k++); }
+          if (c.mounted) Navigator.pop(c); if (mounted) { toast(context, L.t('Saved · Founder, Director, Admin, Manager & Accountant notified')); setState(() => k++); }
         } catch (e) { set(() => busy = false); if (c.mounted) toast(c, e.toString(), error: true); } }, child: Text(busy ? 'Saving…' : 'Save'))])))));
   }
   Future<void> receive(Map m) async {
     final q = TextEditingController(text: '${num.parse('${m['quantity']}')}'), note = TextEditingController();
-    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text('Receive ${m['material']}'), content: Column(mainAxisSize: MainAxisSize.min, children: [Text('${m['from_site']} → ${m['to_site']}'), TextField(controller: q, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Quantity received')), TextField(controller: note, decoration: InputDecoration(labelText: 'Note (if less)', suffixIcon: MicButton(controller: note)))]),
-      actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Received'))]));
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text('Receive ${m['material']}'), content: Column(mainAxisSize: MainAxisSize.min, children: [Text('${m['from_site']} → ${m['to_site']}'), TextField(controller: q, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('Quantity received'))), TextField(controller: note, decoration: InputDecoration(labelText: L.t('Note (if less)'), suffixIcon: MicButton(controller: note)))]),
+      actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(L.t('Cancel'))), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(L.t('Received')))]));
     if (ok != true) return;
-    try { await Api.I.post('/materials/movements/${m['id']}/receive', {'received_qty': double.tryParse(q.text), if (note.text.isNotEmpty) 'received_note': note.text}); if (mounted) { toast(context, 'Stock updated ✓'); setState(() => k++); } } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
+    try { await Api.I.post('/materials/movements/${m['id']}/receive', {'received_qty': double.tryParse(q.text), if (note.text.isNotEmpty) 'received_note': note.text}); if (mounted) { toast(context, L.t('Stock updated ✓')); setState(() => k++); } } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
   }
-  @override Widget build(BuildContext c) { final muted = Theme.of(c).colorScheme.onSurfaceVariant; return Scaffold(appBar: AppBar(title: const Text('Material stock')),
+  @override Widget build(BuildContext c) { final muted = Theme.of(c).colorScheme.onSurfaceVariant; return Scaffold(appBar: AppBar(title: Text(L.t('Material stock'))),
     body: Loader<List>(key: ValueKey(k), load: () async => [await Api.I.get('/materials/stock'), await Api.I.get('/materials/movements?status=in_transit'), await Api.I.get('/materials/movements')], builder: (c, d, _) {
       final sites = d[0] as List; final transit = d[1] as List; final recent = (d[2] as List).take(15);
       return ListView(padding: const EdgeInsets.all(12), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (widget.canWrite) Row(children: [Expanded(child: OutlinedButton.icon(onPressed: () => entry('in', sites), icon: const Icon(Icons.add_box_outlined), label: const Text('IN'))), const SizedBox(width: 6),
-          Expanded(child: OutlinedButton.icon(onPressed: () => entry('used', sites), icon: const Icon(Icons.construction), label: const Text('Used'))), const SizedBox(width: 6),
-          Expanded(child: FilledButton.icon(style: FilledButton.styleFrom(minimumSize: const Size(0, 46)), onPressed: () => entry('transfer', sites), icon: const Icon(Icons.swap_horiz), label: const Text('Send')))]),
-        if (transit.isNotEmpty) ...[const SizedBox(height: 14), const Section('Waiting to be received'), Card(child: Column(children: [for (final m in transit) ListTile(leading: const IconBox(Icons.local_shipping_outlined, Brand.blue, size: 40),
+          Expanded(child: OutlinedButton.icon(onPressed: () => entry('used', sites), icon: const Icon(Icons.construction), label: Text(L.t('Used')))), const SizedBox(width: 6),
+          Expanded(child: FilledButton.icon(style: FilledButton.styleFrom(minimumSize: const Size(0, 46)), onPressed: () => entry('transfer', sites), icon: const Icon(Icons.swap_horiz), label: Text(L.t('Send'))))]),
+        if (transit.isNotEmpty) ...[const SizedBox(height: 14), Section(L.t('Waiting to be received')), Card(child: Column(children: [for (final m in transit) ListTile(leading: const IconBox(Icons.local_shipping_outlined, Brand.blue, size: 40),
           title: Text('${num.parse('${m['quantity']}')} ${m['unit']} ${m['material']}', style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text('${m['from_site']} → ${m['to_site']}${m['vehicle_no'] != null ? ' · ${m['vehicle_no']}' : ''}'),
-          trailing: widget.canWrite ? FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(0, 38)), onPressed: () => receive(m), child: const Text('Receive')) : null)]))],
-        const SizedBox(height: 14), const Section('Stock at each site'),
+          trailing: widget.canWrite ? FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(0, 38)), onPressed: () => receive(m), child: Text(L.t('Receive'))) : null)]))],
+        const SizedBox(height: 14), Section(L.t('Stock at each site')),
         for (final s in sites) Padding(padding: const EdgeInsets.only(bottom: 10), child: Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [const Icon(Icons.location_on_outlined, size: 18, color: Brand.orange), const SizedBox(width: 6), Expanded(child: Text('${s['name']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))), if ((s['low_count'] ?? 0) > 0) chip('${s['low_count']} low', icon: Icons.warning_amber)]),
           const SizedBox(height: 6),
-          if ((s['items'] as List).isEmpty) Text('No material', style: TextStyle(color: muted, fontSize: 12.5)),
+          if ((s['items'] as List).isEmpty) Text(L.t('No material'), style: TextStyle(color: muted, fontSize: 12.5)),
           for (final i in s['items'] as List) Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Row(children: [Expanded(child: Text('${i['name']}')), Text('${NumberFormat('#,##0.###', 'en_IN').format(i['qty'])} ${i['unit']}', style: TextStyle(fontWeight: FontWeight.w800, color: i['low'] == true ? Brand.err : null))])),
         ])))),
-        const SizedBox(height: 6), const Section('Recent entries'),
+        const SizedBox(height: 6), Section(L.t('Recent entries')),
         Card(child: Column(children: [for (final m in recent) ListTile(dense: true, title: Text('${m['kind'].toString().toUpperCase()} · ${num.parse('${m['quantity']}')} ${m['unit']} ${m['material']}', style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text('${m['kind'] == 'transfer' ? '${m['from_site']} → ${m['to_site']} · ${m['status']}' : m['site']} · ${dmy(m['movement_date'])}${m['created_by_name'] != null ? ' · ${m['created_by_name'].toString().trim()}' : ''}'))])),
       ]))]);

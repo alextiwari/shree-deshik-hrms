@@ -20,7 +20,7 @@ class _TasksState extends State<TasksPage> {
   @override Widget build(BuildContext c) {
     final canGive = people.any((p) => p['id'] != null);
     return DefaultTabController(length: 3, child: Scaffold(
-      appBar: AppBar(title: const Text('Tasks'), bottom: TabBar(tabs: [Tab(text: L.t('मेरे task')), Tab(text: L.t('मैंने दिए')), Tab(text: 'Follow-up')])),
+      appBar: AppBar(title: Text(L.t('Tasks')), bottom: TabBar(tabs: [Tab(text: L.t('मेरे task')), Tab(text: L.t('मैंने दिए')), Tab(text: 'Follow-up')])),
       floatingActionButton: canGive ? FloatingActionButton.extended(onPressed: () async { final ok = await Navigator.push(c, MaterialPageRoute(builder: (_) => NewTaskPage(people: people))); if (ok == true) setState(() => k++); }, icon: const Icon(Icons.add_task), label: Text(L.t('नया task'))) : null,
       body: TabBarView(children: [for (final v in ['mine', 'given', 'follow']) _TaskList(key: ValueKey('$v$k'), view: v)])));
   }
@@ -84,15 +84,15 @@ class _DetailState extends State<TaskDetailPage> {
     final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (c) => StatefulBuilder(builder: (c, set) => Padding(padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(c).viewInsets.bottom + 20), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(L.t('Approve और rating'), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
       Row(mainAxisAlignment: MainAxisAlignment.center, children: [for (var i = 1; i <= 5; i++) IconButton(iconSize: 36, onPressed: () => set(() => stars = i), icon: Icon(i <= stars ? Icons.star_rounded : Icons.star_border_rounded, color: const Color(0xFFE0A100)))]),
-      TextField(controller: note, decoration: InputDecoration(labelText: 'Note (optional)', suffixIcon: MicButton(controller: note))), const SizedBox(height: 14),
-      FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Approve ✓')),
+      TextField(controller: note, decoration: InputDecoration(labelText: L.t('Note (optional)'), suffixIcon: MicButton(controller: note))), const SizedBox(height: 14),
+      FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(L.t('Approve ✓'))),
     ]))));
     if (ok == true) await run(() => Api.I.post('/tasks/${widget.id}/decide', {'decision': 'complete', 'rating': stars, if (note.text.trim().isNotEmpty) 'comment': note.text.trim()}), 'Approved ✓');
   }
   Future<String?> ask(String title, {String hint = ''}) async {
     final ctl = TextEditingController();
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text(title), content: TextField(controller: ctl, autofocus: true, decoration: InputDecoration(hintText: hint, suffixIcon: MicButton(controller: ctl))),
-      actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('OK'))]));
+      actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(L.t('Cancel'))), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('OK'))]));
     return ok == true ? ctl.text.trim() : null;
   }
   Future<void> transfer() async {
@@ -111,7 +111,7 @@ class _DetailState extends State<TaskDetailPage> {
 
   @override Widget build(BuildContext c) {
     final d = t; final muted = Theme.of(c).colorScheme.onSurfaceVariant;
-    if (d == null) return Scaffold(appBar: AppBar(title: const Text('Task')), body: const Center(child: CircularProgressIndicator()));
+    if (d == null) return Scaffold(appBar: AppBar(title: Text(L.t('Task'))), body: const Center(child: CircularProgressIndicator()));
     final st = d['status'] as String; final mine = d['is_assignee'] == true; final mgr = d['can_manage'] == true;
     final checklist = List.from(d['checklist'] ?? []); final comments = List.from(d['comments'] ?? []);
     Widget kv(String k, String v) => Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Row(children: [SizedBox(width: 110, child: Text(k, style: TextStyle(color: muted, fontSize: 13))), Expanded(child: Text(v, style: const TextStyle(fontWeight: FontWeight.w600)))]));
@@ -142,13 +142,13 @@ class _DetailState extends State<TaskDetailPage> {
         if (mine && st == 'in_progress') Row(children: [Expanded(child: OutlinedButton.icon(onPressed: busy ? null : () => run(() => Api.I.post('/me/tasks/${widget.id}/pause'), L.t('रोका')), icon: const Icon(Icons.pause), label: Text(L.t('रोकें')))), const SizedBox(width: 8),
           Expanded(child: FilledButton.icon(onPressed: busy ? null : submit, icon: const Icon(Icons.check), label: Text(L.t('पूरा हुआ'))))]),
         if (mine && ['open', 'reopened', 'paused'].contains(st)) TextButton(onPressed: busy ? null : submit, child: Text(L.t('सीधा पूरा हुआ बताएँ'))),
-        if (mgr && st == 'submitted') Row(children: [Expanded(child: OutlinedButton.icon(onPressed: busy ? null : () async { final r = await ask(L.t('Reopen का कारण')); if (r != null && r.isNotEmpty) await run(() => Api.I.post('/tasks/${widget.id}/decide', {'decision': 'reopen', 'comment': r}), L.t('फिर से खोला')); }, icon: const Icon(Icons.replay), label: const Text('Reopen'))),
-          const SizedBox(width: 8), Expanded(child: FilledButton.icon(onPressed: busy ? null : approve, icon: const Icon(Icons.star), label: const Text('Approve')))]),
-        if (mgr && st == 'completed') OutlinedButton.icon(onPressed: busy ? null : () async { final r = await ask(L.t('Reopen का कारण')); if (r != null && r.isNotEmpty) await run(() => Api.I.post('/tasks/${widget.id}/decide', {'decision': 'reopen', 'comment': r}), L.t('फिर से खोला')); }, icon: const Icon(Icons.replay), label: const Text('Reopen')),
+        if (mgr && st == 'submitted') Row(children: [Expanded(child: OutlinedButton.icon(onPressed: busy ? null : () async { final r = await ask(L.t('Reopen का कारण')); if (r != null && r.isNotEmpty) await run(() => Api.I.post('/tasks/${widget.id}/decide', {'decision': 'reopen', 'comment': r}), L.t('फिर से खोला')); }, icon: const Icon(Icons.replay), label: Text(L.t('Reopen')))),
+          const SizedBox(width: 8), Expanded(child: FilledButton.icon(onPressed: busy ? null : approve, icon: const Icon(Icons.star), label: Text(L.t('Approve'))))]),
+        if (mgr && st == 'completed') OutlinedButton.icon(onPressed: busy ? null : () async { final r = await ask(L.t('Reopen का कारण')); if (r != null && r.isNotEmpty) await run(() => Api.I.post('/tasks/${widget.id}/decide', {'decision': 'reopen', 'comment': r}), L.t('फिर से खोला')); }, icon: const Icon(Icons.replay), label: Text(L.t('Reopen'))),
         if (checklist.isNotEmpty) ...[const SizedBox(height: 12), Section('Checklist (${checklist.where((x) => x['done'] == true).length}/${checklist.length})'),
           Card(child: Column(children: [for (final i in checklist) CheckboxListTile(value: i['done'] == true, title: Text('${i['text']}', style: TextStyle(decoration: i['done'] == true ? TextDecoration.lineThrough : null)),
             onChanged: busy || st == 'completed' ? null : (v) => run(() => Api.I.post('/tasks/${widget.id}/checklist/${i['id']}', {'done': v == true}), 'Saved'))]))],
-        if (d['before_file_id'] != null || d['after_file_id'] != null) ...[const SizedBox(height: 12), const Section('Photos'), Row(children: [
+        if (d['before_file_id'] != null || d['after_file_id'] != null) ...[const SizedBox(height: 12), Section(L.t('Photos')), Row(children: [
           for (final e in {L.t('पहले'): d['before_file_id'], L.t('बाद में'): d['after_file_id']}.entries) if (e.value != null) Expanded(child: Padding(padding: const EdgeInsets.all(4), child: Column(children: [ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(Api.I.fileUrl(e.value), height: 140, fit: BoxFit.cover)), Text(e.key, style: TextStyle(fontSize: 12, color: muted))])))])],
         const SizedBox(height: 12), Section(L.t('बातचीत')),
         Card(child: Padding(padding: const EdgeInsets.all(8), child: Column(children: [
@@ -190,8 +190,8 @@ class _NewState extends State<NewTaskPage> {
   @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(widget.parent == null ? L.t('नया task') : 'Sub-task')), body: ListView(padding: const EdgeInsets.all(16), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     if (templates.isNotEmpty) Wrap(spacing: 6, runSpacing: 6, children: [for (final t in templates) ActionChip(label: Text('${t['title']}'), onPressed: () => setState(() { title.text = title.text.isEmpty ? '${t['title']}' : title.text; desc.text = '${t['description'] ?? ''}'; steps = List<String>.from(t['checklist'] ?? []); photo = t['require_photo'] == true; atSite = t['require_at_site'] == true; }))]),
     const SizedBox(height: 10),
-    TextField(controller: title, decoration: InputDecoration(labelText: 'Task *', suffixIcon: MicButton(controller: title))), const SizedBox(height: 10),
-    TextField(controller: desc, maxLines: 3, decoration: InputDecoration(labelText: 'Details', suffixIcon: MicButton(controller: desc))), const SizedBox(height: 14),
+    TextField(controller: title, decoration: InputDecoration(labelText: L.t('Task *'), suffixIcon: MicButton(controller: title))), const SizedBox(height: 10),
+    TextField(controller: desc, maxLines: 3, decoration: InputDecoration(labelText: L.t('Details'), suffixIcon: MicButton(controller: desc))), const SizedBox(height: 14),
     Text(L.t('किसको देना है * (एक से ज़्यादा = group task)'), style: TextStyle(fontWeight: FontWeight.w700)), const SizedBox(height: 6),
     Wrap(spacing: 6, runSpacing: 6, children: [for (final p in widget.people) FilterChip(label: Text('${p['name']}'), selected: who.contains(p['id']), onSelected: (v) => setState(() { if (v) { who.add(p['id'] as int); } else { who.remove(p['id']); } }))]),
     const SizedBox(height: 14),
@@ -201,7 +201,7 @@ class _NewState extends State<NewTaskPage> {
     const SizedBox(height: 6),
     ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.event), title: Text(due == null ? L.t('Due date चुनें') : dmy(ymd(due!))), onTap: () async { final d = await showDatePicker(context: c, firstDate: DateTime.now().subtract(const Duration(days: 1)), lastDate: DateTime.now().add(const Duration(days: 365)), initialDate: due ?? DateTime.now()); if (d != null) setState(() => due = d); }),
     Wrap(spacing: 6, children: [for (final e in {'': L.t('एक बार'), 'daily': L.t('रोज़'), 'weekly': L.t('हर हफ़्ते'), 'monthly': L.t('हर महीने')}.entries) ChoiceChip(label: Text(e.value), selected: repeat == e.key, onSelected: (_) => setState(() => repeat = e.key))]),
-    const SizedBox(height: 12), const Text('Checklist / steps', style: TextStyle(fontWeight: FontWeight.w700)),
+    const SizedBox(height: 12), Text(L.t('Checklist / steps'), style: TextStyle(fontWeight: FontWeight.w700)),
     for (final (i, s) in steps.indexed) ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: const Icon(Icons.check_box_outline_blank), title: Text(s), trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => steps.removeAt(i)))),
     Row(children: [Expanded(child: TextField(controller: item, decoration: InputDecoration(hintText: L.t('Step लिखें'), suffixIcon: MicButton(controller: item)))), IconButton(icon: const Icon(Icons.add_circle, color: Brand.orange), onPressed: () { if (item.text.trim().isNotEmpty) setState(() { steps.add(item.text.trim()); item.clear(); }); })]),
     SwitchListTile(contentPadding: EdgeInsets.zero, value: photo, onChanged: (v) => setState(() => photo = v), title: Text(L.t('काम पूरा होने की photo ज़रूरी'))),
@@ -225,8 +225,8 @@ class _DprState extends State<SiteReportPage> {
       if (mounted) { toast(context, L.t('Site report भेज दी ✓')); Navigator.pop(context); }
     } catch (e) { if (mounted) toast(context, e.toString(), error: true); } finally { if (mounted) setState(() => busy = false); }
   }
-  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: const Text('Site daily report')), body: ListView(padding: const EdgeInsets.all(16), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    DropdownButtonFormField<int>(value: site, decoration: const InputDecoration(labelText: 'Site *'), items: [for (final s in sites) DropdownMenuItem(value: s['id'] as int, child: Text('${s['name']}'))], onChanged: (v) => setState(() => site = v)),
+  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('Site daily report'))), body: ListView(padding: const EdgeInsets.all(16), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    DropdownButtonFormField<int>(value: site, decoration: InputDecoration(labelText: L.t('Site *')), items: [for (final s in sites) DropdownMenuItem(value: s['id'] as int, child: Text('${s['name']}'))], onChanged: (v) => setState(() => site = v)),
     const SizedBox(height: 12), Text(L.t('आज का मौसम'), style: TextStyle(fontWeight: FontWeight.w700)),
     Wrap(spacing: 6, children: [for (final e in {'sunny': L.t('☀️ धूप'), 'cloudy': L.t('☁️ बादल'), 'rain': L.t('🌧️ बारिश'), 'heavy_rain': L.t('⛈️ तेज़ बारिश')}.entries) ChoiceChip(label: Text(e.value), selected: weather == e.key, onSelected: (_) => setState(() => weather = e.key))]),
     SwitchListTile(contentPadding: EdgeInsets.zero, value: stopped, onChanged: (v) => setState(() => stopped = v), title: Text(L.t('आज काम बंद रहा'))),
@@ -249,7 +249,7 @@ class _DprState extends State<SiteReportPage> {
 /// Manager / supervisor: my team today with punch reminder, call, WhatsApp.
 class MyTeamPage extends StatelessWidget {
   const MyTeamPage({super.key});
-  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: const Text('My Team')), body: Loader<Map>(load: () async => Map.from(await Api.I.get('/team/today')), builder: (c, d, reload) {
+  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('My Team'))), body: Loader<Map>(load: () async => Map.from(await Api.I.get('/team/today')), builder: (c, d, reload) {
     final rows = List.from(d['rows'] ?? []); final s = Map.from(d['summary'] ?? {}); final muted = Theme.of(c).colorScheme.onSurfaceVariant;
     Widget stat(String v, String l, Color col) => Expanded(child: Column(children: [Text(v, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: col)), Text(l, style: TextStyle(fontSize: 11, color: muted))]));
     return ListView(padding: const EdgeInsets.all(12), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -262,8 +262,8 @@ class MyTeamPage extends StatelessWidget {
         subtitle: Text('${r['punch_in_at'] == null ? (r['status'] == 'on_leave' ? L.t('छुट्टी पर') : L.t('अभी नहीं आया')) : 'In ${hhmm(r['punch_in_at'])}${(r['late_minutes'] ?? 0) > 0 ? ' · ${r['late_minutes']}m late' : ''}${r['punch_out_at'] != null ? ' · Out ${hhmm(r['punch_out_at'])}' : ''}'}\nTasks: ${r['open_tasks']}${(r['overdue_tasks'] ?? 0) > 0 ? ' (${r['overdue_tasks']} late)' : ''}${r['in_within_geofence'] == false ? ' · site से बाहर' : ''}'),
         isThreeLine: true,
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (r['punch_in_at'] == null) IconButton(tooltip: 'Reminder', icon: const Icon(Icons.notifications_active_outlined, color: Brand.orange), onPressed: () async { try { await Api.I.post('/team/remind', {'employee_ids': [r['id']]}); if (c.mounted) toast(c, L.t('Reminder भेजा ✓')); } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } }),
-          if (r['phone'] != null) IconButton(tooltip: 'Call', icon: const Icon(Icons.call, color: Brand.ok), onPressed: () => launchUrl(Uri.parse('tel:${r['phone']}'))),
+          if (r['punch_in_at'] == null) IconButton(tooltip: L.t('Reminder'), icon: const Icon(Icons.notifications_active_outlined, color: Brand.orange), onPressed: () async { try { await Api.I.post('/team/remind', {'employee_ids': [r['id']]}); if (c.mounted) toast(c, L.t('Reminder भेजा ✓')); } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } }),
+          if (r['phone'] != null) IconButton(tooltip: L.t('Call'), icon: const Icon(Icons.call, color: Brand.ok), onPressed: () => launchUrl(Uri.parse('tel:${r['phone']}'))),
         ]))),
     ]))]);
   }));

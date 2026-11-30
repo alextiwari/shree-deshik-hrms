@@ -79,14 +79,14 @@ class _MeetState extends State<MeetingsPage> {
   @override void initState() { super.initState(); Api.I.get('/meetings/hosts').then((v) { if (mounted) setState(() => hosts = List.from(v)); }).catchError((_) {}); Api.I.get('/auth/me').then((v) { if (mounted) setState(() => me = v['user_id']); }).catchError((_) {}); }
   bool get amHost => hosts.any((h) => h['id'] == me);
   Future<void> decide(Map m, String d, [Map<String, dynamic> extra = const {}]) async {
-    try { final r = await Api.I.post('/meetings/${m['id']}/decide', {'decision': d, ...extra}); if (!mounted) return; toast(context, 'Done ✓');
+    try { final r = await Api.I.post('/meetings/${m['id']}/decide', {'decision': d, ...extra}); if (!mounted) return; toast(context, L.t('Done ✓'));
       if (r['whatsapp_url'] != null) { final send = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text(L.t('Visitor को WhatsApp पर समय भेजें?')), actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(L.t('नहीं'))), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(L.t('भेजें')))])); if (send == true) await launchUrl(Uri.parse(r['whatsapp_url']), mode: LaunchMode.externalApplication); }
       setState(() => k++);
     } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
   }
   Future<void> pickTime(Map m) async { final s = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => SlotPicker(host: m['host_user_id'], minutes: DateTime.parse(m['end_at']).difference(DateTime.parse(m['start_at'])).inMinutes))); if (s != null) await decide(m, 'reschedule', {'start_at': s}); }
   @override Widget build(BuildContext c) => DefaultTabController(length: 3, child: Scaffold(
-    appBar: AppBar(title: const Text('Meetings'), bottom: TabBar(tabs: [Tab(text: L.t('आने वाली')), Tab(text: L.t('जवाब बाकी')), Tab(text: L.t('मेरी requests'))])),
+    appBar: AppBar(title: Text(L.t('Meetings')), bottom: TabBar(tabs: [Tab(text: L.t('आने वाली')), Tab(text: L.t('जवाब बाकी')), Tab(text: L.t('मेरी requests'))])),
     floatingActionButton: FloatingActionButton.extended(onPressed: () async { final ok = await Navigator.push(c, MaterialPageRoute(builder: (_) => MeetingFormPage(hosts: hosts, me: me))); if (ok == true) setState(() => k++); }, icon: const Icon(Icons.event_available), label: Text(amHost ? L.t('नई meeting') : 'Request')),
     body: TabBarView(children: [for (final q in ['/meetings?from=${ymd(DateTime.now())}&status=requested,approved&view=all', '/meetings?status=requested&view=all', '/meetings?view=mine'])
       Loader<List>(key: ValueKey('$q$k'), load: () async => List.from(await Api.I.get(q)), builder: (c, d, reload) => d.isEmpty ? ListView(children: [SizedBox(height: 100), Center(child: Text(L.t('कोई meeting नहीं')))]) : ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 90), children: [
@@ -96,11 +96,11 @@ class _MeetState extends State<MeetingsPage> {
           Text('Sir: ${(m['host_name'] ?? '').toString().trim()} · Request: ${(m['requested_by_name'] ?? '').toString().trim()}${m['priority'] != 'normal' ? ' · ${m['priority'] == 'very_important' ? 'बहुत ज़रूरी' : 'ज़रूरी'}' : ''}', style: const TextStyle(fontSize: 12)),
           if (m['decision_note'] != null) Text('${m['decision_note']}', style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic)),
           if (m['host_user_id'] == me) Wrap(spacing: 6, children: [
-            if (m['status'] == 'requested') FilledButton(onPressed: () => decide(m, 'approve'), child: const Text('Approve ✓')),
+            if (m['status'] == 'requested') FilledButton(onPressed: () => decide(m, 'approve'), child: Text(L.t('Approve ✓'))),
             if (['requested', 'approved'].contains(m['status']) && m['kind'] == 'meeting') OutlinedButton(onPressed: () => pickTime(m), child: Text(L.t('दूसरा समय'))),
             if (m['status'] == 'requested') OutlinedButton(onPressed: () async { final to = await showModalBottomSheet<int>(context: c, builder: (s) => ListView(children: [for (final h in hosts) if (h['id'] != me) ListTile(title: Text('${h['name']}'), onTap: () => Navigator.pop(s, h['id'] as int))])); if (to != null) decide(m, 'redirect', {'redirect_to_user': to}); }, child: Text(L.t('किसी और को'))),
             if (m['status'] == 'requested') TextButton(onPressed: () => decide(m, 'decline'), child: Text(L.t('मना'))),
-            if (m['status'] == 'approved') TextButton(onPressed: () => decide(m, 'cancel'), child: const Text('Cancel')),
+            if (m['status'] == 'approved') TextButton(onPressed: () => decide(m, 'cancel'), child: Text(L.t('Cancel'))),
           ]),
         ])))]))])));
 }
@@ -144,7 +144,7 @@ class _MFState extends State<MeetingFormPage> {
     const SizedBox(height: 10),
     TextField(controller: name, decoration: InputDecoration(labelText: busyBlock ? L.t('कारण (जैसे Site visit)') : L.t('Visitor का नाम'), suffixIcon: MicButton(controller: name))),
     if (!busyBlock) ...[const SizedBox(height: 10), TextField(controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: L.t('Mobile (WhatsApp पर समय भेजने के लिए)'))),
-      const SizedBox(height: 10), TextField(controller: company, decoration: const InputDecoration(labelText: 'Company')),
+      const SizedBox(height: 10), TextField(controller: company, decoration: InputDecoration(labelText: L.t('Company'))),
       const SizedBox(height: 10), Wrap(spacing: 6, runSpacing: 6, children: [for (final e in _purposes.entries) ChoiceChip(label: Text(e.value), selected: purpose == e.key, onSelected: (_) => setState(() => purpose = e.key))]),
       const SizedBox(height: 10), Wrap(spacing: 6, children: [for (final e in {'normal': L.t('सामान्य'), 'important': L.t('ज़रूरी'), 'very_important': L.t('बहुत ज़रूरी')}.entries) ChoiceChip(label: Text(e.value), selected: priority == e.key, onSelected: (_) => setState(() => priority = e.key))])],
     const SizedBox(height: 10), Wrap(spacing: 6, children: [for (final m in [15, 30, 45, 60, 90, 120]) ChoiceChip(label: Text('$m मिनट'), selected: minutes == m, onSelected: (_) => setState(() { minutes = m; start = null; }))]),
@@ -163,7 +163,7 @@ class _RecState extends State<ReceptionPage> {
   @override void initState() { super.initState(); Api.I.get('/meetings/hosts').then((v) { if (mounted) setState(() => hosts = List.from(v)); }).catchError((_) {}); Api.I.get('/auth/me').then((v) { if (mounted) setState(() => me = v['user_id']); }).catchError((_) {}); }
   Future<void> act(Map v, String a, [Map<String, dynamic> extra = const {}]) async { try { await Api.I.post('/visits/${v['id']}/respond', {'action': a, ...extra}); if (mounted) setState(() => k++); } catch (e) { if (mounted) toast(context, e.toString(), error: true); } }
   @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('Reception – आज के visitors'))),
-    floatingActionButton: FloatingActionButton.extended(onPressed: () async { final ok = await Navigator.push(c, MaterialPageRoute(builder: (_) => VisitorEntryPage(hosts: hosts))); if (ok == true) setState(() => k++); }, icon: const Icon(Icons.person_add), label: const Text('Visitor entry')),
+    floatingActionButton: FloatingActionButton.extended(onPressed: () async { final ok = await Navigator.push(c, MaterialPageRoute(builder: (_) => VisitorEntryPage(hosts: hosts))); if (ok == true) setState(() => k++); }, icon: const Icon(Icons.person_add), label: Text(L.t('Visitor entry'))),
     body: Loader<List>(key: ValueKey(k), load: () async => List.from(await Api.I.get('/visits?all=1')), builder: (c, d, reload) => d.isEmpty ? ListView(children: [SizedBox(height: 100), Center(child: Text(L.t('आज अभी कोई visitor नहीं')))]) : ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 90), children: [
       for (final v in d) Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [Avatar(name: '${v['name']}', url: v['photo'] == null ? null : Api.I.fileUrl(v['photo']), size: 46), const SizedBox(width: 10),
@@ -175,7 +175,7 @@ class _RecState extends State<ReceptionPage> {
           if ((v['host_user_id'] == me) && ['waiting', 'wait'].contains(v['status'])) ...[FilledButton(onPressed: () => act(v, 'send_in'), child: Text(L.t('अंदर भेजो'))), OutlinedButton(onPressed: () => act(v, 'wait', {'note': L.t('10 मिनट')}), child: Text(L.t('10 मिनट'))),
             OutlinedButton(onPressed: () async { final to = await showModalBottomSheet<int>(context: c, builder: (s) => ListView(children: [for (final h in hosts) if (h['id'] != me) ListTile(title: Text('${h['name']}'), onTap: () => Navigator.pop(s, h['id'] as int))])); if (to != null) act(v, 'redirected', {'redirect_to_user': to}); }, child: Text(L.t('किसी और से'))),
             TextButton(onPressed: () => act(v, 'declined', {'note': L.t('कल बुलाएँ')}), child: Text(L.t('आज नहीं')))],
-          if (v['status'] != 'left') TextButton.icon(onPressed: () => act(v, 'left'), icon: const Icon(Icons.logout), label: const Text('Check-out')),
+          if (v['status'] != 'left') TextButton.icon(onPressed: () => act(v, 'left'), icon: const Icon(Icons.logout), label: Text(L.t('Check-out'))),
           if (v['phone'] != null) IconButton(icon: const Icon(Icons.call, color: Brand.ok), onPressed: () => launchUrl(Uri.parse('tel:${v['phone']}'))),
         ]),
       ])))])));
@@ -198,7 +198,7 @@ class _VEState extends State<VisitorEntryPage> {
       if (mounted) { toast(context, r['blacklisted'] == true ? L.t('⛔ यह व्यक्ति blacklist में है!') : L.t('Entry हो गई – Sir को सूचना गई ✓'), error: r['blacklisted'] == true); Navigator.pop(context, true); }
     } catch (e) { if (mounted) toast(context, e.toString(), error: true); } finally { if (mounted) setState(() => busy = false); }
   }
-  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: const Text('Visitor entry')), body: ListView(padding: const EdgeInsets.all(16), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('Visitor entry'))), body: ListView(padding: const EdgeInsets.all(16), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     Center(child: InkWell(onTap: () async { final x = await ImagePicker().pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.rear, imageQuality: 60, maxWidth: 900); if (x == null) return;
         try { final f = await Api.I.upload('/me/files?purpose=document', File(x.path)); setState(() => photo = f['id']); } catch (e) { if (mounted) toast(context, e.toString(), error: true); } },
       child: Column(children: [Avatar(name: name.text.isEmpty ? '?' : name.text, url: photo == null ? null : Api.I.fileUrl(photo!), size: 90, ring: Brand.orange), Text(L.t('📸 Photo लें'))]))),

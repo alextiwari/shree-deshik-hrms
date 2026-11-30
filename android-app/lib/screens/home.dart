@@ -84,12 +84,12 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
     final reason = TextEditingController();
     final choice = await showModalBottomSheet<String>(context: context, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const Center(child: IconBox(Icons.alarm_on, Brand.orange, size: 64)), const SizedBox(height: 10),
-      const Text('Shift is over', textAlign: TextAlign.center, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
+      Text(L.t('Shift is over'), textAlign: TextAlign.center, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
       Text('Shift ended at ${shiftEnd == null ? '—' : DateFormat('hh:mm a').format(shiftEnd!)}. Punch out now, or tell us why you are still working.\nआपका समय पूरा हो गया – punch out करें या कारण लिखें।', textAlign: TextAlign.center, style: TextStyle(color: Theme.of(c).colorScheme.onSurfaceVariant)),
-      const SizedBox(height: 16), FilledButton.icon(onPressed: () => Navigator.pop(c, 'out'), icon: const Icon(Icons.logout), label: const Text('Punch out now')), const SizedBox(height: 8),
-      OutlinedButton.icon(onPressed: () => Navigator.pop(c, 'still'), icon: const Icon(Icons.timelapse), label: const Text('Still working – remind me in 1 hour')), const SizedBox(height: 14),
-      TextField(controller: reason, maxLines: 2, decoration: InputDecoration(labelText: 'Reason for staying late (optional)', suffixIcon: MicButton(controller: reason), hintText: 'e.g. slab casting at site till 9 PM')), const SizedBox(height: 8),
-      TextButton.icon(onPressed: () => Navigator.pop(c, 'reason'), icon: const Icon(Icons.edit_note), label: const Text('Save reason'))])));
+      const SizedBox(height: 16), FilledButton.icon(onPressed: () => Navigator.pop(c, 'out'), icon: const Icon(Icons.logout), label: Text(L.t('Punch out now'))), const SizedBox(height: 8),
+      OutlinedButton.icon(onPressed: () => Navigator.pop(c, 'still'), icon: const Icon(Icons.timelapse), label: Text(L.t('Still working – remind me in 1 hour'))), const SizedBox(height: 14),
+      TextField(controller: reason, maxLines: 2, decoration: InputDecoration(labelText: L.t('Reason for staying late (optional)'), suffixIcon: MicButton(controller: reason), hintText: L.t('e.g. slab casting at site till 9 PM'))), const SizedBox(height: 8),
+      TextButton.icon(onPressed: () => Navigator.pop(c, 'reason'), icon: const Icon(Icons.edit_note), label: Text(L.t('Save reason')))])));
     if (choice == 'out') { await punch(reason: reason.text.trim().isEmpty ? null : reason.text.trim()); }
     else if (choice == 'still') { await _declare('still_working'); if (reason.text.trim().isNotEmpty) await _declare('reason', reason.text.trim()); }
     else if (choice == 'reason' && reason.text.trim().isNotEmpty) { await _declare('reason', reason.text.trim()); }
@@ -107,8 +107,8 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
       final mins = DateTime.now().difference(shiftEnd!).inMinutes; final ask = (today?['reminder']?['ask_reason_after_minutes'] ?? 30) as int;
       if (mins >= ask && ((today?['declarations'] as List?) ?? []).where((d) => d['action'] == 'reason').isEmpty) {
         final r = TextEditingController();
-        final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: const Text('Why so late?'), content: TextField(controller: r, maxLines: 2, decoration: const InputDecoration(hintText: 'Reason for punching out late (optional)')),
-          actions: [TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Skip')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Punch out'))]));
+        final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text(L.t('Why so late?')), content: TextField(controller: r, maxLines: 2, decoration: InputDecoration(hintText: L.t('Reason for punching out late (optional)'))),
+          actions: [TextButton(onPressed: () => Navigator.pop(c, true), child: Text(L.t('Skip'))), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(L.t('Punch out')))]));
         if (ok != true) return; if (r.text.trim().isNotEmpty) reason = r.text.trim();
       }
     }
@@ -194,7 +194,7 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
     ])));
 
     final overCard = shiftOver ? Card(color: Brand.orange.withValues(alpha: dark ? .18 : .08), child: InkWell(borderRadius: BorderRadius.circular(20), onTap: _shiftOverSheet, child: Padding(padding: const EdgeInsets.all(14), child: Row(children: [const IconBox(Icons.alarm_on, Brand.orange), const SizedBox(width: 12),
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Shift over – punch out?', style: TextStyle(fontWeight: FontWeight.w800)), Text('Tap to punch out, or say you are still working', style: TextStyle(fontSize: 12, color: muted))])), const Icon(Icons.chevron_right)])))) : null;
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(L.t('Shift over – punch out?'), style: TextStyle(fontWeight: FontWeight.w800)), Text(L.t('Tap to punch out, or say you are still working'), style: TextStyle(fontSize: 12, color: muted))])), const Icon(Icons.chevron_right)])))) : null;
 
     return RefreshIndicator(onRefresh: load, child: ListView(padding: EdgeInsets.zero, children: [
       Container(decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Brand.navy, Brand.navy2, Brand.navy3])),

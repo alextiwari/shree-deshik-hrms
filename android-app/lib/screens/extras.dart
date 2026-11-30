@@ -15,7 +15,7 @@ class _AdvState extends State<AdvancePage> {
     final amt = TextEditingController(), why = TextEditingController(); String kind = 'advance'; int inst = 1;
     final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (c) => StatefulBuilder(builder: (c, set) => Padding(padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(c).viewInsets.bottom + 20), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(L.t('Advance / loan माँगें'), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)), const SizedBox(height: 10),
-      Wrap(spacing: 6, children: [ChoiceChip(label: const Text('Advance'), selected: kind == 'advance', onSelected: (_) => set(() => kind = 'advance')), ChoiceChip(label: const Text('Loan'), selected: kind == 'loan', onSelected: (_) => set(() => kind = 'loan'))]),
+      Wrap(spacing: 6, children: [ChoiceChip(label: Text(L.t('Advance')), selected: kind == 'advance', onSelected: (_) => set(() => kind = 'advance')), ChoiceChip(label: Text(L.t('Loan')), selected: kind == 'loan', onSelected: (_) => set(() => kind = 'loan'))]),
       const SizedBox(height: 10), TextField(controller: amt, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('कितने रुपये (₹)'))),
       const SizedBox(height: 10), Row(children: [Text(L.t('कितनी किस्त में कटे: ')), DropdownButton<int>(value: inst, items: [for (final i in [1, 2, 3, 4, 6, 9, 12]) DropdownMenuItem(value: i, child: Text('$i'))], onChanged: (v) => set(() => inst = v ?? 1))]),
       TextField(controller: why, maxLines: 2, decoration: InputDecoration(labelText: L.t('किस लिए'), suffixIcon: MicButton(controller: why))), const SizedBox(height: 14),
@@ -25,7 +25,7 @@ class _AdvState extends State<AdvancePage> {
     try { await Api.I.post('/me/advance-requests', {'kind': kind, 'amount': num.tryParse(amt.text) ?? 0, 'installments': inst, 'reason': why.text.trim()}); if (mounted) { toast(context, L.t('Request भेज दी ✓ – Accountant देखेंगे')); setState(() => k++); } }
     catch (e) { if (mounted) toast(context, e.toString(), error: true); }
   }
-  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: const Text('Advance / Loan')), floatingActionButton: FloatingActionButton.extended(onPressed: ask, icon: const Icon(Icons.currency_rupee), label: Text(L.t('माँगें'))),
+  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('Advance / Loan'))), floatingActionButton: FloatingActionButton.extended(onPressed: ask, icon: const Icon(Icons.currency_rupee), label: Text(L.t('माँगें'))),
     body: Loader<List>(key: ValueKey(k), load: () async => List.from(await Api.I.get('/me/advance-requests')), builder: (c, d, _) => d.isEmpty ? ListView(children: [SizedBox(height: 100), Center(child: Text(L.t('अभी कोई request नहीं')))]) : ListView(padding: const EdgeInsets.all(12), children: [
       for (final r in d) Card(child: ListTile(title: Text('${r['kind'] == 'loan' ? 'Loan' : 'Advance'} ${inr(r['amount'])} · ${r['installments']} किस्त'), subtitle: Text('${r['reason']}\n${dmy(r['created_at'])}${r['decision_note'] != null ? ' · ${r['decision_note']}' : ''}'), isThreeLine: true, trailing: chip('${r['status']}')))])));
 }
@@ -110,6 +110,6 @@ class _LockState extends State<_LockScreen> {
   @override void initState() { super.initState(); WidgetsBinding.instance.addPostFrameCallback((_) => unlock()); }
   Future<void> unlock() async { if (await AppLock._auth(L.t('SDI HRMS खोलने के लिए fingerprint / PIN')) && mounted) Navigator.pop(context); }
   @override Widget build(BuildContext c) => PopScope(canPop: false, child: Scaffold(backgroundColor: Brand.navy, body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-    const Icon(Icons.lock, color: Colors.white, size: 64), const SizedBox(height: 12), const Text('SDI HRMS locked', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
-    const SizedBox(height: 20), FilledButton.icon(onPressed: unlock, icon: const Icon(Icons.fingerprint), label: const Text('Unlock'))]))));
+    const Icon(Icons.lock, color: Colors.white, size: 64), const SizedBox(height: 12), Text(L.t('SDI HRMS locked'), style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+    const SizedBox(height: 20), FilledButton.icon(onPressed: unlock, icon: const Icon(Icons.fingerprint), label: Text(L.t('Unlock')))]))));
 }

@@ -27,7 +27,7 @@ class _S extends State<MoreScreen> {
   Future<void> _changePhoto() async {
     bool gallery = true; try { gallery = (await Api.I.get('/me/attendance/today'))['allow_gallery_photo'] != false; } catch (_) {}
     if (!mounted) return; final x = await pickProfilePhoto(context, allowGallery: gallery); if (x == null) return;
-    try { final f = await Api.I.upload('/me/photo', File(x.path)); await Session.I.cachePhoto(f['id']); if (mounted) { setState(() {}); toast(context, 'Profile photo updated ✓'); } } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
+    try { final f = await Api.I.upload('/me/photo', File(x.path)); await Session.I.cachePhoto(f['id']); if (mounted) { setState(() {}); toast(context, L.t('Profile photo updated ✓')); } } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
   }
   Future<void> _changePassword() async {
     final a = TextEditingController(), b = TextEditingController(), cc = TextEditingController();
@@ -36,25 +36,25 @@ class _S extends State<MoreScreen> {
       PasswordField(controller: a, label: 'Current password', action: TextInputAction.next), const SizedBox(height: 10),
       PasswordField(controller: b, label: 'New password', action: TextInputAction.next), const SizedBox(height: 10), PasswordField(controller: cc, label: 'Confirm new password'), const SizedBox(height: 16),
       FilledButton(onPressed: () async {
-        if (b.text != cc.text) { toast(c, 'New passwords do not match', error: true); return; }
-        try { await Api.I.post('/auth/change-password', {'current_password': a.text, 'new_password': b.text}); if (c.mounted) { Navigator.pop(c); toast(context, 'Password changed ✓'); } } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } }, child: const Text('Save new password')),
+        if (b.text != cc.text) { toast(c, L.t('New passwords do not match'), error: true); return; }
+        try { await Api.I.post('/auth/change-password', {'current_password': a.text, 'new_password': b.text}); if (c.mounted) { Navigator.pop(c); toast(context, L.t('Password changed ✓')); } } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } }, child: Text(L.t('Save new password'))),
       if (Session.I.fingerprintOn) TextButton(onPressed: () async { Navigator.pop(c); final n1 = TextEditingController(), n2 = TextEditingController();
         final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Forgot current password?', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4), const Text('Set a new one with your fingerprint.', style: TextStyle(fontSize: 12.5)), const SizedBox(height: 14),
+          Text(L.t('Forgot current password?'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4), Text(L.t('Set a new one with your fingerprint.'), style: TextStyle(fontSize: 12.5)), const SizedBox(height: 14),
           PasswordField(controller: n1, label: 'New password', action: TextInputAction.next), const SizedBox(height: 10), PasswordField(controller: n2, label: 'Confirm new password'), const SizedBox(height: 16),
-          FilledButton.icon(onPressed: () => Navigator.pop(c, true), icon: const Icon(Icons.fingerprint), label: const Text('Confirm with fingerprint'))])));
-        if (ok != true) return; if (n1.text != n2.text) { if (mounted) toast(context, 'New passwords do not match', error: true); return; }
-        try { await Session.I.setPasswordWithFingerprint(n1.text); if (mounted) toast(context, 'Password changed ✓'); } catch (e) { if (mounted) toast(context, e.toString(), error: true); } },
-        child: const Text('Forgot current password? Use fingerprint'))])));
+          FilledButton.icon(onPressed: () => Navigator.pop(c, true), icon: const Icon(Icons.fingerprint), label: Text(L.t('Confirm with fingerprint')))])));
+        if (ok != true) return; if (n1.text != n2.text) { if (mounted) toast(context, L.t('New passwords do not match'), error: true); return; }
+        try { await Session.I.setPasswordWithFingerprint(n1.text); if (mounted) toast(context, L.t('Password changed ✓')); } catch (e) { if (mounted) toast(context, e.toString(), error: true); } },
+        child: Text(L.t('Forgot current password? Use fingerprint')))])));
   }
   Future<void> _toggleFingerprint(bool on) async {
     if (!on) { await Session.I.disableFingerprint(); setState(() => fp = false); return; }
     final pw = TextEditingController();
     final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Text('Turn on fingerprint login', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 14), PasswordField(controller: pw, label: 'Your password'), const SizedBox(height: 16),
-      FilledButton.icon(onPressed: () => Navigator.pop(c, true), icon: const Icon(Icons.fingerprint), label: const Text('Continue'))])));
+      Text(L.t('Turn on fingerprint login'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 14), PasswordField(controller: pw, label: 'Your password'), const SizedBox(height: 16),
+      FilledButton.icon(onPressed: () => Navigator.pop(c, true), icon: const Icon(Icons.fingerprint), label: Text(L.t('Continue')))])));
     if (ok != true) return;
-    try { if (!await Session.I.verify('Confirm your fingerprint')) return; await Session.I.enableFingerprint(pw.text); setState(() => fp = true); if (mounted) toast(context, 'Fingerprint login is on ✓'); } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
+    try { if (!await Session.I.verify('Confirm your fingerprint')) return; await Session.I.enableFingerprint(pw.text); setState(() => fp = true); if (mounted) toast(context, L.t('Fingerprint login is on ✓')); } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
   }
   Future<void> _theme() async {
     final m = await showModalBottomSheet<String>(context: context, builder: (c) => Column(mainAxisSize: MainAxisSize.min, children: [
@@ -96,8 +96,8 @@ class _S extends State<MoreScreen> {
           item(Icons.key_outlined, L.t('Change password'), onTap: _changePassword),
           item(Icons.system_update_outlined, L.t('Check for update'), onTap: () => Updater.check(context, manual: true), trailing: Text('v${Updater.appVersion}', style: TextStyle(color: muted))),
           item(Icons.logout, L.t('Log out'), color: Brand.err, trailing: const SizedBox.shrink(), onTap: () async {
-            final all = await showDialog<String>(context: c, builder: (c) => AlertDialog(title: const Text('Log out?'), content: const Text('Keep your photo and fingerprint login on this phone for next time?'), actions: [
-              TextButton(onPressed: () => Navigator.pop(c, 'all'), child: const Text('Remove everything')), FilledButton(onPressed: () => Navigator.pop(c, 'keep'), child: const Text('Keep & log out'))]));
+            final all = await showDialog<String>(context: c, builder: (c) => AlertDialog(title: Text(L.t('Log out?')), content: Text(L.t('Keep your photo and fingerprint login on this phone for next time?')), actions: [
+              TextButton(onPressed: () => Navigator.pop(c, 'all'), child: Text(L.t('Remove everything'))), FilledButton(onPressed: () => Navigator.pop(c, 'keep'), child: Text(L.t('Keep & log out')))]));
             if (all == null) return; await Tracker.I.stop(); await Reminders.cancelPunchOutAlarms(); await Api.I.setToken(null); if (all == 'all') { await Session.I.disableFingerprint(); await Session.I.forget(); }
             if (mounted) Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false); }),
         ]))),
@@ -110,8 +110,8 @@ class _S extends State<MoreScreen> {
     switch (s) {
       case 'profile': return Loader<Map>(load: () async => Map.from(await Api.I.get('/me/profile')), builder: (c, p, reload) { final consent = p['gps_consent_at'] != null && p['gps_consent_revoked_at'] == null; return ListView(padding: const EdgeInsets.all(12), children: [
         for (final e in {'Employee ID': p['employee_code'], 'Designation': p['designation'], 'Department': p['department'], 'Site': p['site'], 'Manager': p['manager_name'], 'Shift': p['shift'], 'Joined': dmy(p['joining_date']), 'Mobile': p['phone'], 'Email': p['email'], 'Address': p['address'], 'Bank account': p['bank_account']}.entries) ListTile(dense: true, title: Text(e.key), trailing: Text('${e.value ?? '—'}')),
-        SwitchListTile(title: const Text('Share location during work sessions'), subtitle: const Text('Only between punch-in and punch-out. You can withdraw anytime.'), value: consent, onChanged: (v) async { await Api.I.post('/me/gps-consent', {'granted': v}); if (!v) await Tracker.I.stop(); reload(); }),
-        OutlinedButton(onPressed: () => _editProfile(c, p, reload), child: const Text('Update my contact details'))]); });
+        SwitchListTile(title: Text(L.t('Share location during work sessions')), subtitle: Text(L.t('Only between punch-in and punch-out. You can withdraw anytime.')), value: consent, onChanged: (v) async { await Api.I.post('/me/gps-consent', {'granted': v}); if (!v) await Tracker.I.stop(); reload(); }),
+        OutlinedButton(onPressed: () => _editProfile(c, p, reload), child: Text(L.t('Update my contact details')))]); });
       case 'documents': return Loader<List>(load: () async => List.from(await Api.I.get('/me/documents')), builder: (c, d, reload) => ListView(padding: const EdgeInsets.all(8), children: [
         Padding(padding: EdgeInsets.all(8), child: Text(L.t('Aadhaar, PAN, bank passbook, certificates – photo या PDF upload करें। Admin check करके ✔ verify करेंगे।'), style: TextStyle(fontSize: 12.5))),
         for (final x in d) ListTile(leading: Icon(x['status'] == 'verified' ? Icons.verified : x['status'] == 'rejected' ? Icons.cancel_outlined : Icons.hourglass_top, color: x['status'] == 'verified' ? Brand.ok : x['status'] == 'rejected' ? Brand.err : Brand.warn),
@@ -121,7 +121,7 @@ class _S extends State<MoreScreen> {
           ActionChip(avatar: const Icon(Icons.upload_file, size: 18), label: Text(t.value), onPressed: () async {
             final src = await showModalBottomSheet<String>(context: c, builder: (c) => Column(mainAxisSize: MainAxisSize.min, children: [
               ListTile(leading: const Icon(Icons.photo_camera_outlined), title: Text(L.t('Camera से photo')), onTap: () => Navigator.pop(c, 'camera')),
-              ListTile(leading: const Icon(Icons.folder_open), title: const Text('Gallery / PDF file'), onTap: () => Navigator.pop(c, 'file')), const SizedBox(height: 10)]));
+              ListTile(leading: const Icon(Icons.folder_open), title: Text(L.t('Gallery / PDF file')), onTap: () => Navigator.pop(c, 'file')), const SizedBox(height: 10)]));
             if (src == null) return; String? path;
             if (src == 'camera') { path = (await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1600))?.path; }
             else { path = (await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf']))?.files.single.path; }
@@ -130,21 +130,21 @@ class _S extends State<MoreScreen> {
             catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } })]),
       ]));
       case 'assets': return Loader<List>(load: () async => List.from(await Api.I.get('/me/assets')), builder: (c, d, reload) => ListView(children: [for (final a in d) ListTile(title: Text(a['name']), subtitle: Text('${a['asset_code']} · ${a['serial_no'] ?? a['imei'] ?? a['registration_no'] ?? ''}\nIssued ${dmy(a['issued_at'])}'), isThreeLine: true,
-        trailing: a['acknowledged_at'] != null ? chip('acknowledged') : FilledButton.tonal(onPressed: () async { await Api.I.post('/me/assets/${a['assignment_id']}/acknowledge'); reload(); }, child: const Text('Acknowledge')))]));
+        trailing: a['acknowledged_at'] != null ? chip('acknowledged') : FilledButton.tonal(onPressed: () async { await Api.I.post('/me/assets/${a['assignment_id']}/acknowledge'); reload(); }, child: Text(L.t('Acknowledge'))))]));
       case 'tasks': return Loader<List>(load: () async => List.from(await Api.I.get('/me/tasks')), builder: (c, d, reload) => ListView(children: [for (final t in d) ListTile(title: Text(t['title']), subtitle: Text('${t['project'] ?? ''} · due ${dmy(t['due_date'])}'), trailing: chip(t['status']),
         onTap: ['open', 'reopened', 'in_progress'].contains(t['status']) ? () async { await Api.I.post('/me/tasks/${t['id']}/status', {'status': t['status'] == 'in_progress' ? 'submitted' : 'in_progress'}); reload(); } : null)]));
       case 'worklog': return Loader<List>(load: () async => List.from(await Api.I.get('/me/worklogs')), builder: (c, d, reload) => ListView(children: [
-        ListTile(leading: const Icon(Icons.add), title: const Text('Add today’s work'), onTap: () => _addLog(c, reload)),
+        ListTile(leading: const Icon(Icons.add), title: Text(L.t('Add today’s work')), onTap: () => _addLog(c, reload)),
         for (final l in d) ListTile(title: Text(l['title']), subtitle: Text('${dmy(l['log_date'])} · ${l['activity_type'].toString().replaceAll('_', ' ')}${l['hours'] != null ? ' · ${l['hours']} h' : ''}'), trailing: chip(l['status']))]));
       case 'sounds': return Loader<Map>(load: () async => Map.from(await Api.I.get('/me/audio')), builder: (c, a, reload) { final lib = a['library'] as List; return ListView(padding: const EdgeInsets.all(8), children: [
-        Card(child: ListTile(leading: const Icon(Icons.alarm, color: Brand.orange), title: const Text('Test punch-out alarm'), subtitle: Text(L.t('5 सेकंड में alarm बजेगा – आवाज़ चेक करें')),
-          trailing: FilledButton(onPressed: () async { await Reminders.testAlarm(); if (c.mounted) toast(c, L.t('5 सेकंड रुकिए… alarm बजेगा')); }, child: const Text('Test')))),
+        Card(child: ListTile(leading: const Icon(Icons.alarm, color: Brand.orange), title: Text(L.t('Test punch-out alarm')), subtitle: Text(L.t('5 सेकंड में alarm बजेगा – आवाज़ चेक करें')),
+          trailing: FilledButton(onPressed: () async { await Reminders.testAlarm(); if (c.mounted) toast(c, L.t('5 सेकंड रुकिए… alarm बजेगा')); }, child: Text(L.t('Test'))))),
         Padding(padding: const EdgeInsets.all(8), child: Text('${a['note']}\nअगर आवाज़ न आए: phone का volume, “Do not disturb” बंद, और Settings → Apps → SDI HRMS → Notifications → Punch-out alarm → Sound चालू करें।', style: const TextStyle(fontSize: 12))),
         for (final e in a['events'] as List) ListTile(title: Text(e['event_key'].toString().replaceAll('_', ' ')), subtitle: Text(e['muted'] == true ? 'muted' : (lib.where((l) => l['id'] == e['clip_id']).map((l) => l['title']).firstOrNull ?? 'system default')),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             if (e['muted'] != true) IconButton(icon: const Icon(Icons.play_arrow), onPressed: () { final f = lib.where((l) => l['id'] == e['clip_id']).toList(); player.play(f.isEmpty ? AssetSource('sounds/${e['event_key']}.wav') : UrlSource(Api.I.fileUrl(f.first['file_id']))); }),
-            PopupMenuButton<int>(onSelected: (v) async { await Api.I.post('/me/audio/prefs', {'event_key': e['event_key'], 'clip_id': v > 0 ? v : null, 'enabled': v != -1}); reload(); }, itemBuilder: (_) => [const PopupMenuItem(value: 0, child: Text('Company default')), for (final l in lib.where((l) => l['category'] == e['event_key'] || l['category'] == 'custom_ringtone')) PopupMenuItem(value: l['id'] as int, child: Text(l['title'])), const PopupMenuItem(value: -1, child: Text('Mute'))])])),
-        OutlinedButton.icon(onPressed: () async { final r = await FilePicker.platform.pickFiles(type: FileType.audio); if (r?.files.single.path == null) return; try { await Api.I.upload('/me/audio/clips', File(r!.files.single.path!), fields: {'title': r.files.single.name, 'category': 'custom_ringtone', 'source': 'employee_upload'}); reload(); } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } }, icon: const Icon(Icons.upload), label: const Text('Upload my ringtone / voice'))]); });
+            PopupMenuButton<int>(onSelected: (v) async { await Api.I.post('/me/audio/prefs', {'event_key': e['event_key'], 'clip_id': v > 0 ? v : null, 'enabled': v != -1}); reload(); }, itemBuilder: (_) => [PopupMenuItem(value: 0, child: Text(L.t('Company default'))), for (final l in lib.where((l) => l['category'] == e['event_key'] || l['category'] == 'custom_ringtone')) PopupMenuItem(value: l['id'] as int, child: Text(l['title'])), PopupMenuItem(value: -1, child: Text(L.t('Mute')))])])),
+        OutlinedButton.icon(onPressed: () async { final r = await FilePicker.platform.pickFiles(type: FileType.audio); if (r?.files.single.path == null) return; try { await Api.I.upload('/me/audio/clips', File(r!.files.single.path!), fields: {'title': r.files.single.name, 'category': 'custom_ringtone', 'source': 'employee_upload'}); reload(); } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } }, icon: const Icon(Icons.upload), label: Text(L.t('Upload my ringtone / voice')))]); });
       default: return Loader<List>(load: () async => List.from(await Api.I.get('/me/notifications')), builder: (c, d, reload) => ListView(children: [for (final n in d) ListTile(tileColor: n['is_read'] == true ? null : Theme.of(c).colorScheme.primary.withOpacity(.06), title: Text(n['title']), subtitle: Text('${n['body'] ?? ''}\n${hhmm(n['created_at'])}'), isThreeLine: true)]));
     }
   }
@@ -152,14 +152,14 @@ class _S extends State<MoreScreen> {
     final fields = (p['self_editable_fields'] as List).where((f) => f != 'photo_file_id').toList(); final ctl = {for (final f in fields) f: TextEditingController(text: p[f]?.toString() ?? '')};
     await showModalBottomSheet(context: c, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(c).viewInsets.bottom + 20), child: Column(mainAxisSize: MainAxisSize.min, children: [
       for (final f in fields) Padding(padding: const EdgeInsets.only(bottom: 8), child: TextField(controller: ctl[f], decoration: InputDecoration(labelText: f.toString().replaceAll('_', ' ')))),
-      FilledButton(onPressed: () async { try { await Api.I.patch('/me/profile', {for (final f in fields) f: ctl[f]!.text}); if (c.mounted) Navigator.pop(c); reload(); } catch (e) { toast(c, e.toString(), error: true); } }, child: const Text('Save'))])));
+      FilledButton(onPressed: () async { try { await Api.I.patch('/me/profile', {for (final f in fields) f: ctl[f]!.text}); if (c.mounted) Navigator.pop(c); reload(); } catch (e) { toast(c, e.toString(), error: true); } }, child: Text(L.t('Save')))])));
   }
   Future<void> _addLog(BuildContext c, VoidCallback reload) async {
     final title = TextEditingController(), hours = TextEditingController(), km = TextEditingController(), ach = TextEditingController(); String type = 'site_visit';
     await showModalBottomSheet(context: c, isScrollControlled: true, builder: (c) => StatefulBuilder(builder: (c, set) => Padding(padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(c).viewInsets.bottom + 20), child: Column(mainAxisSize: MainAxisSize.min, children: [
       DropdownButtonFormField<String>(value: type, items: [for (final t in ['site_visit', 'client_meeting', 'vendor_meeting', 'purchase', 'travel', 'office_work', 'other']) DropdownMenuItem(value: t, child: Text(t.replaceAll('_', ' ')))], onChanged: (v) => set(() => type = v!)),
-      TextField(controller: title, decoration: InputDecoration(labelText: 'What did you do?', suffixIcon: MicButton(controller: title))), TextField(controller: hours, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Hours')),
-      TextField(controller: km, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Km travelled')), TextField(controller: ach, decoration: InputDecoration(labelText: 'Achievement', suffixIcon: MicButton(controller: ach))), const SizedBox(height: 10),
-      FilledButton(onPressed: () async { try { await Api.I.post('/me/worklogs', {'log_date': ymd(DateTime.now()), 'activity_type': type, 'title': title.text, 'hours': double.tryParse(hours.text), 'km_travelled': double.tryParse(km.text), 'achievements': ach.text}..removeWhere((k, v) => v == null)); if (c.mounted) Navigator.pop(c); reload(); } catch (e) { toast(c, e.toString(), error: true); } }, child: const Text('Save'))]))));
+      TextField(controller: title, decoration: InputDecoration(labelText: L.t('What did you do?'), suffixIcon: MicButton(controller: title))), TextField(controller: hours, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('Hours'))),
+      TextField(controller: km, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('Km travelled'))), TextField(controller: ach, decoration: InputDecoration(labelText: L.t('Achievement'), suffixIcon: MicButton(controller: ach))), const SizedBox(height: 10),
+      FilledButton(onPressed: () async { try { await Api.I.post('/me/worklogs', {'log_date': ymd(DateTime.now()), 'activity_type': type, 'title': title.text, 'hours': double.tryParse(hours.text), 'km_travelled': double.tryParse(km.text), 'achievements': ach.text}..removeWhere((k, v) => v == null)); if (c.mounted) Navigator.pop(c); reload(); } catch (e) { toast(c, e.toString(), error: true); } }, child: Text(L.t('Save')))]))));
   }
 }

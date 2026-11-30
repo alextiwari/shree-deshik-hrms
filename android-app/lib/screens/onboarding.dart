@@ -26,7 +26,7 @@ class _S extends State<Onboarding> {
   Future<void> changePw() => run(() async {
     if (n1.text != n2.text) throw ApiException(0, 'Both new passwords must match');
     await Api.I.post('/auth/change-password', {'current_password': cur.text, 'new_password': n1.text});
-    password = n1.text; setState(() => mustChange = false); if (mounted) toast(context, 'Password changed ✓');
+    password = n1.text; setState(() => mustChange = false); if (mounted) toast(context, L.t('Password changed ✓'));
   });
   Future<void> takePhoto() => run(() async {
     bool gallery = true; try { gallery = (await Api.I.get('/me/attendance/today'))['allow_gallery_photo'] != false; } catch (_) {}
@@ -57,18 +57,18 @@ class _S extends State<Onboarding> {
     if (needPhoto) {
       return page(Icons.face_retouching_natural, Brand.blue, 'PROFILE PHOTO', 'Take your profile photo', L.t('यह photo HR / Admin system में आपकी profile पर और login screen पर दिखेगी। सामने वाले camera से साफ़ photo लें।'), [
         FilledButton.icon(onPressed: busy ? null : takePhoto, icon: const Icon(Icons.photo_camera_front), label: Text(busy ? 'Uploading…' : 'Add photo')),
-        TextButton(onPressed: () { setState(() => needPhoto = false); _maybeDone(); }, child: const Text('Later'))]);
+        TextButton(onPressed: () { setState(() => needPhoto = false); _maybeDone(); }, child: Text(L.t('Later')))]);
     }
     if (needBio) {
       return page(Icons.fingerprint, Brand.orange, 'FASTER LOGIN', 'Login with fingerprint?', L.t('हर बार password डालने की ज़रूरत नहीं। Password भूल जाएँ तो fingerprint से नया password बना सकेंगे।'), [
         if (Session.I.photo != null) Center(child: Padding(padding: const EdgeInsets.only(bottom: 18), child: Avatar(name: Session.I.name ?? '', file: Session.I.photo, size: 84, ring: Brand.orange))),
-        FilledButton.icon(onPressed: busy ? null : enableBio, icon: const Icon(Icons.fingerprint), label: const Text('Turn on fingerprint login')),
-        TextButton(onPressed: () { setState(() => bioAsked = true); _maybeDone(); }, child: const Text('Not now'))]);
+        FilledButton.icon(onPressed: busy ? null : enableBio, icon: const Icon(Icons.fingerprint), label: Text(L.t('Turn on fingerprint login'))),
+        TextButton(onPressed: () { setState(() => bioAsked = true); _maybeDone(); }, child: Text(L.t('Not now')))]);
     }
     if (needConsent) {
       return page(Icons.location_on_rounded, Brand.ok, 'LOCATION', 'Allow location for attendance', L.t('Punch in / out के समय आपकी सही location दर्ज होगी, और सिर्फ़ punch in से punch out तक काम के दौरान location share होगी। आप इसे कभी भी बंद कर सकते हैं (Me → Profile)।'), [
-        FilledButton.icon(onPressed: busy ? null : consent, icon: const Icon(Icons.check), label: const Text('I agree – allow')),
-        TextButton(onPressed: () { setState(() => needConsent = false); _maybeDone(); }, child: const Text('Not now'))]);
+        FilledButton.icon(onPressed: busy ? null : consent, icon: const Icon(Icons.check), label: Text(L.t('I agree – allow'))),
+        TextButton(onPressed: () { setState(() => needConsent = false); _maybeDone(); }, child: Text(L.t('Not now')))]);
     }
     return const Scaffold(body: Center(child: CircularProgressIndicator()));
   }

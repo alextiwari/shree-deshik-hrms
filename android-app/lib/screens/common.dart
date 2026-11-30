@@ -79,7 +79,7 @@ class _LoaderState<T> extends State<Loader<T>> {
   late Future<T> f; @override void initState() { super.initState(); f = widget.load(); }
   void reload() => setState(() => f = widget.load());
   @override Widget build(BuildContext c) => FutureBuilder<T>(future: f, builder: (c, s) {
-    if (s.hasError) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.cloud_off, size: 40, color: Colors.grey), const SizedBox(height: 8), Text(s.error.toString(), textAlign: TextAlign.center), TextButton(onPressed: reload, child: const Text('Retry'))])));
+    if (s.hasError) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.cloud_off, size: 40, color: Colors.grey), const SizedBox(height: 8), Text(s.error.toString(), textAlign: TextAlign.center), TextButton(onPressed: reload, child: Text(L.t('Retry')))])));
     if (!s.hasData) return const Center(child: CircularProgressIndicator());
     return RefreshIndicator(onRefresh: () async => reload(), child: widget.builder(c, s.data as T, reload));
   });
@@ -95,8 +95,8 @@ class AdaptiveGrid extends StatelessWidget {
 /// (42) Profile photo from camera or gallery (gallery can be switched off by the admin).
 Future<XFile?> pickProfilePhoto(BuildContext context, {bool allowGallery = true}) async {
   final src = !allowGallery ? ImageSource.camera : await showModalBottomSheet<ImageSource>(context: context, builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-    ListTile(leading: const Icon(Icons.photo_camera_front), title: const Text('Take photo with camera'), onTap: () => Navigator.pop(c, ImageSource.camera)),
-    ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Choose from gallery'), onTap: () => Navigator.pop(c, ImageSource.gallery)), const SizedBox(height: 8)])));
+    ListTile(leading: const Icon(Icons.photo_camera_front), title: Text(L.t('Take photo with camera')), onTap: () => Navigator.pop(c, ImageSource.camera)),
+    ListTile(leading: const Icon(Icons.photo_library_outlined), title: Text(L.t('Choose from gallery')), onTap: () => Navigator.pop(c, ImageSource.gallery)), const SizedBox(height: 8)])));
   if (src == null) return null;
   return ImagePicker().pickImage(source: src, preferredCameraDevice: CameraDevice.front, imageQuality: 80, maxWidth: 1000, maxHeight: 1000);
 }
@@ -159,7 +159,7 @@ class _VoiceState extends State<_VoiceSheet> {
           if (_sttLang == 'hi_en' && (english.isNotEmpty || translating)) ...[const Divider(), Text(translating ? L.t('English में बदल रहा हूँ…') : english, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Brand.blue))],
           if (words.isNotEmpty && error.isNotEmpty) Text(error, style: const TextStyle(color: Brand.err, fontSize: 12))])),
       const SizedBox(height: 14),
-      Row(children: [Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel'))), const SizedBox(width: 10),
+      Row(children: [Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(c), child: Text(L.t('Cancel')))), const SizedBox(width: 10),
         Expanded(child: FilledButton.icon(onPressed: words.isEmpty || translating ? null : () async { await _stt.stop(); if (_sttLang == 'hi_en') { if (english.isEmpty) await _translate(); if (!c.mounted) return; Navigator.pop(c, english.isEmpty ? words : english); } else { if (c.mounted) Navigator.pop(c, words); } }, icon: const Icon(Icons.check), label: Text(L.t('लिख दो'))))]),
     ]));
   }

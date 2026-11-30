@@ -21,7 +21,7 @@ class _S extends State<LoginScreen> {
     try { if (await s.fingerprintLogin()) await afterLogin(null); } catch (e) { if (mounted) toast(context, e.toString(), error: true); } finally { if (mounted) setState(() => busy = false); }
   }
   Future<void> login() async {
-    if (id.text.trim().isEmpty || pw.text.isEmpty) { toast(context, 'Enter your Employee ID and password', error: true); return; }
+    if (id.text.trim().isEmpty || pw.text.isEmpty) { toast(context, L.t('Enter your Employee ID and password'), error: true); return; }
     setState(() => busy = true);
     try {
       if (srv.text.trim() != Api.I.server) { await Api.I.setServer(srv.text.trim()); await Brand.load(); }
@@ -41,21 +41,21 @@ class _S extends State<LoginScreen> {
     if (s.fingerprintOn && returning) {
       final a = TextEditingController(), b = TextEditingController();
       final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('Set a new password', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4),
+        Text(L.t('Set a new password'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4),
         const Text('Your fingerprint confirms it is you – the old password is not needed. (कम से कम 10 अक्षर, अक्षर + अंक)', style: TextStyle(fontSize: 12.5)), const SizedBox(height: 14),
         PasswordField(controller: a, label: 'New password', action: TextInputAction.next), const SizedBox(height: 10), PasswordField(controller: b, label: 'Confirm new password'), const SizedBox(height: 16),
-        FilledButton.icon(onPressed: () => Navigator.pop(c, true), icon: const Icon(Icons.fingerprint), label: const Text('Confirm with fingerprint'))])));
+        FilledButton.icon(onPressed: () => Navigator.pop(c, true), icon: const Icon(Icons.fingerprint), label: Text(L.t('Confirm with fingerprint')))])));
       if (ok != true) return;
-      if (a.text != b.text) { if (mounted) toast(context, 'Both passwords must match', error: true); return; }
-      try { await s.setPasswordWithFingerprint(a.text); if (mounted) toast(context, 'New password saved ✓'); await afterLogin(null); } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
+      if (a.text != b.text) { if (mounted) toast(context, L.t('Both passwords must match'), error: true); return; }
+      try { await s.setPasswordWithFingerprint(a.text); if (mounted) toast(context, L.t('New password saved ✓')); await afterLogin(null); } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
       return;
     }
     final who = TextEditingController(text: id.text);
     final send = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Text('Forgot password?', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4),
+      Text(L.t('Forgot password?'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 4),
       const Text('HR / Admin will get your request and give you a new temporary password. (HR को request जाएगी)', style: TextStyle(fontSize: 12.5)), const SizedBox(height: 14),
-      TextField(controller: who, decoration: const InputDecoration(labelText: 'Employee ID or email', prefixIcon: Icon(Icons.badge_outlined))), const SizedBox(height: 16),
-      FilledButton.icon(onPressed: () => Navigator.pop(c, true), icon: const Icon(Icons.send), label: const Text('Send request to HR'))])));
+      TextField(controller: who, decoration: InputDecoration(labelText: L.t('Employee ID or email'), prefixIcon: Icon(Icons.badge_outlined))), const SizedBox(height: 16),
+      FilledButton.icon(onPressed: () => Navigator.pop(c, true), icon: const Icon(Icons.send), label: Text(L.t('Send request to HR')))])));
     if (send != true || who.text.trim().isEmpty) return;
     try { final r = await Api.I.post('/auth/forgot-password', {'login': who.text.trim()}); if (mounted) toast(context, r['message'] ?? 'Request sent to HR'); } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
   }
@@ -79,20 +79,20 @@ class _S extends State<LoginScreen> {
             Text([s.code, if ((s.designation ?? '').isNotEmpty) s.designation].join(' · '), style: TextStyle(color: t.colorScheme.onSurfaceVariant, fontSize: 13)),
             if (s.fingerprintOn) ...[const SizedBox(height: 18),
               InkWell(borderRadius: BorderRadius.circular(26), onTap: busy ? null : fingerprint, child: Container(width: 78, height: 78, decoration: BoxDecoration(color: Brand.orange.withValues(alpha: .12), borderRadius: BorderRadius.circular(26)), child: const Icon(Icons.fingerprint, size: 46, color: Brand.orange))),
-              const SizedBox(height: 8), const Text('Touch to login with fingerprint', style: TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8), Text(L.t('Touch to login with fingerprint'), style: TextStyle(fontWeight: FontWeight.w700)),
               Text(L.t('या Face unlock / phone lock से'), style: TextStyle(fontSize: 11.5, color: t.colorScheme.onSurfaceVariant)),
               const SizedBox(height: 14), Row(children: [const Expanded(child: Divider()), Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text('OR', style: TextStyle(fontSize: 11, color: t.colorScheme.onSurfaceVariant))), const Expanded(child: Divider())])],
           ])),
-        ] else ...[const SizedBox(height: 24), const Text('Welcome 👋', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+        ] else ...[const SizedBox(height: 24), Text(L.t('Welcome 👋'), style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
           Text(L.t('अपनी Employee ID / email से login करें'), style: TextStyle(color: t.colorScheme.onSurfaceVariant)), const SizedBox(height: 18),
-          TextField(controller: id, textInputAction: TextInputAction.next, autocorrect: false, decoration: const InputDecoration(labelText: 'Employee ID or email', hintText: 'SDI-0004', prefixIcon: Icon(Icons.badge_outlined))), const SizedBox(height: 12)],
+          TextField(controller: id, textInputAction: TextInputAction.next, autocorrect: false, decoration: InputDecoration(labelText: L.t('Employee ID or email'), hintText: 'SDI-0004', prefixIcon: Icon(Icons.badge_outlined))), const SizedBox(height: 12)],
         Transform.translate(offset: Offset(0, returning ? -24 : 0), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           PasswordField(controller: pw, label: returning ? L.t('Password डालें') : 'Password', action: TextInputAction.done, onSubmit: login),
-          Align(alignment: Alignment.centerRight, child: TextButton(onPressed: forgot, child: const Text('Forgot password?'))),
+          Align(alignment: Alignment.centerRight, child: TextButton(onPressed: forgot, child: Text(L.t('Forgot password?')))),
           FilledButton(onPressed: busy ? null : login, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Text(busy ? 'Please wait…' : 'Login'), if (!busy) ...[const SizedBox(width: 8), const Icon(Icons.arrow_forward, size: 19)]])),
           if (returning) TextButton(onPressed: () => setState(() { switched = true; id.clear(); pw.clear(); }), child: Text('Not ${(s.name ?? '').split(' ').first}? Switch account')),
-          TextButton(onPressed: () => setState(() => showSrv = !showSrv), child: Text('Server settings', style: TextStyle(fontSize: 12, color: t.colorScheme.onSurfaceVariant))),
-          if (showSrv) TextField(controller: srv, decoration: const InputDecoration(labelText: 'Server URL', hintText: 'https://sdihrms.com')),
+          TextButton(onPressed: () => setState(() => showSrv = !showSrv), child: Text(L.t('Server settings'), style: TextStyle(fontSize: 12, color: t.colorScheme.onSurfaceVariant))),
+          if (showSrv) TextField(controller: srv, decoration: InputDecoration(labelText: L.t('Server URL'), hintText: 'https://sdihrms.com')),
           const SizedBox(height: 6), Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.verified_user_outlined, size: 13, color: t.colorScheme.onSurfaceVariant), const SizedBox(width: 4), Text('Secure login · ${Uri.tryParse(Api.I.server)?.host ?? ''}', style: TextStyle(fontSize: 11.5, color: t.colorScheme.onSurfaceVariant))]),
         ])),
       ])));
