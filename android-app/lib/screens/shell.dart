@@ -13,12 +13,15 @@ import '../core/lang.dart';
 import 'shree.dart';
 import 'extras.dart';
 import 'mydetails.dart';
+import 'crm.dart';
 
 class Shell extends StatefulWidget { const Shell({super.key}); @override State<Shell> createState() => ShellState(); }
 class ShellState extends State<Shell> with WidgetsBindingObserver {
   int i = 0; String? sub; List perms = []; String role = '';
   bool get showAdmin => perms.contains('*') || ['attendance.read', 'approvals.act', 'materials.read', 'employees.read', 'gps.view', 'visitors.manage', 'meetings.request'].any(perms.contains);
   bool get owner => ['founder', 'director'].contains(role);
+  /// Sales CRM tab: anyone whose roles (main + extra) give sales / telecalling rights.
+  bool get showCrm => perms.contains('*') || ['crm.leads.own', 'crm.leads.all', 'crm.telecall'].any(perms.contains);
   Timer? _urgent; void _lang() { if (mounted) setState(() {}); }
   @override void dispose() { _urgent?.cancel(); L.lang.removeListener(_lang); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
   @override void didChangeAppLifecycleState(AppLifecycleState st) { if (st == AppLifecycleState.paused) AppLock.paused(); if (st == AppLifecycleState.resumed && mounted) { AppLock.resumed(context); Updater.check(context); Urgent.check(context); Celebration.check(context); LeaveNews.check(context); } }
@@ -26,14 +29,15 @@ class ShellState extends State<Shell> with WidgetsBindingObserver {
     Api.I.get('/auth/me').then((m) { if (mounted) setState(() { perms = List.from(m['permissions'] ?? []); role = '${m['role'] ?? ''}'; }); }).catchError((_) {}); }
   void go(int tab, [String? s]) => setState(() { i = tab; sub = s; });
   @override Widget build(BuildContext c) {
-    final pages = [owner ? OwnerHome(go: go) : HomeScreen(go: go), AttendanceScreen(start: i == 1 ? sub : null), LeaveScreen(start: i == 2 ? sub : null, perms: perms), MoneyScreen(start: i == 3 ? sub : null), MoreScreen(start: i == 4 ? sub : null), if (showAdmin) AdminScreen(perms: perms)];
-    return Scaffold(floatingActionButton: (i == 0 || i == 5) ? ShreeButton(goTab: go) : null, body: IndexedStack(index: i.clamp(0, pages.length - 1), children: pages),
+    final pages = [owner ? OwnerHome(go: go) : HomeScreen(go: go), AttendanceScreen(start: i == 1 ? sub : null), LeaveScreen(start: i == 2 ? sub : null, perms: perms), MoneyScreen(start: i == 3 ? sub : null), MoreScreen(start: i == 4 ? sub : null), if (showAdmin) AdminScreen(perms: perms), if (showCrm) CrmScreen(perms: perms)];
+    return Scaffold(floatingActionButton: (i == 0 || (i == 5 && showAdmin)) ? ShreeButton(goTab: go) : null, body: IndexedStack(index: i.clamp(0, pages.length - 1), children: pages),
       bottomNavigationBar: NavigationBar(selectedIndex: i.clamp(0, pages.length - 1), onDestinationSelected: (x) => go(x), labelBehavior: NavigationDestinationLabelBehavior.alwaysShow, destinations: [
         NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: L.t('Home')),
         NavigationDestination(icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month), label: L.t('Attendance')),
         NavigationDestination(icon: Icon(Icons.flight_takeoff), label: L.t('Leave')),
         NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet), label: L.t('Money')),
         NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: L.t('Me')),
-        if (showAdmin) NavigationDestination(icon: Icon(Icons.admin_panel_settings_outlined), selectedIcon: Icon(Icons.admin_panel_settings), label: L.t('Admin'))]));
+        if (showAdmin) NavigationDestination(icon: Icon(Icons.admin_panel_settings_outlined), selectedIcon: Icon(Icons.admin_panel_settings), label: L.t('Admin')),
+        if (showCrm) NavigationDestination(icon: Icon(Icons.trending_up), selectedIcon: Icon(Icons.trending_up_rounded), label: L.t('Sales'))]));
   }
 }

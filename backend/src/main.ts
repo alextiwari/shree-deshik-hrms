@@ -17,7 +17,9 @@ async function bootstrap() {
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' }, contentSecurityPolicy: false }));
   app.enableCors({ origin: config.corsOrigins, credentials: true });
   app.set('trust proxy', 1);
-  app.useBodyParser('json', { limit: '2mb' });
+  // rawBody is kept so Facebook / WhatsApp webhooks can be checked against the app secret (X-Hub-Signature-256)
+  app.useBodyParser('json', { limit: '2mb', verify: (req: any, _res: any, buf: Buffer) => { if (req.url?.includes('/public/crm/')) req.rawBody = buf; } });
+  app.useBodyParser('urlencoded', { extended: false, limit: '100kb' });
   await syncSystemRoles(app.get(Db));
   // Optionally serve the built admin web (static export) from the same origin
   const web = process.env.WEB_DIR || path.resolve(__dirname, '../../admin-web/out');

@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, UnauthorizedException, Headers, Ip } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Patch, Post, Put, Query, UnauthorizedException, Headers, Ip } from '@nestjs/common';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { Db } from '../core/db';
@@ -81,7 +81,7 @@ export class AuthController {
   @Get('auth/me') async me(@User() u: AuthUser) {
     const emp = u.employeeId ? await this.db.one(`SELECT e.id, e.employee_code, e.first_name, e.last_name, e.photo_file_id, e.gps_consent_at, e.gps_consent_revoked_at, d.name department, g.name designation, s.name site FROM employees e LEFT JOIN departments d ON d.id=e.department_id LEFT JOIN designations g ON g.id=e.designation_id LEFT JOIN sites s ON s.id=e.site_id WHERE e.id=$1`, [u.employeeId]) : null;
     const row = await this.db.one('SELECT must_change_password, nickname FROM users WHERE id=$1', [u.userId]);
-    return { user_id: u.userId, email: u.email, role: u.role, permissions: u.permissions, employee: emp, must_change_password: row.must_change_password, nickname: row.nickname };
+    return { user_id: u.userId, email: u.email, role: u.role, extra_roles: u.extraRoles ?? [], permissions: u.permissions, employee: emp, must_change_password: row.must_change_password, nickname: row.nickname };
   }
 
   @Post('auth/change-password') async change(@Body() b: any, @User() u: AuthUser) {
@@ -186,7 +186,7 @@ export class AuthController {
 
   // ---- (86) Per-person rights: switch single permissions ON/OFF for one user, optionally until a date
   @Perm('roles.manage', 'audit.read') @Get('users/:id/permissions') async userPerms(@Param('id') id: string) {
-    const u = await this.db.one(`SELECT u.id, u.email, r.key role, r.name role_name, r.permissions role_permissions, e.first_name || ' ' || COALESCE(e.last_name,'') name, e.employee_code FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [idParam(id)]);
+    const u = await this.db.one(`SELECT u.id, u.email, r.key role, r.name role_name, r.permissions || COALESCE((SELECT array_agg(DISTINCT x) FROM user_extra_roles ur JOIN roles r2 ON r2.id=ur.role_id, unnest(r2.permissions) x WHERE ur.user_id=u.id), '{}') role_permissions, e.first_name || ' ' || COALESCE(e.last_name,'') name, e.employee_code FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [idParam(id)]);
     if (!u) throw new BadRequestException('Unknown user');
     const ov = await this.db.q(`SELECT p.permission, p.mode, p.expires_at, p.created_at, g.email granted_by_email FROM user_permissions p LEFT JOIN users g ON g.id=p.granted_by WHERE p.user_id=$1 AND (p.expires_at IS NULL OR p.expires_at > now()) ORDER BY p.permission`, [u.id]);
     const eff = effectivePermissions(u.role_permissions, ov.filter((o: any) => o.mode === 'grant').map((o: any) => o.permission), ov.filter((o: any) => o.mode === 'revoke').map((o: any) => o.permission));
@@ -207,8 +207,21 @@ export class AuthController {
   }
 
   // ---- Users & roles (Module 24)
+  /** One person, many roles: main role (users.role_id) + extra roles whose rights are added (e.g. HR + Accountant, Sales Executive + Telecaller). */
+  @Perm('roles.manage') @Put('users/:id/extra-roles') async setExtraRoles(@Param('id') id: string, @Body() b: any, @User() me: AuthUser) {
+    const d = pick(b, { role_keys: { type: 'string[]', required: true } }); const uid = idParam(id);
+    const t = await this.db.one('SELECT r.key role FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=$1', [uid]); if (!t) throw new BadRequestException('Unknown user');
+    if (t.role === 'super_admin') throw new BadRequestException('A Super Admin already has every right');
+    const keys = [...new Set(d.role_keys as string[])].filter(k => k !== t.role);
+    if (keys.includes('super_admin')) throw new ForbiddenException('Super Admin cannot be given as an extra role');
+    if (keys.includes('admin') && !me.permissions.includes('*')) throw new ForbiddenException('Only the Super Admin can give the Admin role');
+    const roles = await this.db.q('SELECT id, key FROM roles WHERE key = ANY($1)', [keys]); if (roles.length !== keys.length) throw new BadRequestException('Unknown role');
+    await this.db.tx(async c => { await c.query('DELETE FROM user_extra_roles WHERE user_id=$1', [uid]); for (const r of roles) await c.query('INSERT INTO user_extra_roles(user_id, role_id) VALUES ($1,$2)', [uid, r.id]); });
+    await this.audit.log(me, 'user.extra_roles', 'users', uid, null, { roles: keys });
+    return { user_id: uid, main_role: t.role, extra_roles: keys };
+  }
   @Perm('roles.manage', 'audit.read') @Get('users') users() {
-    return this.db.q(`SELECT u.id, u.email, u.is_active, u.last_login_at, u.must_change_password, r.key role, r.name role_name, e.employee_code, e.photo_file_id, e.phone, u.employee_id, (SELECT count(*)::int FROM user_permissions p WHERE p.user_id=u.id AND (p.expires_at IS NULL OR p.expires_at > now())) custom_rights, e.first_name || ' ' || COALESCE(e.last_name,'') employee_name FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN employees e ON e.id=u.employee_id ORDER BY u.id`);
+    return this.db.q(`SELECT u.id, u.email, u.is_active, u.last_login_at, u.must_change_password, r.key role, r.name role_name, e.employee_code, e.photo_file_id, e.phone, u.employee_id, (SELECT count(*)::int FROM user_permissions p WHERE p.user_id=u.id AND (p.expires_at IS NULL OR p.expires_at > now())) custom_rights, COALESCE((SELECT json_agg(json_build_object('key', r2.key, 'name', r2.name) ORDER BY r2.name) FROM user_extra_roles ur JOIN roles r2 ON r2.id=ur.role_id WHERE ur.user_id=u.id), '[]') extra_roles, e.first_name || ' ' || COALESCE(e.last_name,'') employee_name FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN employees e ON e.id=u.employee_id ORDER BY u.id`);
   }
   /** (12) Logins for many employees at once. Employees without email log in with their Employee ID. Passwords are shown once. */
   @Perm('roles.manage') @Post('users/bulk-create') async bulkCreate(@Body() b: any, @User() me: AuthUser) {

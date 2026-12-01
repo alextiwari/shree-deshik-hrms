@@ -11,6 +11,8 @@ export const PERMISSIONS = {
   'branding.manage': 'Manage logo, branding & themes', 'tasks.manage': 'Assign & review tasks', 'hr.lifecycle': 'Recruitment, documents, exits, announcements',
   'materials.read': 'View material stock & movements', 'materials.write': 'Material IN / used / transfer entries', 'materials.manage': 'Material items, adjustments & cancellations',
   'purchase.manage': 'Suppliers, purchase orders, bills & payments', 'visitors.manage': 'Reception: visitor entry & check-out', 'meetings.request': 'Request a meeting time with Sir', 'meetings.host': 'Receive meeting requests (Founder / Director)',
+  'crm.leads.own': 'Sales CRM: own leads, follow-ups & site visits', 'crm.leads.all': 'Sales CRM: all leads, assign leads to staff', 'crm.telecall': 'Sales CRM: telecalling queue',
+  'crm.inventory': 'Sales CRM: projects, units & price list (view)', 'crm.inventory.manage': 'Sales CRM: add units, change prices, hold / block units', 'crm.bookings': 'Sales CRM: bookings & buyer accounts', 'crm.receipts': 'Sales CRM: record buyer payments',
   'reports.read': 'Reports & exports', 'roles.manage': 'Manage users, roles & permissions', 'settings.manage': 'System settings', 'audit.read': 'Audit logs',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
@@ -23,11 +25,14 @@ export const SYSTEM_ROLES: Record<string, { name: string; permissions: string[] 
   /** Founder / Director: see everything, approve, give tasks — cannot add employees, change rights, settings or salaries. */
   founder: { name: 'Founder', permissions: all.filter(p => !OWNER_EXCLUDED.includes(p)) },
   director: { name: 'Director', permissions: all.filter(p => !OWNER_EXCLUDED.includes(p)) },
-  hr_manager: { name: 'HR Manager', permissions: all.filter(p => !['roles.manage', 'settings.manage', 'payroll.lock', 'payments.record', 'branding.manage'].includes(p)) },
-  accountant: { name: 'Accountant', permissions: ['purchase.manage', 'meetings.request', 'employees.read', 'employees.sensitive', 'attendance.read', 'payroll.run', 'expenses.read_all', 'expenses.review', 'payments.record', 'ledger.read', 'reports.read', 'approvals.act', 'tasks.manage', 'materials.read', 'leave.reports'] },
+  hr_manager: { name: 'HR Manager', permissions: all.filter(p => !['roles.manage', 'settings.manage', 'payroll.lock', 'payments.record', 'branding.manage'].includes(p) && !p.startsWith('crm.')) },
+  accountant: { name: 'Accountant', permissions: ['purchase.manage', 'meetings.request', 'employees.read', 'employees.sensitive', 'attendance.read', 'payroll.run', 'expenses.read_all', 'expenses.review', 'payments.record', 'ledger.read', 'reports.read', 'approvals.act', 'tasks.manage', 'materials.read', 'leave.reports', 'crm.inventory', 'crm.bookings', 'crm.receipts'] },
   site_manager: { name: 'Site Manager', permissions: ['materials.read', 'materials.write', 'employees.read', 'attendance.read', 'attendance.manage', 'gps.view', 'approvals.act', 'tasks.manage', 'assets.manage', 'reports.read', 'expenses.read_all', 'leave.team'] },
   department_head: { name: 'Department Head', permissions: ['employees.read', 'attendance.read', 'approvals.act', 'tasks.manage', 'reports.read', 'gps.view', 'leave.team'] },
   reception: { name: 'Reception', permissions: ['visitors.manage', 'meetings.request'] },
+  sales_manager: { name: 'Sales Manager', permissions: ['crm.leads.own', 'crm.leads.all', 'crm.telecall', 'crm.inventory', 'crm.inventory.manage', 'crm.bookings', 'reports.read', 'meetings.request'] },
+  sales_executive: { name: 'Sales Executive', permissions: ['crm.leads.own', 'crm.inventory', 'crm.bookings'] },
+  telecaller: { name: 'Telecaller', permissions: ['crm.leads.own', 'crm.telecall', 'crm.inventory'] },
   employee: { name: 'Employee', permissions: [] },
 };
 /** Roles whose visibility is limited to their own scope (site / department / reports). */

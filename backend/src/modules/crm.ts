@@ -1,0 +1,646 @@
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Param, Patch, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import ExcelJS from 'exceljs';
+import crypto from 'node:crypto';
+import { Db, Q } from '../core/db';
+import { Audit } from '../core/audit';
+import { Notify } from '../core/notify';
+import { encrypt, decrypt } from '../core/crypto';
+import { AuthUser, Perm, Public, User, can } from '../core/auth';
+import { idParam, pick } from '../core/validate';
+
+/**
+ * Sales CRM (Pre-sales → Sales → Post-sales) inside SDI HRMS.
+ *  Leads (with duplicate check on the mobile number, AI-style score, auto-assignment), follow-ups, site visits, telecalling queue,
+ *  projects & units (inventory, hold / block), bookings with payment receipts, channel partners.
+ *  Leads arrive automatically from the website form, Facebook / Instagram Lead Ads and WhatsApp (Meta Cloud API webhooks), and from Excel.
+ *  Visibility: crm.leads.all sees every lead; crm.leads.own sees only leads assigned to him / her.
+ */
+export const LEAD_STATUSES = ['new', 'very_interested', 'warm', 'cold', 'in_followup', 'ready_to_visit', 'visit_done', 'negotiation', 'booked', 'lost'] as const;
+export const VISIT_STATUSES = ['scheduled', 'done_good', 'warm', 'cold', 'not_interested', 'cancelled'] as const;
+export const SOURCES = ['Facebook', 'Instagram', 'WhatsApp', 'Website', 'Google Ads', '99acres', 'MagicBricks', 'Housing.com', 'Reference', 'Walk-in', 'Telecalling', 'Channel partner', 'Hoarding', 'Other'];
+const CALL_OUTCOMES = ['connected', 'interested', 'callback', 'not_reachable', 'not_interested', 'wrong_number'] as const;
+const UNIT_STATUSES = ['available', 'hold', 'booked', 'sold', 'blocked'] as const;
+const PAY_MODES = ['RTGS', 'NEFT', 'UPI', 'Cheque', 'Cash', 'Home loan', 'DD'] as const;
+const PTYPES = ['plot', 'row_house', 'apartment', 'farm_land', 'commercial'] as const;
+const SKEY = 'crm_sources';
+
+const phone10 = (p: any) => String(p ?? '').replace(/\D/g, '').slice(-10);
+const NAME_SQL = (a: string) => `COALESCE(NULLIF(trim(${a}e.first_name || ' ' || COALESCE(${a}e.last_name,'')),''), ${a}u.email)`;
+
+/** Simple, explainable lead score 5–99: status + source quality + freshness + follow-up discipline + engagement. */
+export function leadScore(l: { status: string; source?: string | null; created_at?: any; next_followup_at?: any; activities?: number; visits?: number }) {
+  if (l.status === 'booked') return 99; if (l.status === 'lost') return 5;
+  let s = ({ new: 45, very_interested: 78, warm: 60, cold: 22, in_followup: 55, ready_to_visit: 80, visit_done: 84, negotiation: 90 } as any)[l.status] ?? 40;
+  s += ({ Reference: 8, 'Walk-in': 8, 'Channel partner': 5, Website: 3, WhatsApp: 4, '99acres': 2, MagicBricks: 2, 'Housing.com': 2, Facebook: -3, Instagram: -4, Telecalling: -2 } as any)[l.source ?? ''] ?? 0;
+  const age = l.created_at ? (Date.now() - new Date(l.created_at).getTime()) / 864e5 : 0; if (age > 60) s -= 10; else if (age > 30) s -= 5;
+  if (l.next_followup_at && new Date(l.next_followup_at).getTime() < Date.now() - 864e5) s -= 6;
+  s += Math.min(6, (l.activities ?? 0) * 2) + Math.min(6, (l.visits ?? 0) * 3);
+  return Math.max(5, Math.min(97, Math.round(s)));
+}
+
+@Injectable()
+export class CrmCore implements OnModuleInit, OnModuleDestroy {
+  private timer: NodeJS.Timeout | null = null; private log = new Logger('CRM');
+  constructor(private db: Db, private notify: Notify) {}
+  onModuleInit() { if (process.env.NODE_ENV !== 'test') this.timer = setInterval(() => this.tick().catch(e => this.log.warn(String(e))), 60_000); }
+  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+
+  /** Users who sell: anyone whose main role or extra roles give crm.leads.own (not the owners / admins). */
+  async sellers(c?: Q): Promise<{ id: number; name: string; all: boolean }[]> {
+    const r = await (c ?? this.db.pool).query(`SELECT u.id, ${NAME_SQL('')} name, r.key role,
+        (r.permissions || COALESCE((SELECT array_agg(x) FROM user_extra_roles ur JOIN roles r2 ON r2.id=ur.role_id, unnest(r2.permissions) x WHERE ur.user_id=u.id),'{}')
+          || COALESCE((SELECT array_agg(p.permission) FROM user_permissions p WHERE p.user_id=u.id AND p.mode='grant' AND (p.expires_at IS NULL OR p.expires_at > now())),'{}')) perms
+      FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN employees e ON e.id=u.employee_id WHERE u.is_active ORDER BY name`);
+    return r.rows.filter((x: any) => x.perms.includes('crm.leads.own') || x.perms.includes('crm.leads.all') || (x.perms.includes('*') && x.role !== 'super_admin'))
+      .map((x: any) => ({ id: x.id, name: x.name, all: x.perms.includes('*') || x.perms.includes('crm.leads.all'), role: x.role }))
+      .filter((x: any) => !['founder', 'director', 'admin', 'super_admin'].includes(x.role));
+  }
+  /** Round-robin: the seller with the fewest leads received in the last 7 days. */
+  async nextOwner(c?: Q): Promise<number | null> {
+    const s = (await this.sellers(c)).filter(x => !x.all); const pool = s.length ? s : await this.sellers(c); if (!pool.length) return null;
+    const cnt = await (c ?? this.db.pool).query(`SELECT owner_user_id, count(*)::int n FROM crm_leads WHERE created_at > now() - interval '7 days' GROUP BY owner_user_id`);
+    const m = new Map(cnt.rows.map((r: any) => [r.owner_user_id, r.n]));
+    return pool.sort((a, b) => ((m.get(a.id) as number) ?? 0) - ((m.get(b.id) as number) ?? 0) || a.id - b.id)[0].id;
+  }
+  async managers(c?: Q) { return (await this.sellers(c)).filter(x => x.all).map(x => x.id); }
+
+  /** Create a lead from any channel. Returns { lead, duplicate } – a known mobile number never creates a second lead. */
+  async capture(d: { name?: string | null; phone: string; email?: string | null; city?: string | null; source: string; project_id?: number | null; project_name?: string | null; budget?: number | null; interest?: string | null; note?: string | null; external_ref?: string | null; owner_user_id?: number | null; partner_id?: number | null; created_by?: number | null; quiet_duplicate?: boolean }) {
+    const p10 = phone10(d.phone); if (p10.length !== 10) throw new BadRequestException('A 10-digit mobile number is needed');
+    return this.db.tx(async c => {
+      if (d.external_ref) { const x = (await c.query('SELECT * FROM crm_leads WHERE external_ref=$1', [d.external_ref])).rows[0]; if (x) return { lead: x, duplicate: true }; }
+      const ex = (await c.query('SELECT * FROM crm_leads WHERE phone10=$1', [p10])).rows[0];
+      if (ex) {
+        await c.query(`INSERT INTO crm_activities(lead_id, kind, text, by_user) VALUES ($1,'note',$2,$3)`, [ex.id, `Enquired again via ${d.source}${d.note ? ': ' + d.note.slice(0, 400) : ''}`, d.created_by ?? null]);
+        await c.query('UPDATE crm_leads SET last_activity_at=now() WHERE id=$1', [ex.id]);
+        if (ex.owner_user_id && !d.quiet_duplicate) await this.notify.send([ex.owner_user_id], 'Lead enquired again', `${ex.name} (${ex.phone}) contacted again via ${d.source}`, 'crm', { type: 'crm_lead', id: ex.id }, c);
+        return { lead: ex, duplicate: true };
+      }
+      let project = d.project_id ?? null;
+      if (!project && d.project_name) project = (await c.query(`SELECT id FROM projects WHERE lower(name) LIKE '%' || lower($1) || '%' ORDER BY for_sale DESC LIMIT 1`, [d.project_name.slice(0, 60)])).rows[0]?.id ?? null;
+      const auto = (await c.query(`SELECT value->>'auto_assign' a FROM system_settings WHERE key='crm_sources'`)).rows[0]?.a !== 'false';
+      const owner = d.owner_user_id ?? (auto ? await this.nextOwner(c) : null);
+      const status = 'new';
+      const lead = (await c.query(`INSERT INTO crm_leads(name, phone, email, city, project_id, source, status, budget, interest, owner_user_id, partner_id, next_followup_at, score, created_by, external_ref)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, now() + interval '15 minutes', $12, $13, $14) RETURNING *`,
+        [(d.name || 'Enquiry ' + p10.slice(-4)).slice(0, 120), p10, d.email ?? null, d.city ?? null, project, d.source, status, d.budget ?? null, d.interest ?? null, owner, d.partner_id ?? null, leadScore({ status, source: d.source }), d.created_by ?? null, d.external_ref ?? null])).rows[0];
+      await c.query(`INSERT INTO crm_activities(lead_id, kind, text, by_user) VALUES ($1,'created',$2,$3)`, [lead.id, `Lead from ${d.source}${d.note ? ' – ' + d.note.slice(0, 400) : ''}`, d.created_by ?? null]);
+      const to = [owner, ...(await this.managers(c))].filter(Boolean) as number[];
+      if (!d.created_by || d.created_by !== owner) await this.notify.send(to, `New lead – ${d.source}`, `${lead.name} · ${p10}${d.note ? ' · ' + d.note.slice(0, 80) : ''}. Call within 15 minutes.`, 'crm', { type: 'crm_lead', id: lead.id }, c);
+      return { lead, duplicate: false };
+    });
+  }
+
+  async rescore(c: Q, id: number) {
+    const l = (await c.query(`SELECT l.*, (SELECT count(*)::int FROM crm_activities a WHERE a.lead_id=l.id) acts, (SELECT count(*)::int FROM crm_visits v WHERE v.lead_id=l.id AND v.status<>'scheduled') vis FROM crm_leads l WHERE id=$1`, [id])).rows[0];
+    if (l) await c.query('UPDATE crm_leads SET score=$2 WHERE id=$1', [id, leadScore({ ...l, activities: l.acts, visits: l.vis })]);
+  }
+
+  async tick() {
+    await this.db.q(`UPDATE crm_units SET status='available', hold_until=NULL, hold_by=NULL WHERE status='hold' AND hold_until < now()`);
+    const due = await this.db.q(`SELECT id, name, phone, owner_user_id, next_followup_at FROM crm_leads WHERE owner_user_id IS NOT NULL AND status NOT IN ('booked','lost')
+      AND next_followup_at BETWEEN now() AND now() + interval '10 minutes' AND reminded_for IS DISTINCT FROM next_followup_at`);
+    for (const l of due) {
+      await this.notify.send([l.owner_user_id], 'Follow-up in 10 minutes', `Call ${l.name} (${l.phone})`, 'crm', { type: 'crm_lead', id: l.id });
+      await this.db.q('UPDATE crm_leads SET reminded_for=next_followup_at WHERE id=$1', [l.id]);
+    }
+    const vis = await this.db.q(`SELECT v.id, v.by_user, v.visit_at, l.name, l.phone, p.name project FROM crm_visits v JOIN crm_leads l ON l.id=v.lead_id LEFT JOIN projects p ON p.id=v.project_id
+      WHERE v.status='scheduled' AND NOT v.reminded AND v.by_user IS NOT NULL AND v.visit_at BETWEEN now() AND now() + interval '60 minutes'`);
+    for (const v of vis) {
+      await this.notify.send([v.by_user], 'Site visit in 1 hour', `${v.name} (${v.phone})${v.project ? ' – ' + v.project : ''}`, 'crm', { type: 'crm_lead', id: v.id });
+      await this.db.q('UPDATE crm_visits SET reminded=true WHERE id=$1', [v.id]);
+    }
+  }
+
+  async sourceSettings() { const r = await this.db.one('SELECT value FROM system_settings WHERE key=$1', [SKEY]); return { website_key: '', verify_token: '', fb_page_id: '', fb_form_ids: [] as string[], fb_token_enc: null as string | null, app_secret_enc: null as string | null, wa_phone_number_id: '', auto_assign: true, ...(r?.value ?? {}) }; }
+  async saveSourceSettings(v: any) { await this.db.q(`INSERT INTO system_settings(key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value=$2`, [SKEY, v]); }
+  async ensureKeys() {
+    const s = await this.sourceSettings(); let ch = false;
+    if (!s.website_key) { s.website_key = crypto.randomBytes(12).toString('base64url'); ch = true; }
+    if (!s.verify_token) { s.verify_token = 'sdi-' + crypto.randomBytes(9).toString('base64url'); ch = true; }
+    if (ch) await this.saveSourceSettings(s); return s;
+  }
+  /** Fetch one Facebook lead (leadgen id) with the page token and turn its answers into a CRM lead. */
+  async facebookLead(leadgenId: string, s?: any) {
+    s = s ?? await this.sourceSettings(); const tok = decrypt(s.fb_token_enc); if (!tok) throw new BadRequestException('Facebook page is not connected (Settings → Lead sources)');
+    const r = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(leadgenId)}?fields=created_time,field_data,form_id,ad_name,platform&access_token=${encodeURIComponent(tok)}`);
+    const j: any = await r.json(); if (!r.ok) throw new BadRequestException('Facebook: ' + (j?.error?.message ?? r.status));
+    return this.capture({ ...fbFields(j.field_data ?? []), source: j.platform === 'ig' ? 'Instagram' : 'Facebook', note: j.ad_name ? `Ad: ${j.ad_name}` : null, external_ref: 'fb:' + leadgenId });
+  }
+}
+
+/** Map Facebook lead-form answers (full_name, phone_number, email, city, custom questions) to lead fields. */
+export function fbFields(fd: { name: string; values: string[] }[]) {
+  const get = (...k: string[]) => fd.find(f => k.some(x => f.name.toLowerCase().includes(x)))?.values?.[0] ?? null;
+  const other = fd.filter(f => !/name|phone|email|city/i.test(f.name)).map(f => `${f.name.replace(/_/g, ' ')}: ${f.values?.join(', ')}`).join(' · ');
+  return { name: get('full_name', 'name'), phone: get('phone') ?? '', email: get('email'), city: get('city'), interest: other ? other.slice(0, 200) : null };
+}
+
+@Controller()
+export class CrmController {
+  constructor(private db: Db, private audit: Audit, private notify: Notify, private core: CrmCore) {}
+
+  private all(u: AuthUser) { return can(u, 'crm.leads.all'); }
+  private scope(u: AuthUser, alias: string, p: any[]) { if (this.all(u)) return 'TRUE'; p.push(u.userId); return `${alias}.owner_user_id=$${p.length}`; }
+  private async lead(u: AuthUser, id: number, c?: Q) {
+    const l = (await (c ?? this.db.pool).query('SELECT * FROM crm_leads WHERE id=$1', [id])).rows[0]; if (!l) throw new NotFoundException('Lead not found');
+    if (!this.all(u) && l.owner_user_id !== u.userId) throw new ForbiddenException('This lead is assigned to someone else'); return l;
+  }
+  private act(c: Q, lead: number, kind: string, text: string, u: AuthUser, data?: any) { return c.query('INSERT INTO crm_activities(lead_id, kind, text, by_user, data) VALUES ($1,$2,$3,$4,$5)', [lead, kind, text, u.userId, data ? JSON.stringify(data) : null]); }
+
+  // ---------------------------------------------------------------- meta & dashboard
+  @Perm('crm.leads.own', 'crm.leads.all', 'crm.inventory', 'crm.bookings') @Get('crm/meta') async meta(@User() u: AuthUser) {
+    const projects = await this.db.q(`SELECT id, name, code, crm_type, location, for_sale, progress_pct FROM projects WHERE status <> 'completed' OR for_sale ORDER BY for_sale DESC, name`);
+    return { sources: SOURCES, statuses: LEAD_STATUSES, visit_statuses: VISIT_STATUSES, call_outcomes: CALL_OUTCOMES, pay_modes: PAY_MODES, project_types: PTYPES, projects,
+      staff: (await this.core.sellers()).map(s => ({ id: s.id, name: s.name })), partners: await this.db.q('SELECT id, name, commission_pct FROM crm_partners WHERE is_active ORDER BY name'),
+      me: { user_id: u.userId, all: this.all(u), telecall: can(u, 'crm.telecall'), manage_inventory: can(u, 'crm.inventory.manage'), bookings: can(u, 'crm.bookings'), receipts: can(u, 'crm.receipts') } };
+  }
+
+  @Perm('crm.leads.own', 'crm.leads.all', 'crm.bookings') @Get('crm/dashboard') async dashboard(@User() u: AuthUser) {
+    const p: any[] = []; const sc = this.scope(u, 'l', p); const vp: any[] = []; const vsc = this.all(u) ? 'TRUE' : (vp.push(u.userId), `v.by_user=$1`);
+    const today = `(now() AT TIME ZONE 'Asia/Kolkata')::date`;
+    const k = await this.db.one(`SELECT
+      count(*) FILTER (WHERE l.status='new')::int fresh,
+      count(*) FILTER (WHERE l.status NOT IN ('booked','lost') AND (l.next_followup_at AT TIME ZONE 'Asia/Kolkata')::date = ${today})::int followups_today,
+      count(*) FILTER (WHERE l.status NOT IN ('booked','lost') AND (l.next_followup_at AT TIME ZONE 'Asia/Kolkata')::date < ${today})::int followups_pending,
+      count(*) FILTER (WHERE l.created_at > now() - interval '7 days')::int new_7d,
+      count(*) FILTER (WHERE l.status NOT IN ('booked','lost'))::int open,
+      count(*)::int total, count(*) FILTER (WHERE l.status='booked')::int booked
+      FROM crm_leads l WHERE ${sc}`, p);
+    const v = await this.db.one(`SELECT count(*) FILTER (WHERE v.status='scheduled' AND (v.visit_at AT TIME ZONE 'Asia/Kolkata')::date = ${today})::int today,
+      count(*) FILTER (WHERE v.status='scheduled' AND v.visit_at < now() - interval '2 hours')::int pending, count(*) FILTER (WHERE v.status<>'scheduled' AND v.visit_at > now() - interval '30 days')::int done_30d
+      FROM crm_visits v WHERE ${vsc}`, vp);
+    const bp: any[] = []; const bsc = this.all(u) || can(u, 'crm.receipts') ? 'TRUE' : (bp.push(u.userId), 'b.owner_user_id=$1');
+    const b = await this.db.one(`SELECT count(*) FILTER (WHERE b.booked_on > (now() AT TIME ZONE 'Asia/Kolkata')::date - 30)::int bookings_30d,
+      COALESCE(sum(b.price - b.discount) FILTER (WHERE b.booked_on > (now() AT TIME ZONE 'Asia/Kolkata')::date - 30),0)::float value_30d, count(*)::int bookings
+      FROM crm_bookings b WHERE b.status='active' AND ${bsc}`, bp);
+    const coll = await this.db.one(`SELECT COALESCE(sum(r.amount),0)::float amt FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id WHERE b.status='active' AND r.paid_on > (now() AT TIME ZONE 'Asia/Kolkata')::date - 30 AND ${bsc}`, bp);
+    const sources = await this.db.q(`SELECT l.source, count(*)::int n, count(*) FILTER (WHERE l.status='booked')::int booked FROM crm_leads l WHERE ${sc} GROUP BY 1 ORDER BY 2 DESC`, p);
+    const funnel = await this.db.q(`SELECT l.status, count(*)::int n FROM crm_leads l WHERE ${sc} GROUP BY 1`, p);
+    const hot = await this.db.q(`SELECT l.id, l.name, l.phone, l.status, l.score, pr.name project FROM crm_leads l LEFT JOIN projects pr ON pr.id=l.project_id WHERE ${sc} AND l.status NOT IN ('booked','lost') ORDER BY l.score DESC, l.id DESC LIMIT 6`, p);
+    const team = this.all(u) ? await this.db.q(`SELECT u.id, ${NAME_SQL('')} name,
+        (SELECT count(*)::int FROM crm_leads l WHERE l.owner_user_id=u.id AND l.status NOT IN ('booked','lost')) open,
+        (SELECT count(*)::int FROM crm_calls c WHERE c.by_user=u.id AND c.at > now() - interval '30 days') calls,
+        (SELECT count(*)::int FROM crm_visits v WHERE v.by_user=u.id AND v.status<>'scheduled' AND v.visit_at > now() - interval '30 days') visits,
+        (SELECT count(*)::int FROM crm_bookings b WHERE b.owner_user_id=u.id AND b.status='active' AND b.booked_on > current_date - 30) bookings
+      FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id = ANY($1) ORDER BY bookings DESC, visits DESC`, [(await this.core.sellers()).map(s => s.id)]) : [];
+    const units = await this.db.q(`SELECT p.id, p.name, p.crm_type, p.progress_pct, count(x.id)::int total, count(x.id) FILTER (WHERE x.status='available')::int available, count(x.id) FILTER (WHERE x.status='hold')::int hold,
+      count(x.id) FILTER (WHERE x.status='booked')::int booked, count(x.id) FILTER (WHERE x.status='sold')::int sold FROM projects p JOIN crm_units x ON x.project_id=p.id GROUP BY p.id ORDER BY p.name`);
+    return { leads: k, visits: v, bookings: { ...b, collected_30d: coll.amt }, sources, funnel, hot, team, units };
+  }
+
+  // ---------------------------------------------------------------- leads
+  @Perm('crm.leads.own', 'crm.leads.all') @Get('crm/leads') async leads(@Query() q: any, @User() u: AuthUser) {
+    const p: any[] = []; const w = [this.scope(u, 'l', p)];
+    if (q.status && (LEAD_STATUSES as readonly string[]).includes(q.status)) { p.push(q.status); w.push(`l.status=$${p.length}`); }
+    if (q.source && SOURCES.includes(q.source)) { p.push(q.source); w.push(`l.source=$${p.length}`); }
+    if (q.project_id) { p.push(idParam(q.project_id)); w.push(`l.project_id=$${p.length}`); }
+    if (q.owner && this.all(u)) { if (q.owner === 'none') w.push('l.owner_user_id IS NULL'); else { p.push(idParam(q.owner)); w.push(`l.owner_user_id=$${p.length}`); } }
+    if (q.q) { p.push('%' + String(q.q).toLowerCase().slice(0, 60) + '%'); w.push(`(lower(l.name) LIKE $${p.length} OR l.phone10 LIKE $${p.length} OR CAST(l.id AS text) LIKE $${p.length})`); }
+    const today = `(now() AT TIME ZONE 'Asia/Kolkata')::date`; const day = `(l.next_followup_at AT TIME ZONE 'Asia/Kolkata')::date`;
+    if (q.tab === 'today') w.push(`l.status NOT IN ('booked','lost') AND ${day} = ${today}`);
+    if (q.tab === 'pending') w.push(`l.status NOT IN ('booked','lost') AND ${day} < ${today}`);
+    if (q.tab === 'open') w.push(`l.status NOT IN ('booked','lost')`);
+    if (q.tab === 'today_visit') w.push(`EXISTS (SELECT 1 FROM crm_visits v WHERE v.lead_id=l.id AND v.status='scheduled' AND (v.visit_at AT TIME ZONE 'Asia/Kolkata')::date = ${today})`);
+    if (q.tab === 'pending_visit') w.push(`(l.status='ready_to_visit' OR EXISTS (SELECT 1 FROM crm_visits v WHERE v.lead_id=l.id AND v.status='scheduled' AND v.visit_at < now()))`);
+    const order = q.tab === 'today' || q.tab === 'pending' ? 'l.next_followup_at' : q.sort === 'new' ? 'l.id DESC' : "(l.status IN ('booked','lost')), l.score DESC, l.id DESC";
+    return this.db.q(`SELECT l.id, l.name, l.phone, l.email, l.city, l.project_id, pr.name project, l.source, l.status, l.budget::float, l.interest, l.owner_user_id, ${NAME_SQL('o')} owner_name, l.next_followup_at, l.score,
+        l.created_at, l.last_activity_at, cp.name partner, (SELECT count(*)::int FROM crm_activities a WHERE a.lead_id=l.id) history
+      FROM crm_leads l LEFT JOIN projects pr ON pr.id=l.project_id LEFT JOIN users ou ON ou.id=l.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id LEFT JOIN crm_partners cp ON cp.id=l.partner_id
+      WHERE ${w.join(' AND ')} ORDER BY ${order} LIMIT ${Math.min(Number(q.limit) || 300, 1000)}`, p);
+  }
+
+  @Perm('crm.leads.own', 'crm.leads.all') @Get('crm/check-phone') async checkPhone(@Query('phone') ph: string) {
+    const l = await this.db.one(`SELECT l.id, l.name, l.status, ${NAME_SQL('o')} owner_name FROM crm_leads l LEFT JOIN users ou ON ou.id=l.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id WHERE l.phone10=$1`, [phone10(ph)]);
+    return { exists: !!l, lead: l };
+  }
+
+  @Perm('crm.leads.own', 'crm.leads.all') @Post('crm/leads') async create(@Body() b: any, @User() u: AuthUser) {
+    const d = pick(b, { name: { type: 'string', required: true, maxLen: 120 }, phone: { type: 'string', required: true }, email: 'email', city: 'string', address: 'text', profession: 'string', dob: 'date', project_id: 'int',
+      source: { type: 'string', enum: SOURCES }, budget: { type: 'money', min: 0 }, interest: 'string', owner_user_id: 'int', partner_id: 'int', note: 'text' });
+    if (phone10(d.phone).length !== 10) throw new BadRequestException('Mobile number must have 10 digits');
+    const dup = await this.checkPhone(d.phone); if (dup.exists) throw new ConflictException(`This mobile is already lead #${dup.lead.id} – ${dup.lead.name} (${dup.lead.owner_name ?? 'not assigned'})`);
+    const owner = this.all(u) ? (d.owner_user_id ?? await this.core.nextOwner()) : u.userId;
+    const r = await this.core.capture({ ...(d as any), phone: d.phone, source: d.source ?? 'Walk-in', owner_user_id: owner, created_by: u.userId });
+    await this.db.q('UPDATE crm_leads SET address=$2, profession=$3, dob=$4 WHERE id=$1', [r.lead.id, d.address ?? null, d.profession ?? null, d.dob ?? null]);
+    await this.audit.log(u, 'crm.lead.create', 'crm_lead', r.lead.id, { source: d.source });
+    return r.lead;
+  }
+
+  @Perm('crm.leads.own', 'crm.leads.all') @Get('crm/leads/:id') async one(@Param('id') id: string, @User() u: AuthUser) {
+    const l = await this.lead(u, idParam(id));
+    const x = await this.db.one(`SELECT l.*, l.budget::float, pr.name project, ${NAME_SQL('o')} owner_name, cp.name partner FROM crm_leads l LEFT JOIN projects pr ON pr.id=l.project_id LEFT JOIN users ou ON ou.id=l.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id LEFT JOIN crm_partners cp ON cp.id=l.partner_id WHERE l.id=$1`, [l.id]);
+    const history = await this.db.q(`SELECT a.*, ${NAME_SQL('')} by_name FROM crm_activities a LEFT JOIN users u ON u.id=a.by_user LEFT JOIN employees e ON e.id=u.employee_id WHERE a.lead_id=$1 ORDER BY a.at DESC, a.id DESC`, [l.id]);
+    const visits = await this.db.q(`SELECT v.*, p.name project, ${NAME_SQL('')} by_name FROM crm_visits v LEFT JOIN projects p ON p.id=v.project_id LEFT JOIN users u ON u.id=v.by_user LEFT JOIN employees e ON e.id=u.employee_id WHERE v.lead_id=$1 ORDER BY v.visit_at DESC`, [l.id]);
+    const calls = await this.db.q(`SELECT c.*, ${NAME_SQL('')} by_name FROM crm_calls c LEFT JOIN users u ON u.id=c.by_user LEFT JOIN employees e ON e.id=u.employee_id WHERE c.lead_id=$1 ORDER BY c.at DESC LIMIT 30`, [l.id]);
+    const bookings = await this.db.q(`SELECT b.id, b.booked_on, b.status, x.label unit, p.name project FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id WHERE b.lead_id=$1`, [l.id]);
+    return { ...x, history, visits, calls, bookings };
+  }
+
+  @Perm('crm.leads.own', 'crm.leads.all') @Patch('crm/leads/:id') async update(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const l = await this.lead(u, idParam(id));
+    const d = pick(b, { name: { type: 'string', maxLen: 120 }, email: 'email', city: 'string', address: 'text', profession: 'string', dob: 'date', project_id: 'int', source: { type: 'string', enum: SOURCES }, budget: { type: 'money', min: 0 }, interest: 'string',
+      status: { type: 'string', enum: LEAD_STATUSES }, lost_reason: 'text', owner_user_id: 'int', partner_id: 'int', phone: 'string' }, true);
+    if (d.owner_user_id !== undefined && !this.all(u)) throw new ForbiddenException('Only a sales manager can re-assign leads');
+    if (d.status === 'booked') throw new BadRequestException('A lead becomes "booked" when a booking is made');
+    if (d.phone !== undefined) { if (phone10(d.phone).length !== 10) throw new BadRequestException('Mobile number must have 10 digits'); const dup = await this.db.one('SELECT id FROM crm_leads WHERE phone10=$1 AND id<>$2', [phone10(d.phone), l.id]); if (dup) throw new ConflictException(`This mobile is already lead #${dup.id}`); d.phone = phone10(d.phone); }
+    const keys = Object.keys(d); if (!keys.length) return l;
+    return this.db.tx(async c => {
+      await c.query(`UPDATE crm_leads SET ${keys.map((k, i) => `"${k}"=$${i + 2}`).join(',')}, updated_at=now(), last_activity_at=now() WHERE id=$1`, [l.id, ...keys.map(k => d[k])]);
+      if (d.status && d.status !== l.status) await this.act(c, l.id, 'status', `Status → ${d.status.replace(/_/g, ' ')}${d.lost_reason ? ' (' + d.lost_reason + ')' : ''}`, u);
+      if (d.owner_user_id !== undefined && d.owner_user_id !== l.owner_user_id) {
+        await this.act(c, l.id, 'assign', 'Lead re-assigned', u, { from: l.owner_user_id, to: d.owner_user_id });
+        if (d.owner_user_id) await this.notify.send([d.owner_user_id], 'Lead assigned to you', `${l.name} (${l.phone})`, 'crm', { type: 'crm_lead', id: l.id }, c);
+      }
+      await this.core.rescore(c, l.id);
+      return (await c.query('SELECT * FROM crm_leads WHERE id=$1', [l.id])).rows[0];
+    });
+  }
+
+  @Perm('crm.leads.all') @Post('crm/leads/assign') async assign(@Body() b: any, @User() u: AuthUser) {
+    const d = pick(b, { lead_ids: { type: 'int[]', required: true }, owner_user_id: { type: 'int', required: true } });
+    const n = (await this.db.q('UPDATE crm_leads SET owner_user_id=$2, updated_at=now() WHERE id = ANY($1) RETURNING id', [d.lead_ids, d.owner_user_id])).length;
+    for (const id of d.lead_ids) await this.db.q(`INSERT INTO crm_activities(lead_id, kind, text, by_user) VALUES ($1,'assign','Lead re-assigned',$2)`, [id, u.userId]).catch(() => {});
+    if (n) await this.notify.send([d.owner_user_id], 'Leads assigned to you', `${n} lead${n > 1 ? 's' : ''} assigned by your manager`, 'crm');
+    return { assigned: n };
+  }
+
+  /** Follow-up done: what the customer said + next date. */
+  @Perm('crm.leads.own', 'crm.leads.all') @Post('crm/leads/:id/followup') async followup(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const l = await this.lead(u, idParam(id));
+    const d = pick(b, { status: { type: 'string', enum: LEAD_STATUSES }, remark: { type: 'text', required: true }, next_followup_at: 'string', lost_reason: 'text' });
+    if (d.status === 'booked') throw new BadRequestException('Make a booking to mark the lead booked');
+    const next = d.next_followup_at ? new Date(d.next_followup_at) : null; if (next && isNaN(next.getTime())) throw new BadRequestException('next_followup_at is not a valid date/time');
+    if (!next && !['lost'].includes(d.status ?? l.status)) throw new BadRequestException('Choose the next follow-up date');
+    return this.db.tx(async c => {
+      await c.query(`UPDATE crm_leads SET status=COALESCE($2,status), next_followup_at=$3, lost_reason=COALESCE($4,lost_reason), updated_at=now(), last_activity_at=now() WHERE id=$1`, [l.id, d.status ?? null, next, d.lost_reason ?? null]);
+      await this.act(c, l.id, 'followup', `${(d.status ?? l.status).replace(/_/g, ' ')} – ${d.remark}`, u, { next: next?.toISOString() ?? null });
+      await this.core.rescore(c, l.id); return (await c.query('SELECT * FROM crm_leads WHERE id=$1', [l.id])).rows[0];
+    });
+  }
+
+  @Perm('crm.leads.own', 'crm.leads.all') @Post('crm/leads/:id/note') async note(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const l = await this.lead(u, idParam(id)); const d = pick(b, { text: { type: 'text', required: true } });
+    await this.db.tx(async c => { await this.act(c, l.id, 'note', d.text, u); await c.query('UPDATE crm_leads SET last_activity_at=now() WHERE id=$1', [l.id]); }); return { ok: true };
+  }
+
+  /** Telecalling / call log: outcome decides the next step automatically. */
+  @Perm('crm.leads.own', 'crm.leads.all', 'crm.telecall') @Post('crm/leads/:id/call') async call(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const lid = idParam(id); const l = can(u, 'crm.telecall') ? (await this.db.one('SELECT * FROM crm_leads WHERE id=$1', [lid])) : await this.lead(u, lid); if (!l) throw new NotFoundException('Lead not found');
+    if (!can(u, 'crm.telecall') && !this.all(u) && l.owner_user_id !== u.userId) throw new ForbiddenException('Not your lead');
+    const d = pick(b, { outcome: { type: 'string', required: true, enum: CALL_OUTCOMES }, duration_sec: { type: 'int', min: 0, max: 36000 }, direction: { type: 'string', enum: ['out', 'in'] }, note: 'text', visit_at: 'string', next_followup_at: 'string' });
+    return this.db.tx(async c => {
+      await c.query('INSERT INTO crm_calls(lead_id, by_user, direction, duration_sec, outcome, note) VALUES ($1,$2,$3,$4,$5,$6)', [l.id, u.userId, d.direction ?? 'out', d.outcome === 'not_reachable' ? 0 : (d.duration_sec ?? 0), d.outcome, d.note ?? null]);
+      let status = l.status; let next: Date | null = l.next_followup_at; let visit: any = null; const tomorrow = new Date(Date.now() + 864e5);
+      if (d.outcome === 'interested') {
+        const at = d.visit_at ? new Date(d.visit_at) : null;
+        if (at && !isNaN(at.getTime())) { status = 'ready_to_visit'; visit = (await c.query(`INSERT INTO crm_visits(lead_id, project_id, visit_at, by_user, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING *`, [l.id, l.project_id, at, l.owner_user_id ?? u.userId, u.userId])).rows[0]; next = at;
+          if (l.owner_user_id && l.owner_user_id !== u.userId) await this.notify.send([l.owner_user_id], 'Site visit fixed', `${l.name} – ${at.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`, 'crm', { type: 'crm_lead', id: l.id }, c); }
+        else { status = l.status === 'new' ? 'very_interested' : l.status; next = d.next_followup_at ? new Date(d.next_followup_at) : tomorrow; }
+      }
+      if (d.outcome === 'callback' || d.outcome === 'connected') { status = l.status === 'new' ? 'in_followup' : l.status; next = d.next_followup_at ? new Date(d.next_followup_at) : tomorrow; }
+      if (d.outcome === 'not_reachable') next = new Date(Date.now() + 4 * 3600e3);
+      if (d.outcome === 'not_interested' || d.outcome === 'wrong_number') { status = 'lost'; next = null; }
+      await c.query('UPDATE crm_leads SET status=$2, next_followup_at=$3, lost_reason=CASE WHEN $2=\'lost\' THEN $4 ELSE lost_reason END, last_activity_at=now(), updated_at=now() WHERE id=$1', [l.id, status, next, d.outcome.replace(/_/g, ' ')]);
+      await this.act(c, l.id, 'call', `Call – ${d.outcome.replace(/_/g, ' ')}${d.duration_sec ? ` (${Math.round(d.duration_sec / 60)} min)` : ''}${d.note ? ': ' + d.note : ''}${visit ? ' · site visit fixed' : ''}`, u);
+      await this.core.rescore(c, l.id);
+      return { ok: true, status, next_followup_at: next, visit };
+    });
+  }
+
+  @Perm('crm.telecall') @Get('crm/telecall/queue') async queue(@User() u: AuthUser) {
+    const p: any[] = [u.userId]; const own = this.all(u) ? 'TRUE' : `(l.owner_user_id=$1 OR l.owner_user_id IS NULL OR l.status='new')`;
+    return this.db.q(`SELECT l.id, l.name, l.phone, l.status, l.source, l.score, l.budget::float, l.interest, l.next_followup_at, pr.name project, pr.id project_id, ${NAME_SQL('o')} owner_name,
+        (SELECT a.text FROM crm_activities a WHERE a.lead_id=l.id ORDER BY a.at DESC LIMIT 1) last_note
+      FROM crm_leads l LEFT JOIN projects pr ON pr.id=l.project_id LEFT JOIN users ou ON ou.id=l.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id
+      WHERE ${own} AND l.status NOT IN ('booked','lost') AND (l.status='new' OR l.next_followup_at <= now() + interval '30 minutes')
+        AND NOT EXISTS (SELECT 1 FROM crm_calls c WHERE c.lead_id=l.id AND c.by_user=$1 AND c.at > now() - interval '3 hours')
+      ORDER BY (l.status='new') DESC, l.score DESC, l.next_followup_at NULLS FIRST LIMIT 100`, p);
+  }
+  @Perm('crm.telecall', 'crm.leads.own', 'crm.leads.all') @Get('crm/telecall/stats') async stats(@User() u: AuthUser) {
+    return this.db.one(`SELECT count(*)::int calls, count(*) FILTER (WHERE outcome NOT IN ('not_reachable','wrong_number'))::int connected, count(*) FILTER (WHERE outcome='interested')::int interested,
+      COALESCE(sum(duration_sec),0)::int talk_sec FROM crm_calls WHERE by_user=$1 AND (at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date`, [u.userId]);
+  }
+  @Perm('crm.leads.all', 'crm.telecall') @Get('crm/calls') async calls(@Query() q: any, @User() u: AuthUser) {
+    const p: any[] = []; const w = this.all(u) ? 'TRUE' : (p.push(u.userId), 'c.by_user=$1');
+    return this.db.q(`SELECT c.*, l.name lead_name, l.phone, ${NAME_SQL('')} by_name FROM crm_calls c JOIN crm_leads l ON l.id=c.lead_id LEFT JOIN users u ON u.id=c.by_user LEFT JOIN employees e ON e.id=u.employee_id WHERE ${w} ORDER BY c.at DESC LIMIT 300`, p);
+  }
+
+  /** Excel / CSV import (99acres, MagicBricks, old lists). Columns: name, mobile/phone, email, city, project, source, budget, note. */
+  @Perm('crm.leads.all') @Post('crm/leads/import') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 << 20 } }))
+  async import(@UploadedFile() file: any, @Body() b: any, @User() u: AuthUser) {
+    if (!file) throw new BadRequestException('Choose an Excel or CSV file');
+    const rows: Record<string, string>[] = [];
+    if (/\.csv$/i.test(file.originalname ?? '') || file.mimetype === 'text/csv') {
+      const lines = file.buffer.toString('utf8').replace(/^﻿/, '').split(/\r?\n/).filter((x: string) => x.trim());
+      const split = (s: string) => { const out: string[] = []; let cur = '', q = false; for (const ch of s) { if (ch === '"') q = !q; else if (ch === ',' && !q) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out.map(x => x.trim()); };
+      const h = split(lines[0] ?? '').map(x => x.toLowerCase()); for (const ln of lines.slice(1)) { const v = split(ln); rows.push(Object.fromEntries(h.map((k, i) => [k, v[i] ?? '']))); }
+    } else {
+      const wb = new ExcelJS.Workbook(); await wb.xlsx.load(file.buffer); const ws = wb.worksheets[0]; if (!ws) throw new BadRequestException('Empty workbook');
+      const h: string[] = []; ws.getRow(1).eachCell((c, i) => { h[i] = String(c.text ?? '').trim().toLowerCase(); });
+      ws.eachRow((r, n) => { if (n === 1) return; const o: Record<string, string> = {}; r.eachCell((c, i) => { if (h[i]) o[h[i]] = String(c.text ?? '').trim(); }); rows.push(o); });
+    }
+    const col = (o: Record<string, string>, ...k: string[]) => { const key = Object.keys(o).find(x => k.some(y => x.includes(y))); return key ? o[key] : ''; };
+    const defSource = SOURCES.includes(b?.source) ? b.source : 'Other'; let added = 0, dup = 0; const bad: string[] = [];
+    for (const [i, o] of rows.entries()) {
+      const ph = col(o, 'mobile', 'phone', 'contact', 'number'); if (phone10(ph).length !== 10) { if (Object.values(o).some(Boolean)) bad.push(`Row ${i + 2}: mobile missing`); continue; }
+      const src = SOURCES.find(s => s.toLowerCase() === col(o, 'source').toLowerCase()) ?? defSource;
+      try { const r = await this.core.capture({ name: col(o, 'name') || null, phone: ph, email: col(o, 'email') || null, city: col(o, 'city', 'location') || null, project_name: col(o, 'project') || null, budget: Number(col(o, 'budget').replace(/[^\d.]/g, '')) || null, note: col(o, 'note', 'remark', 'requirement', 'message') || null, source: src, created_by: u.userId });
+        r.duplicate ? dup++ : added++; } catch (e: any) { bad.push(`Row ${i + 2}: ${e.message}`); }
+    }
+    await this.audit.log(u, 'crm.lead.import', 'crm_lead', null, { added, dup });
+    return { added, duplicates: dup, errors: bad.slice(0, 50), total: rows.length };
+  }
+
+  // ---------------------------------------------------------------- site visits
+  @Perm('crm.leads.own', 'crm.leads.all') @Get('crm/visits') async visits(@Query() q: any, @User() u: AuthUser) {
+    const p: any[] = []; const w = [this.all(u) ? 'TRUE' : (p.push(u.userId), '(v.by_user=$1 OR l.owner_user_id=$1)')];
+    if (q.tab === 'upcoming') w.push(`v.status='scheduled' AND v.visit_at > now() - interval '3 hours'`);
+    if (q.tab === 'pending') w.push(`v.status='scheduled' AND v.visit_at < now() - interval '3 hours'`);
+    if (q.tab === 'today') w.push(`(v.visit_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date`);
+    if (q.status && (VISIT_STATUSES as readonly string[]).includes(q.status)) { p.push(q.status); w.push(`v.status=$${p.length}`); }
+    return this.db.q(`SELECT v.*, l.name lead_name, l.phone, l.source, l.status lead_status, p.name project, ${NAME_SQL('')} by_name FROM crm_visits v JOIN crm_leads l ON l.id=v.lead_id LEFT JOIN projects p ON p.id=v.project_id LEFT JOIN users u ON u.id=v.by_user LEFT JOIN employees e ON e.id=u.employee_id
+      WHERE ${w.join(' AND ')} ORDER BY ${q.tab === 'upcoming' ? 'v.visit_at' : 'v.visit_at DESC'} LIMIT 300`, p);
+  }
+
+  /** The "Add New Site Visit" form: an existing lead, or a new customer typed in. Saves the visit, the outcome and the next follow-up. */
+  @Perm('crm.leads.own', 'crm.leads.all') @Post('crm/visits') async addVisit(@Body() b: any, @User() u: AuthUser) {
+    const d = pick(b, { lead_id: 'int', name: 'string', phone: 'string', email: 'email', dob: 'date', profession: 'string', address: 'text', project_id: 'int', budget: { type: 'money', min: 0 }, interest: 'string',
+      source: { type: 'string', enum: SOURCES }, by_user: 'int', visit_at: 'string', status: { type: 'string', enum: VISIT_STATUSES }, remark: 'text', next_followup_at: 'string' });
+    // every missing field is reported together, so the form can mark all of them red at once
+    const errs: string[] = [];
+    if (!d.project_id) errs.push('project_id is required'); if (!d.status) errs.push('status is required'); if (!d.remark) errs.push('remark is required');
+    if (!d.lead_id) { if (!d.name) errs.push('name is required'); if (phone10(d.phone).length !== 10) errs.push('phone must have 10 digits'); if (!d.source) errs.push('source is required'); }
+    if (d.status !== 'not_interested' && d.status !== 'cancelled' && !d.next_followup_at) errs.push('next_followup_at is required');
+    if (errs.length) throw new BadRequestException({ message: 'Validation failed', errors: errs });
+    let leadId = d.lead_id as number | undefined;
+    if (leadId) await this.lead(u, leadId);
+    else {
+      const dup = await this.checkPhone(d.phone); if (dup.exists) throw new ConflictException(`This mobile is already lead #${dup.lead.id} – ${dup.lead.name}. Choose it in "Select lead".`);
+      const r = await this.core.capture({ name: d.name, phone: d.phone, email: d.email, project_id: d.project_id, source: d.source, budget: d.budget, interest: d.interest, owner_user_id: this.all(u) && d.by_user ? d.by_user : u.userId, created_by: u.userId, note: 'Walked in for a site visit' });
+      leadId = r.lead.id; await this.db.q('UPDATE crm_leads SET dob=$2, profession=$3, address=$4 WHERE id=$1', [leadId, d.dob ?? null, d.profession ?? null, d.address ?? null]);
+    }
+    const at = d.visit_at ? new Date(d.visit_at) : new Date(); const next = d.next_followup_at ? new Date(d.next_followup_at) : null;
+    if (isNaN(at.getTime()) || (next && isNaN(next.getTime()))) throw new BadRequestException('Invalid date / time');
+    return this.db.tx(async c => {
+      const v = (await c.query(`INSERT INTO crm_visits(lead_id, project_id, visit_at, by_user, status, remark, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`, [leadId, d.project_id, at, d.by_user ?? u.userId, d.status, d.remark, u.userId])).rows[0];
+      const ls = ({ scheduled: 'ready_to_visit', done_good: 'visit_done', warm: 'warm', cold: 'cold', not_interested: 'lost', cancelled: null } as any)[d.status];
+      await c.query(`UPDATE crm_leads SET status=COALESCE($2,status), next_followup_at=$3, budget=COALESCE($4,budget), interest=COALESCE($5,interest), project_id=COALESCE(project_id,$6), last_activity_at=now(), updated_at=now() WHERE id=$1 AND status<>'booked'`, [leadId, ls, next, d.budget ?? null, d.interest ?? null, d.project_id]);
+      await this.act(c, leadId!, 'visit', `Site visit – ${d.status.replace(/_/g, ' ')}: ${d.remark}`, u, { visit_id: v.id });
+      await this.core.rescore(c, leadId!); return { ...v, lead_id: leadId };
+    });
+  }
+
+  @Perm('crm.leads.own', 'crm.leads.all') @Patch('crm/visits/:id') async updVisit(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const v = await this.db.one('SELECT v.*, l.owner_user_id FROM crm_visits v JOIN crm_leads l ON l.id=v.lead_id WHERE v.id=$1', [idParam(id)]); if (!v) throw new NotFoundException('Visit not found');
+    if (!this.all(u) && v.by_user !== u.userId && v.owner_user_id !== u.userId) throw new ForbiddenException('Not your visit');
+    const d = pick(b, { status: { type: 'string', required: true, enum: VISIT_STATUSES }, remark: 'text', visit_at: 'string' });
+    return this.db.tx(async c => {
+      await c.query('UPDATE crm_visits SET status=$2, remark=COALESCE($3,remark), visit_at=COALESCE($4,visit_at) WHERE id=$1', [v.id, d.status, d.remark ?? null, d.visit_at ? new Date(d.visit_at) : null]);
+      const ls = ({ done_good: 'visit_done', warm: 'warm', cold: 'cold', not_interested: 'lost' } as any)[d.status];
+      if (ls) await c.query(`UPDATE crm_leads SET status=$2, next_followup_at=CASE WHEN $2='lost' THEN NULL ELSE now() + interval '1 day' END, last_activity_at=now() WHERE id=$1 AND status NOT IN ('booked','negotiation')`, [v.lead_id, ls]);
+      await this.act(c, v.lead_id, 'visit', `Site visit – ${d.status.replace(/_/g, ' ')}${d.remark ? ': ' + d.remark : ''}`, u, { visit_id: v.id });
+      await this.core.rescore(c, v.lead_id); return { ok: true };
+    });
+  }
+
+  // ---------------------------------------------------------------- projects & units
+  @Perm('crm.inventory', 'crm.leads.own', 'crm.leads.all') @Get('crm/projects') async projects() {
+    return this.db.q(`SELECT p.id, p.name, p.code, p.crm_type, p.location, p.for_sale, p.progress_pct, count(x.id)::int total, count(x.id) FILTER (WHERE x.status='available')::int available, count(x.id) FILTER (WHERE x.status='hold')::int hold,
+      count(x.id) FILTER (WHERE x.status='booked')::int booked, count(x.id) FILTER (WHERE x.status='sold')::int sold, count(x.id) FILTER (WHERE x.status='blocked')::int blocked, min(x.rate) FILTER (WHERE x.status='available')::float price_from
+      FROM projects p LEFT JOIN crm_units x ON x.project_id=p.id WHERE p.for_sale OR x.id IS NOT NULL GROUP BY p.id ORDER BY p.name`);
+  }
+  @Perm('crm.inventory.manage') @Get('crm/all-projects') allProjects() { return this.db.q('SELECT id, name, code, crm_type, location, for_sale, progress_pct FROM projects ORDER BY name'); }
+  @Perm('crm.inventory.manage') @Patch('crm/projects/:id') async updProject(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const d = pick(b, { crm_type: { type: 'string', enum: PTYPES }, location: 'string', for_sale: 'bool', progress_pct: { type: 'int', min: 0, max: 100 } }, true); const k = Object.keys(d); if (!k.length) throw new BadRequestException('Nothing to update');
+    const r = (await this.db.q(`UPDATE projects SET ${k.map((x, i) => `"${x}"=$${i + 2}`).join(',')} WHERE id=$1 RETURNING id, name, crm_type, location, for_sale, progress_pct`, [idParam(id), ...k.map(x => d[x])]))[0]; if (!r) throw new NotFoundException('Project not found');
+    await this.audit.log(u, 'crm.project.update', 'project', r.id, d); return r;
+  }
+  @Perm('crm.inventory', 'crm.leads.own', 'crm.leads.all') @Get('crm/projects/:id/units') async units(@Param('id') id: string) {
+    await this.db.q(`UPDATE crm_units SET status='available', hold_until=NULL, hold_by=NULL WHERE status='hold' AND hold_until < now()`);
+    return this.db.q(`SELECT x.*, x.area_sqft::float, x.rate::float, b.id booking_id, b.buyer_name, ${NAME_SQL('h')} hold_by_name FROM crm_units x LEFT JOIN crm_bookings b ON b.unit_id=x.id AND b.status='active' LEFT JOIN users hu ON hu.id=x.hold_by LEFT JOIN employees he ON he.id=hu.employee_id
+      WHERE x.project_id=$1 ORDER BY x.floor NULLS FIRST, length(x.label), x.label`, [idParam(id)]);
+  }
+  /** Add many units at once: prefix + number range (e.g. "Plot " 1–51, or floors 1–5 × 8 flats = 101…508). */
+  @Perm('crm.inventory.manage') @Post('crm/projects/:id/units/bulk') async bulk(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const pid = idParam(id); const d = pick(b, { prefix: { type: 'string', maxLen: 20 }, from: { type: 'int', required: true, min: 0, max: 9999 }, to: { type: 'int', required: true, min: 0, max: 9999 }, floors: { type: 'int', min: 1, max: 60 },
+      config: 'string', area_sqft: { type: 'number', min: 0 }, rate: { type: 'money', min: 0 }, facing: { type: 'string', enum: ['East', 'West', 'North', 'South', 'North-East', 'North-West', 'South-East', 'South-West'] } });
+    if (d.to < d.from) throw new BadRequestException('"to" must be ≥ "from"');
+    const labels: [string, number | null][] = [];
+    if (d.floors) { for (let f = 1; f <= d.floors; f++) for (let n = d.from; n <= d.to; n++) labels.push([`${d.prefix ?? ''}${f * 100 + n}`, f]); }
+    else for (let n = d.from; n <= d.to; n++) labels.push([`${d.prefix ?? ''}${n}`, null]);
+    if (labels.length > 1000) throw new BadRequestException('At most 1000 units at a time');
+    let added = 0;
+    for (const [lab, fl] of labels) added += (await this.db.q(`INSERT INTO crm_units(project_id, label, config, area_sqft, rate, facing, floor) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (project_id, label) DO NOTHING RETURNING id`, [pid, lab, d.config ?? null, d.area_sqft ?? null, d.rate ?? null, d.facing ?? null, fl])).length;
+    await this.db.q('UPDATE projects SET for_sale=true WHERE id=$1', [pid]);
+    await this.audit.log(u, 'crm.units.bulk', 'project', pid, { added }); return { added, skipped: labels.length - added };
+  }
+  @Perm('crm.inventory', 'crm.inventory.manage', 'crm.bookings') @Patch('crm/units/:id') async updUnit(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const x = await this.db.one('SELECT * FROM crm_units WHERE id=$1', [idParam(id)]); if (!x) throw new NotFoundException('Unit not found');
+    const manage = can(u, 'crm.inventory.manage');
+    const d = pick(b, { status: { type: 'string', enum: UNIT_STATUSES }, label: 'string', config: 'string', area_sqft: { type: 'number', min: 0 }, rate: { type: 'money', min: 0 }, facing: 'string', floor: 'int', note: 'text', hold_hours: { type: 'int', min: 1, max: 168 } }, true);
+    if (!manage && Object.keys(d).some(k => !['status', 'hold_hours', 'note'].includes(k))) throw new ForbiddenException('Only inventory managers can change unit details');
+    if (d.status && ['booked', 'sold'].includes(d.status) && !(x.status === 'booked' && d.status === 'sold')) throw new BadRequestException('Use "Book" to book a unit');
+    if (d.status === 'blocked' && !manage) throw new ForbiddenException('Only inventory managers can block a unit');
+    if (d.status === 'hold' && !['available', 'hold'].includes(x.status)) throw new BadRequestException('Only an available unit can be put on hold');
+    if (d.status === 'available' && ['booked', 'sold'].includes(x.status)) throw new BadRequestException('Cancel the booking to free this unit');
+    if (d.status === 'available' && x.status === 'hold' && x.hold_by !== u.userId && !manage) throw new ForbiddenException('Someone else holds this unit');
+    const hold = d.status === 'hold' ? new Date(Date.now() + (d.hold_hours ?? 48) * 3600e3) : null; delete d.hold_hours;
+    const k = Object.keys(d);
+    const r = (await this.db.q(`UPDATE crm_units SET ${k.map((y, i) => `"${y}"=$${i + 2}`).join(',')}${k.length ? ',' : ''} hold_until=CASE WHEN status='hold' THEN $${k.length + 2}::timestamptz ELSE NULL END, hold_by=CASE WHEN status='hold' THEN $${k.length + 3}::int ELSE NULL END, updated_at=now() WHERE id=$1 RETURNING *`,
+      [x.id, ...k.map(y => d[y]), hold ?? x.hold_until, hold ? u.userId : x.hold_by]))[0];
+    await this.audit.log(u, 'crm.unit.update', 'crm_unit', x.id, d); return r;
+  }
+
+  // ---------------------------------------------------------------- bookings & receipts
+  private bookingScope(u: AuthUser, p: any[]) { if (this.all(u) || can(u, 'crm.receipts')) return 'TRUE'; p.push(u.userId); return `b.owner_user_id=$${p.length}`; }
+  @Perm('crm.bookings', 'crm.receipts') @Get('crm/bookings') async bookings(@Query() q: any, @User() u: AuthUser) {
+    const p: any[] = []; const w = [this.bookingScope(u, p)]; if (q.project_id) { p.push(idParam(q.project_id)); w.push(`x.project_id=$${p.length}`); } if (q.status !== 'all') w.push(`b.status='active'`);
+    return this.db.q(`SELECT b.*, b.price::float, b.discount::float, (b.price-b.discount)::float net, x.label unit, x.config, p.name project, p.id project_id, ${NAME_SQL('o')} owner_name, cp.name partner,
+        COALESCE((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received
+      FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id LEFT JOIN users ou ON ou.id=b.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id LEFT JOIN crm_partners cp ON cp.id=b.partner_id
+      WHERE ${w.join(' AND ')} ORDER BY b.booked_on DESC, b.id DESC LIMIT 500`, p);
+  }
+  @Perm('crm.bookings') @Post('crm/bookings') async book(@Body() b: any, @User() u: AuthUser) {
+    const d = pick(b, { unit_id: { type: 'int', required: true }, lead_id: 'int', buyer_name: { type: 'string', required: true }, phone: { type: 'string', required: true }, email: 'email', price: { type: 'money', min: 1 }, discount: { type: 'money', min: 0 },
+      booked_on: 'date', plan: { type: 'string', enum: ['Construction linked', 'Down payment', 'EMI', 'Custom'] }, partner_id: 'int', loan_bank: 'string', loan_amount: { type: 'money', min: 0 },
+      booking_amount: { type: 'money', min: 0 }, mode: { type: 'string', enum: PAY_MODES }, reference: 'string', note: 'text' });
+    if (phone10(d.phone).length !== 10) throw new BadRequestException('Mobile number must have 10 digits');
+    if (d.lead_id) await this.lead(u, d.lead_id);
+    const r = await this.db.tx(async c => {
+      const x = (await c.query('SELECT * FROM crm_units WHERE id=$1 FOR UPDATE', [d.unit_id])).rows[0]; if (!x) throw new NotFoundException('Unit not found');
+      if (!['available', 'hold'].includes(x.status)) throw new ConflictException(`Unit ${x.label} is already ${x.status}`);
+      if (x.status === 'hold' && x.hold_by && x.hold_by !== u.userId && !this.all(u)) throw new ConflictException(`Unit ${x.label} is on hold by someone else`);
+      const price = d.price ?? Number(x.rate); if (!price) throw new BadRequestException('Enter the price (this unit has no price in the price list)');
+      if ((d.discount ?? 0) >= price) throw new BadRequestException('Discount must be less than the price');
+      const bk = (await c.query(`INSERT INTO crm_bookings(lead_id, unit_id, buyer_name, phone, email, price, discount, booked_on, plan, owner_user_id, partner_id, loan_bank, loan_amount, loan_status, note, created_by)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8,(now() AT TIME ZONE 'Asia/Kolkata')::date),$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+        [d.lead_id ?? null, x.id, d.buyer_name, phone10(d.phone), d.email ?? null, price, d.discount ?? 0, d.booked_on ?? null, d.plan ?? 'Construction linked', u.userId, d.partner_id ?? null, d.loan_bank ?? null, d.loan_amount ?? null, d.loan_bank ? 'docs_pending' : null, d.note ?? null, u.userId])).rows[0];
+      await c.query(`UPDATE crm_units SET status='booked', hold_until=NULL, hold_by=NULL, updated_at=now() WHERE id=$1`, [x.id]);
+      if (d.lead_id) { await c.query(`UPDATE crm_leads SET status='booked', score=99, next_followup_at=NULL, last_activity_at=now() WHERE id=$1`, [d.lead_id]); await this.act(c, d.lead_id, 'booking', `Booked unit ${x.label} – ₹${(price - (d.discount ?? 0)).toLocaleString('en-IN')}`, u, { booking_id: bk.id }); }
+      if (d.booking_amount) await this.addReceipt(c, bk.id, { paid_on: bk.booked_on, amount: d.booking_amount, mode: d.mode ?? 'RTGS', reference: d.reference }, u);
+      return bk;
+    });
+    const p = await this.db.one('SELECT p.name FROM projects p JOIN crm_units x ON x.project_id=p.id WHERE x.id=$1', [d.unit_id]);
+    await this.notify.send(await this.core.managers(), 'New booking 🎉', `${d.buyer_name} booked ${p?.name ?? ''} – by ${u.email}`, 'crm', { type: 'crm_booking', id: r.id });
+    await this.audit.log(u, 'crm.booking.create', 'crm_booking', r.id, { unit_id: d.unit_id }); return r;
+  }
+  private async addReceipt(c: Q, bookingId: number, d: any, u: AuthUser) {
+    const r = (await c.query(`INSERT INTO crm_receipts(booking_id, paid_on, amount, mode, reference, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`, [bookingId, d.paid_on, d.amount, d.mode, d.reference ?? null, d.note ?? null, u.userId])).rows[0];
+    return (await c.query(`UPDATE crm_receipts SET receipt_no='SDI-R-' || lpad(id::text, 5, '0') WHERE id=$1 RETURNING *`, [r.id])).rows[0];
+  }
+  @Perm('crm.bookings', 'crm.receipts') @Get('crm/bookings/:id') async booking(@Param('id') id: string, @User() u: AuthUser) {
+    const p: any[] = [idParam(id)]; const sc = this.bookingScope(u, p);
+    const b = await this.db.one(`SELECT b.*, b.price::float, b.discount::float, (b.price-b.discount)::float net, b.loan_amount::float, x.label unit, x.config, x.area_sqft::float, x.facing, p.name project, p.location, p.progress_pct, ${NAME_SQL('o')} owner_name, cp.name partner, cp.commission_pct::float
+      FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id LEFT JOIN users ou ON ou.id=b.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id LEFT JOIN crm_partners cp ON cp.id=b.partner_id WHERE b.id=$1 AND ${sc}`, p);
+    if (!b) throw new NotFoundException('Booking not found');
+    const receipts = await this.db.q(`SELECT r.*, r.amount::float FROM crm_receipts r WHERE r.booking_id=$1 ORDER BY r.paid_on, r.id`, [b.id]);
+    return { ...b, receipts, received: receipts.reduce((s: number, r: any) => s + r.amount, 0) };
+  }
+  @Perm('crm.receipts') @Post('crm/bookings/:id/receipts') async receipt(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const bk = await this.db.one(`SELECT * FROM crm_bookings WHERE id=$1 AND status='active'`, [idParam(id)]); if (!bk) throw new NotFoundException('Active booking not found');
+    const d = pick(b, { paid_on: { type: 'date', required: true }, amount: { type: 'money', required: true, min: 1 }, mode: { type: 'string', required: true, enum: PAY_MODES }, reference: 'string', note: 'text' });
+    const r = await this.db.tx(c => this.addReceipt(c, bk.id, d, u));
+    if (bk.owner_user_id) await this.notify.send([bk.owner_user_id], 'Payment received', `${bk.buyer_name}: ₹${Number(d.amount).toLocaleString('en-IN')} (${d.mode})`, 'crm', { type: 'crm_booking', id: bk.id });
+    await this.audit.log(u, 'crm.receipt.create', 'crm_booking', bk.id, { amount: d.amount }); return r;
+  }
+  @Perm('crm.bookings') @Patch('crm/bookings/:id') async updBooking(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const bk = await this.db.one('SELECT * FROM crm_bookings WHERE id=$1', [idParam(id)]); if (!bk) throw new NotFoundException('Booking not found');
+    if (!this.all(u) && bk.owner_user_id !== u.userId && !can(u, 'crm.receipts')) throw new ForbiddenException('Not your booking');
+    const d = pick(b, { loan_bank: 'string', loan_amount: { type: 'money', min: 0 }, loan_status: { type: 'string', enum: ['docs_pending', 'in_process', 'sanctioned', 'disbursed'] }, plan: 'string', note: 'text', email: 'email' }, true);
+    const k = Object.keys(d); if (!k.length) return bk;
+    return (await this.db.q(`UPDATE crm_bookings SET ${k.map((x, i) => `"${x}"=$${i + 2}`).join(',')} WHERE id=$1 RETURNING *`, [bk.id, ...k.map(x => d[x])]))[0];
+  }
+  @Perm('crm.leads.all') @Post('crm/bookings/:id/cancel') async cancel(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const d = pick(b, { reason: { type: 'text', required: true } });
+    return this.db.tx(async c => {
+      const bk = (await c.query(`UPDATE crm_bookings SET status='cancelled', note=COALESCE(note || ' · ','') || 'Cancelled: ' || $2 WHERE id=$1 AND status='active' RETURNING *`, [idParam(id), d.reason])).rows[0]; if (!bk) throw new NotFoundException('Active booking not found');
+      await c.query(`UPDATE crm_units SET status='available', updated_at=now() WHERE id=$1`, [bk.unit_id]);
+      if (bk.lead_id) { await c.query(`UPDATE crm_leads SET status='negotiation', next_followup_at=now() + interval '1 day' WHERE id=$1`, [bk.lead_id]); await this.act(c, bk.lead_id, 'booking', `Booking cancelled – ${d.reason}`, u); }
+      await this.audit.log(u, 'crm.booking.cancel', 'crm_booking', bk.id, d); return bk;
+    });
+  }
+
+  // ---------------------------------------------------------------- channel partners
+  @Perm('crm.leads.own', 'crm.leads.all', 'crm.bookings') @Get('crm/partners') partners() {
+    return this.db.q(`SELECT cp.*, cp.commission_pct::float, (SELECT count(*)::int FROM crm_leads l WHERE l.partner_id=cp.id) leads, (SELECT count(*)::int FROM crm_bookings b WHERE b.partner_id=cp.id AND b.status='active') bookings,
+      (SELECT COALESCE(sum((b.price-b.discount)*cp.commission_pct/100),0)::float FROM crm_bookings b WHERE b.partner_id=cp.id AND b.status='active') commission FROM crm_partners cp ORDER BY cp.is_active DESC, cp.name`);
+  }
+  @Perm('crm.leads.all') @Post('crm/partners') async addPartner(@Body() b: any, @User() u: AuthUser) {
+    const d = pick(b, { name: { type: 'string', required: true }, contact_person: 'string', phone: 'string', email: 'email', rera_no: 'string', commission_pct: { type: 'number', min: 0, max: 20 } });
+    const r = (await this.db.q('INSERT INTO crm_partners(name, contact_person, phone, email, rera_no, commission_pct) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *', [d.name, d.contact_person ?? null, d.phone ?? null, d.email ?? null, d.rera_no ?? null, d.commission_pct ?? 0]))[0];
+    await this.audit.log(u, 'crm.partner.create', 'crm_partner', r.id, {}); return r;
+  }
+  @Perm('crm.leads.all') @Patch('crm/partners/:id') async updPartner(@Param('id') id: string, @Body() b: any) {
+    const d = pick(b, { name: 'string', contact_person: 'string', phone: 'string', email: 'email', rera_no: 'string', commission_pct: { type: 'number', min: 0, max: 20 }, is_active: 'bool' }, true); const k = Object.keys(d); if (!k.length) throw new BadRequestException('Nothing to update');
+    return (await this.db.q(`UPDATE crm_partners SET ${k.map((x, i) => `"${x}"=$${i + 2}`).join(',')} WHERE id=$1 RETURNING *`, [idParam(id), ...k.map(x => d[x])]))[0];
+  }
+
+  // ---------------------------------------------------------------- lead sources (website, Facebook, Instagram, WhatsApp)
+  @Perm('crm.leads.all', 'settings.manage') @Get('crm/sources') async sources() {
+    const s = await this.core.ensureKeys();
+    return { website_key: s.website_key, verify_token: s.verify_token, fb_page_id: s.fb_page_id, fb_form_ids: s.fb_form_ids, has_fb_token: !!s.fb_token_enc, has_app_secret: !!s.app_secret_enc, wa_phone_number_id: s.wa_phone_number_id, auto_assign: s.auto_assign,
+      counts: await this.db.q(`SELECT source, count(*)::int n, count(*) FILTER (WHERE created_at > now() - interval '7 days')::int week FROM crm_leads GROUP BY source ORDER BY 2 DESC`) };
+  }
+  @Perm('settings.manage', 'crm.leads.all') @Put('crm/sources') async putSources(@Body() b: any, @User() u: AuthUser) {
+    const d = pick(b, { fb_page_id: 'string', fb_form_ids: 'string[]', fb_token: 'string', app_secret: 'string', wa_phone_number_id: 'string', auto_assign: 'bool', regenerate_website_key: 'bool' }, true);
+    const s = await this.core.ensureKeys();
+    if (d.fb_page_id !== undefined) s.fb_page_id = (d.fb_page_id ?? '').replace(/\D/g, '');
+    if (d.fb_form_ids !== undefined) s.fb_form_ids = (d.fb_form_ids ?? []).map((x: string) => x.replace(/\D/g, '')).filter(Boolean).slice(0, 20);
+    if (d.fb_token) s.fb_token_enc = encrypt(d.fb_token); if (d.fb_token === null) s.fb_token_enc = null;
+    if (d.app_secret) s.app_secret_enc = encrypt(d.app_secret); if (d.app_secret === null) s.app_secret_enc = null;
+    if (d.wa_phone_number_id !== undefined) s.wa_phone_number_id = (d.wa_phone_number_id ?? '').replace(/\D/g, '');
+    if (d.auto_assign !== undefined) s.auto_assign = d.auto_assign;
+    if (d.regenerate_website_key) s.website_key = crypto.randomBytes(12).toString('base64url');
+    await this.core.saveSourceSettings(s); await this.audit.log(u, 'crm.sources.update', 'settings', null, { fb_page_id: s.fb_page_id, forms: s.fb_form_ids.length, token: !!d.fb_token });
+    return this.sources();
+  }
+  /** Facebook: list the lead forms of the connected page (to choose which to pull). */
+  @Perm('crm.leads.all', 'settings.manage') @Get('crm/sources/facebook/forms') async fbForms() {
+    const s = await this.core.sourceSettings(); const tok = decrypt(s.fb_token_enc); if (!tok || !s.fb_page_id) throw new BadRequestException('Enter the Facebook Page ID and Page access token first');
+    const r = await fetch(`https://graph.facebook.com/v21.0/${s.fb_page_id}/leadgen_forms?fields=id,name,status,leads_count&limit=50&access_token=${encodeURIComponent(tok)}`); const j: any = await r.json();
+    if (!r.ok) throw new BadRequestException('Facebook: ' + (j?.error?.message ?? r.status)); return j.data ?? [];
+  }
+  /** Facebook: fetch the latest leads of the chosen forms now (also catches anything the webhook missed). */
+  @Perm('crm.leads.all', 'settings.manage') @Post('crm/sources/facebook/pull') async fbPull(@User() u: AuthUser) {
+    const s = await this.core.sourceSettings(); const tok = decrypt(s.fb_token_enc); if (!tok) throw new BadRequestException('Facebook page is not connected');
+    let forms: string[] = s.fb_form_ids; if (!forms.length) forms = (await this.fbForms()).map((f: any) => f.id);
+    let added = 0, dup = 0; const errors: string[] = [];
+    for (const f of forms) {
+      const r = await fetch(`https://graph.facebook.com/v21.0/${f}/leads?fields=id,created_time,field_data,ad_name,platform&limit=100&access_token=${encodeURIComponent(tok)}`); const j: any = await r.json();
+      if (!r.ok) { errors.push(`Form ${f}: ${j?.error?.message ?? r.status}`); continue; }
+      for (const l of j.data ?? []) { try { const x = await this.core.capture({ ...fbFields(l.field_data ?? []), source: l.platform === 'ig' ? 'Instagram' : 'Facebook', note: l.ad_name ? `Ad: ${l.ad_name}` : null, external_ref: 'fb:' + l.id }); x.duplicate ? dup++ : added++; } catch (e: any) { errors.push(e.message); } }
+    }
+    await this.audit.log(u, 'crm.sources.fb_pull', 'settings', null, { added }); return { added, duplicates: dup, errors: errors.slice(0, 20) };
+  }
+}
+
+/** Public endpoints: website enquiry form + Meta (Facebook / Instagram / WhatsApp) webhooks. No login; protected by keys / tokens / signatures. */
+const hits = new Map<string, number[]>();
+function rateOk(ip: string, max = 20) { const now = Date.now(); const a = (hits.get(ip) ?? []).filter(t => now - t < 3600e3); if (a.length >= max) return false; a.push(now); hits.set(ip, a); if (hits.size > 5000) hits.clear(); return true; }
+const esc = (s: any) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+@Controller('public/crm')
+export class CrmPublicController {
+  private log = new Logger('CRM-public');
+  constructor(private db: Db, private core: CrmCore) {}
+
+  /** A ready enquiry page: share the link on WhatsApp / Instagram bio / QR code, or put it on the website in an <iframe>. */
+  @Public() @Get('form/:key') async form(@Param('key') key: string, @Query('src') src: string, @Query('project') proj: string, @Res() res: any) {
+    const s = await this.core.sourceSettings(); if (!s.website_key || key !== s.website_key) { res.status(404).send('Not found'); return; }
+    const projects = await this.db.q(`SELECT id, name FROM projects WHERE for_sale ORDER BY name`);
+    const brand = (await this.db.one(`SELECT value FROM system_settings WHERE key='branding'`))?.value ?? {};
+    res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.removeHeader('X-Frame-Options'); // may be shown inside the company website (iframe)
+    res.send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Enquiry – ${esc(brand.company_name ?? 'Shree Deshik Infra')}</title>
+<style>body{margin:0;font:16px/1.5 system-ui,Segoe UI,sans-serif;background:#f6f4f1;color:#222}.c{max-width:440px;margin:0 auto;padding:22px}.card{background:#fff;border-radius:18px;padding:22px;box-shadow:0 8px 30px #0001}
+h1{font-size:21px;margin:0 0 4px}p{color:#666;margin:0 0 16px;font-size:14px}label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}input,select,textarea{width:100%;box-sizing:border-box;border:1px solid #ddd;border-radius:10px;padding:11px;font:inherit}
+button{margin-top:18px;width:100%;border:0;border-radius:12px;padding:13px;font:700 16px system-ui;color:#fff;background:#E4773C}.hp{position:absolute;left:-9999px}</style></head>
+<body><div class="c"><div class="card"><h1>${esc(brand.company_name ?? 'Shree Deshik Infra')}</h1><p>Share your details – our team will call you shortly.</p>
+<form method="post" action="../lead/${esc(key)}"><input type="hidden" name="source" value="${esc(SOURCES.includes(src) ? src : 'Website')}"><input type="hidden" name="thanks" value="1"><input class="hp" name="website" tabindex="-1" autocomplete="off">
+<label>Full name *</label><input name="name" required maxlength="100"><label>Mobile number *</label><input name="phone" required inputmode="numeric" pattern="[0-9+ ]{10,15}">
+<label>Project</label><select name="project_id"><option value="">Any</option>${projects.map((p: any) => `<option value="${p.id}" ${String(p.id) === proj ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+<label>Message</label><textarea name="message" rows="3" maxlength="500"></textarea><button>Send enquiry</button></form></div></div></body></html>`);
+  }
+
+  /** Website / landing page / any form: POST name, phone (+ email, project_id or project, message, source). JSON or normal form post. */
+  @Public() @Post('lead/:key') async webLead(@Param('key') key: string, @Body() b: any, @Req() req: any, @Res() res: any) {
+    const s = await this.core.sourceSettings(); const html = !!b?.thanks || !String(req.headers['content-type'] ?? '').includes('json');
+    if (!s.website_key || key !== s.website_key) { res.status(404).json({ message: 'Unknown form key' }); return; }
+    if (b?.website) { res.status(200).send(html ? 'Thank you' : { ok: true }); return; } // honeypot – bots fill hidden fields
+    if (!rateOk(req.ip ?? 'x')) { res.status(429).json({ message: 'Too many enquiries, please try later' }); return; }
+    try {
+      const pid = Number(b?.project_id) || null;
+      await this.core.capture({ name: String(b?.name ?? '').slice(0, 100) || null, phone: String(b?.phone ?? b?.mobile ?? ''), email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b?.email ?? '') ? b.email : null, city: b?.city ? String(b.city).slice(0, 60) : null,
+        project_id: pid && (await this.db.one('SELECT id FROM projects WHERE id=$1', [pid])) ? pid : null, project_name: b?.project ? String(b.project) : null,
+        source: SOURCES.includes(b?.source) ? b.source : 'Website', note: b?.message ? String(b.message).slice(0, 500) : null });
+    } catch (e: any) { if (html) { res.status(400).send(`<p style="font:16px system-ui;padding:30px">${esc(e.message)} <a href="javascript:history.back()">Back</a></p>`); return; } res.status(400).json({ message: e.message }); return; }
+    if (html) { res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8'); res.send(`<div style="font:18px system-ui;text-align:center;padding:60px 20px"><div style="font-size:50px">✅</div><b>Thank you!</b><p style="color:#666">Our team will call you shortly.</p></div>`); return; }
+    res.status(201).json({ ok: true });
+  }
+
+  /** Meta webhook verification (Facebook Page leadgen + WhatsApp Business). */
+  @Public() @Get('meta-webhook') async verify(@Query() q: any, @Res() res: any) {
+    const s = await this.core.sourceSettings();
+    if (q['hub.mode'] === 'subscribe' && s.verify_token && q['hub.verify_token'] === s.verify_token) { res.status(200).send(String(q['hub.challenge'] ?? '')); return; }
+    res.status(403).send('Forbidden');
+  }
+  @Public() @Post('meta-webhook') async hook(@Body() b: any, @Req() req: any, @Headers('x-hub-signature-256') sig: string, @Res() res: any) {
+    const s = await this.core.sourceSettings(); const secret = decrypt(s.app_secret_enc);
+    if (secret) { const exp = 'sha256=' + crypto.createHmac('sha256', secret).update(req.rawBody ?? Buffer.from(JSON.stringify(b ?? {}))).digest('hex');
+      if (!sig || sig.length !== exp.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(exp))) { res.status(401).send('Bad signature'); return; } }
+    res.status(200).send('EVENT_RECEIVED'); // answer Meta at once; process after
+    try {
+      for (const e of b?.entry ?? []) for (const ch of e.changes ?? []) {
+        if (b.object === 'page' && ch.field === 'leadgen' && ch.value?.leadgen_id) await this.core.facebookLead(String(ch.value.leadgen_id), s);
+        if (b.object === 'whatsapp_business_account' && ch.field === 'messages') {
+          const contacts = ch.value?.contacts ?? [];
+          for (const m of ch.value?.messages ?? []) {
+            const name = contacts.find((c: any) => c.wa_id === m.from)?.profile?.name ?? null; const text = m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? `[${m.type}]`;
+            await this.core.capture({ name, phone: String(m.from), source: 'WhatsApp', note: String(text).slice(0, 400), external_ref: 'wa:' + m.id, quiet_duplicate: true });
+          }
+        }
+      }
+    } catch (e: any) { this.log.warn('Meta webhook: ' + e.message); }
+  }
+}

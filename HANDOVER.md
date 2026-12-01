@@ -34,7 +34,7 @@ So after every finished change tell Alex: *"Website par Settings → Updates →
 
 ## 3. Rules for changing code
 
-- **Never edit an existing migration.** Add a new file with the next number (latest: `016_punch_reasons_overtime.sql`). Migrations must be safe to run on the live data (use `IF NOT EXISTS`, `ON CONFLICT`, guarded UPDATEs).
+- **Never edit an existing migration.** Add a new file with the next number (latest: `017_sales_crm.sql`). Migrations must be safe to run on the live data (use `IF NOT EXISTS`, `ON CONFLICT`, guarded UPDATEs).
 - System roles are refilled from `shared/src/index.ts` only when a role's permissions are empty; migrations that add permissions must use `WHERE cardinality(permissions) > 0`.
 - Effective permissions = role ∪ user grants − user revokes. Check permissions on the **server** for every endpoint (`@Perm(...)`, `scopeFilter`). The app/website only hides buttons.
 - Add or extend an e2e test for every feature (`tests/e2e/workflows.test.mjs`, `zz-leave-management.test.mjs`). `npm run test:e2e` must stay green. Local run: start Postgres, `node backend/dist/cli/seed-demo.js` (DEMO_PASSWORD), start `node backend/dist/main.js`, then `npm run test:e2e`.
@@ -67,6 +67,15 @@ So after every finished change tell Alex: *"Website par Settings → Updates →
 `backend/src/modules/`: `auth` (login, codes, nickname), `employees`, `people` (family, insurance import & PDFs, birthdays, mail settings), `attendance` (punch, schedule, late/early/overtime reasons), `calc` (day evaluation for payroll), `leave` + `leave-engine` (Gujarat policy: CL/SL 7, EL 240/20/63, comp-off, LWP, approvals), `payroll`, `expenses`, `selfservice` (advance, complaints, policies, urgent), `tasks`, `team`, `frontdesk` (meetings, reception, owner screen), `operations` (purchase, suppliers, contractors, vehicles, site checks, progress, drawings), `assistant` + `shree-actions` (Shree), `security`, `studio` (sounds), `updates` (versions, Update now), `whatsapp`, `materials`, `assets`, `work` (work logs), `masters` (shifts, sites, projects…), `dashboard`, `leave-reports`. GPS tracking lives in `attendance` + `gps-services/`.
 Android screens: `android-app/lib/screens/` (`home.dart` punch flow, `shree.dart`, `leave.dart`, `tasks.dart`, `owner.dart`, `sitework.dart`, `mydetails.dart`, `permissions.dart`, `money.dart`, `more.dart`, `admin.dart`, …), core in `lib/core/` (`api.dart`, `reminders.dart` alarms, `greet.dart`, `lang.dart`).
 
+## 5b. Sales CRM and many roles per person (added Dec 2026)
+
+- **Many roles per person:** `users.role_id` is the main role; `user_extra_roles` adds more roles. Rights = main role ∪ extra roles ∪ grants − revokes (`core/auth.ts`). Website: Users → *More roles*. API: `PUT /users/:id/extra-roles`.
+- **New roles:** Sales Manager (all leads, assign, inventory manage), Sales Executive (own leads, bookings), Telecaller (own leads + calling queue). Accountant also gets bookings + receipts. Permissions `crm.*` in `shared/src/index.ts`.
+- **Backend:** `backend/src/modules/crm.ts` (`CrmController`, `CrmCore` timer for follow-up / visit reminders and hold expiry, `CrmPublicController` for the website form and Meta webhooks). Tables in `017_sales_crm.sql` (`crm_leads` unique on last 10 digits of mobile, `crm_activities`, `crm_visits`, `crm_calls`, `crm_units`, `crm_bookings`, `crm_receipts`, `crm_partners`).
+- **Lead sources:** website enquiry page `/api/public/crm/form/<key>` and POST `/api/public/crm/lead/<key>`; Facebook / Instagram Lead Ads and WhatsApp Cloud API through `/api/public/crm/meta-webhook` (verify token + optional app secret signature) and "Fetch leads now"; Excel / CSV import. Tokens are stored encrypted in setting `crm_sources` – the owner pastes them only on the website (Sales CRM → Lead sources).
+- **Website:** `admin-web/app/crm/*` pages, components in `admin-web/components/Crm.tsx`. **App:** `android-app/lib/screens/crm.dart`, a "Sales" tab shown only when the person has `crm.*` rights.
+- Tests: `tests/e2e/crm.test.mjs`.
+
 ## 6. Things only the owner can do (tell him in Hindi)
 
 - Press **Update now** (Settings → Updates) after each change; update the app on phones.
@@ -78,7 +87,8 @@ Android screens: `android-app/lib/screens/` (`home.dart` punch flow, `shree.dart
 
 - Shree by voice: reception visitor entry, announcements to everyone.
 - WhatsApp payslip, shift roster UI, overtime approval screen, document-expiry alerts, Excel login import, monthly rating, incentive/bonus, full & final settlement.
-- Owner: face match on selfie, site-wise labour cost, full daily summary, petty cash, project cost, CRM link.
+- Owner: face match on selfie, site-wise labour cost, full daily summary, petty cash, project cost.
+- CRM next: payment plans & demand letters, customer app / partner login, quotations PDF, Shree voice commands for leads, 99acres / MagicBricks direct API.
 - Security: Google Drive backup, new-phone login alert. Notification settings, e-sign, PF/ESI/TDS.
 - Home-screen widget, photo crop, monthly owner report PDF.
 - See also `documentation/09_Limitations_and_Pending_Items.md`.

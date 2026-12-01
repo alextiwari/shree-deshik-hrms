@@ -1,0 +1,417 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../core/api.dart';
+import '../core/lang.dart';
+import '../core/theme.dart';
+import 'common.dart';
+
+/// Sales CRM in the app (shown only to people with a sales / telecaller role):
+/// dashboard like the office CRM, leads, follow-ups, "Add New Site Visit", site visits, inventory (Plot / Row House / Apartment / Farm-Land / Commercial), telecalling, bookings.
+const Map<String, String> _st = {
+  'new': 'New', 'very_interested': 'Very interested', 'warm': 'Warm', 'cold': 'Cold', 'in_followup': 'In follow-up', 'ready_to_visit': 'Ready to visit', 'visit_done': 'Visit done', 'negotiation': 'Negotiation', 'booked': 'Booked', 'lost': 'Lost',
+  'scheduled': 'Scheduled', 'done_good': 'Visit done – good client', 'not_interested': 'Not interested', 'cancelled': 'Cancelled', 'available': 'Available', 'hold': 'Hold', 'sold': 'Sold', 'blocked': 'Blocked'};
+String stl(String? s) => L.t(_st[s] ?? (s ?? ''));
+Color stColor(String? s) => switch (s) {
+      'booked' || 'visit_done' || 'done_good' || 'ready_to_visit' || 'available' => Brand.ok,
+      'lost' || 'not_interested' || 'blocked' => Brand.err,
+      'warm' || 'in_followup' || 'hold' => Brand.warn,
+      'very_interested' || 'negotiation' => Brand.orange,
+      'new' => Brand.blue,
+      _ => Colors.blueGrey };
+Widget stChip(String? s) => Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: stColor(s).withValues(alpha: .14), borderRadius: BorderRadius.circular(8)),
+    child: Text(stl(s).toUpperCase(), style: TextStyle(color: stColor(s), fontSize: 10, fontWeight: FontWeight.w800)));
+Widget scoreChip(dynamic v) { final n = (v is num) ? v.toInt() : int.tryParse('$v') ?? 0; final c = n >= 75 ? Brand.ok : n >= 50 ? Brand.orange : Colors.blueGrey;
+  return Container(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2), decoration: BoxDecoration(color: c.withValues(alpha: .14), borderRadius: BorderRadius.circular(7)), child: Text('$n', style: TextStyle(color: c, fontWeight: FontWeight.w800, fontSize: 12))); }
+String crs(dynamic v) { final x = num.tryParse('${v ?? 0}') ?? 0; if (x >= 10000000) return '₹${(x / 10000000).toStringAsFixed(2)} Cr'; if (x >= 100000) return '₹${(x / 100000).toStringAsFixed(1)} L'; return inr(x); }
+String dts(dynamic d) => d == null ? '—' : DateFormat('d MMM, hh:mm a').format(DateTime.parse('$d').toLocal());
+Future<void> callNo(String p) async { try { await launchUrl(Uri.parse('tel:+91$p')); } catch (_) {} }
+Future<void> waNo(String p, [String text = '']) async { try { await launchUrl(Uri.parse('https://wa.me/${p.isEmpty ? '' : '91$p'}${text.isEmpty ? '' : '?text=${Uri.encodeComponent(text)}'}'), mode: LaunchMode.externalApplication); } catch (_) {} }
+Future<T?> open<T>(BuildContext c, Widget w) => Navigator.push<T>(c, MaterialPageRoute(builder: (_) => w));
+const _budgets = {1000000: '10 Lacs', 2000000: '20 Lacs', 3000000: '30 Lacs', 4000000: '40 Lacs', 5000000: '50 Lacs', 7500000: '75 Lacs', 10000000: '1 Cr+'};
+const _interest = ['PLOT', 'VILLA', 'ROW HOUSE', '2BHK', '3BHK', '4BHK', 'SHOP', 'INDUSTRIAL'];
+const _ptypes = {'plot': ['Plot', Icons.location_on_outlined, Color(0xFFC9D6FB)], 'row_house': ['Row House', Icons.holiday_village_outlined, Color(0xFFCFE3EA)], 'apartment': ['Apartment', Icons.apartment, Color(0xFFE3CDF3)], 'farm_land': ['Farm-Land', Icons.landscape_outlined, Color(0xFFECECEC)], 'commercial': ['Commercial', Icons.factory_outlined, Color(0xFFF6DEAC)]};
+
+class CrmMeta { static Map? _m; static Future<Map> get({bool fresh = false}) async { if (fresh || _m == null) _m = Map.from(await Api.I.get('/crm/meta')); return _m!; } }
+
+Future<DateTime?> pickDateTime(BuildContext c, {DateTime? initial}) async {
+  final now = DateTime.now(); final d = await showDatePicker(context: c, firstDate: now.subtract(const Duration(days: 60)), lastDate: now.add(const Duration(days: 365)), initialDate: initial ?? now.add(const Duration(days: 1)));
+  if (d == null || !c.mounted) return null;
+  final t = await showTimePicker(context: c, initialTime: TimeOfDay.fromDateTime(initial ?? DateTime(now.year, now.month, now.day, 11)));
+  return DateTime(d.year, d.month, d.day, t?.hour ?? 11, t?.minute ?? 0);
+}
+
+/* ======================================================================== CRM home */
+class CrmScreen extends StatefulWidget { final List perms; const CrmScreen({super.key, required this.perms}); @override State<CrmScreen> createState() => _CrmHome(); }
+class _CrmHome extends State<CrmScreen> {
+  int k = 0;
+  bool has(String p) => widget.perms.contains('*') || widget.perms.contains(p);
+  void refresh() => setState(() => k++);
+  Widget row(BuildContext c, IconData ic, Color col, String label, dynamic n, Widget page) => Card(margin: const EdgeInsets.only(bottom: 8), child: ListTile(
+    onTap: () async { await open(c, page); refresh(); }, leading: IconBox(ic, col, size: 38), title: Text(L.t(label), style: const TextStyle(fontWeight: FontWeight.w700)),
+    trailing: SizedBox(width: 118, child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+      Container(constraints: const BoxConstraints(minWidth: 34), padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3), decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade400), borderRadius: BorderRadius.circular(8)), child: Text('$n', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800))),
+      const SizedBox(width: 6), Container(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4), decoration: BoxDecoration(color: col.withValues(alpha: .12), borderRadius: BorderRadius.circular(8)), child: Text(L.t('See more'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: col)))]))));
+  Widget head(String t, String sub, IconData ic) => Padding(padding: const EdgeInsets.fromLTRB(2, 12, 2, 6), child: Row(children: [Icon(ic, size: 20), const SizedBox(width: 8), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(L.t(t), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)), Text(L.t(sub), style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant))]))]));
+  @override Widget build(BuildContext c) => Scaffold(
+    floatingActionButton: FloatingActionButton(heroTag: 'crm_add', backgroundColor: Brand.orange, tooltip: L.t('Add New Site Visit'), onPressed: () async { await open(c, const VisitFormPage()); refresh(); }, child: const Icon(Icons.add, color: Colors.white)),
+    body: Column(children: [
+      PageTitle(L.t('Sales CRM'), sub: L.t('Leads, site visits, follow-ups, inventory'), action: IconButton(tooltip: L.t('Search'), icon: const Icon(Icons.search), onPressed: () async { await open(c, const LeadsPage(tab: '')); refresh(); })),
+      Expanded(child: Loader<Map>(key: ValueKey(k), load: () async => Map.from(await Api.I.get('/crm/dashboard')), builder: (c, d, reload) => ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 90), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (has('crm.telecall')) Padding(padding: const EdgeInsets.only(top: 6), child: FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Brand.orange, padding: const EdgeInsets.symmetric(vertical: 14)), onPressed: () async { await open(c, const TelecallPage()); refresh(); }, icon: const Icon(Icons.headset_mic), label: Text(L.t('Start calling')))),
+        head("Today's Agenda", 'Get, set, action!', Icons.wb_sunny_outlined),
+        row(c, Icons.location_on_outlined, Brand.blue, 'Site Visit', d['visits']['today'], const VisitsPage(tab: 'today')),
+        row(c, Icons.chat_outlined, Brand.ok, 'Follow-up', d['leads']['followups_today'], const LeadsPage(tab: 'today')),
+        head('Pending Tasks', 'Missed visits & follow-ups – clear these first', Icons.alarm),
+        row(c, Icons.location_on_outlined, Brand.blue, 'Site Visit', d['visits']['pending'], const VisitsPage(tab: 'pending')),
+        row(c, Icons.chat_outlined, Brand.ok, 'Follow-up', d['leads']['followups_pending'], const LeadsPage(tab: 'pending')),
+        head('Fresh Leads', 'New leads from Facebook, WhatsApp, website', Icons.groups_outlined),
+        row(c, Icons.auto_awesome, Brand.orange, 'Fresh Leads', d['leads']['fresh'], const LeadsPage(tab: '', status: 'new')),
+        head('Projects', 'Live inventory', Icons.apartment),
+        row(c, Icons.grid_view_rounded, const Color(0xFF8E44AD), 'Projects', (d['units'] as List).length, const InventoryPage()),
+        if (has('crm.bookings') || has('crm.receipts')) ...[head('Bookings', 'All your bookings under one umbrella', Icons.verified_outlined), row(c, Icons.verified_outlined, Brand.ok, 'Bookings', d['bookings']['bookings'], const BookingsPage())],
+        const SizedBox(height: 10),
+        Row(children: [Expanded(child: OutlinedButton.icon(onPressed: () async { await open(c, const NewLeadPage()); refresh(); }, icon: const Icon(Icons.person_add_alt), label: Text(L.t('New lead')))), const SizedBox(width: 10),
+          Expanded(child: OutlinedButton.icon(onPressed: () async { await open(c, const LeadsPage(tab: 'open')); refresh(); }, icon: const Icon(Icons.list_alt), label: Text(L.t('All leads'))))]),
+      ]))]))),
+    ]));
+}
+
+/* ======================================================================== leads list */
+class LeadsPage extends StatefulWidget { final String tab; final String? status; const LeadsPage({super.key, this.tab = 'open', this.status}); @override State<LeadsPage> createState() => _LeadsS(); }
+class _LeadsS extends State<LeadsPage> {
+  late String tab = widget.tab; String? status; String q = ''; int k = 0; final qc = TextEditingController();
+  @override void initState() { super.initState(); status = widget.status; }
+  @override Widget build(BuildContext c) {
+    final tabs = {'': 'All Lead', 'today_visit': 'Today Visit', 'pending_visit': 'Pending Visit', 'today': 'Today Followups', 'pending': 'Pending Followups'};
+    final chips = ['', 'new', 'very_interested', 'warm', 'in_followup', 'ready_to_visit', 'visit_done', 'negotiation', 'cold'];
+    final path = '/crm/leads?tab=$tab${status != null && status!.isNotEmpty ? '&status=$status' : ''}${q.isNotEmpty ? '&q=${Uri.encodeComponent(q)}' : ''}';
+    return Scaffold(appBar: AppBar(title: TextField(controller: qc, decoration: InputDecoration(hintText: L.t('Search here'), border: InputBorder.none, prefixIcon: const Icon(Icons.search)), onSubmitted: (v) => setState(() => q = v.trim()))),
+      floatingActionButton: FloatingActionButton(heroTag: 'lead_add', backgroundColor: Brand.orange, onPressed: () async { await open(c, const NewLeadPage()); setState(() => k++); }, child: const Icon(Icons.person_add_alt, color: Colors.white)),
+      body: Column(children: [
+        SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(10, 6, 10, 0), child: Row(children: [for (final e in tabs.entries) Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(label: Text(L.t(e.value)), selected: tab == e.key, onSelected: (_) => setState(() => tab = e.key)))])),
+        SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(10, 4, 10, 4), child: Row(children: [for (final s in chips) Padding(padding: const EdgeInsets.only(right: 6), child: FilterChip(label: Text(s.isEmpty ? L.t('All') : stl(s), style: const TextStyle(fontSize: 12)), selected: (status ?? '') == s, onSelected: (_) => setState(() => status = s)))])),
+        Expanded(child: Loader<List>(key: ValueKey('$path$k'), load: () async => List.from(await Api.I.get(path)), builder: (c, list, reload) => list.isEmpty
+          ? ListView(children: [const SizedBox(height: 80), Center(child: Text(L.t('No More Data Available !')))])
+          : ListView.builder(padding: const EdgeInsets.fromLTRB(10, 4, 10, 90), itemCount: list.length, itemBuilder: (c, i) => LeadCard(lead: list[i], onChanged: () => setState(() => k++))))),
+      ]));
+  }
+}
+
+class LeadCard extends StatelessWidget {
+  final Map lead; final VoidCallback onChanged; const LeadCard({super.key, required this.lead, required this.onChanged});
+  @override Widget build(BuildContext c) {
+    final l = lead; final muted = Theme.of(c).colorScheme.onSurfaceVariant; final due = l['next_followup_at'] != null && DateTime.parse('${l['next_followup_at']}').isBefore(DateTime.now()) && !['booked', 'lost'].contains(l['status']);
+    Widget kv(String k, dynamic v, {Color? col}) => Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(L.t(k), style: TextStyle(fontSize: 11, color: muted)), Text('${v ?? '—'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: col))]));
+    return Card(margin: const EdgeInsets.only(bottom: 10), child: InkWell(borderRadius: BorderRadius.circular(16), onTap: () async { await open(c, LeadPage(id: l['id'])); onChanged(); }, child: Container(
+      decoration: BoxDecoration(border: Border(left: BorderSide(color: stColor('${l['status']}'), width: 4))), padding: const EdgeInsets.fromLTRB(12, 10, 10, 10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: Text('${l['name']}'.toUpperCase(), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800))), stChip('${l['status']}')]),
+        const SizedBox(height: 2), Row(children: [Text('${L.t('Phone')}: ${l['phone']}', style: const TextStyle(fontWeight: FontWeight.w700)), const SizedBox(width: 8), scoreChip(l['score'])]),
+        const SizedBox(height: 6), Row(children: [kv('Project', l['project']), kv('Lead', '#${l['id']}')]),
+        const SizedBox(height: 4), Row(children: [kv('Scheduled', dts(l['next_followup_at']), col: due ? Brand.err : null), kv('Source', l['source'])]),
+        const SizedBox(height: 4), Row(children: [kv('Assign to', l['owner_name']), kv('Budget', l['budget'] != null ? crs(l['budget']) : null)]),
+        const SizedBox(height: 8),
+        Row(children: [
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF3DBB6E), padding: const EdgeInsets.symmetric(horizontal: 10), minimumSize: const Size(0, 34)), onPressed: () async { await open(c, LeadPage(id: l['id'])); onChanged(); }, child: Text('${L.t('Show History')} ${l['history'] ?? ''}', style: const TextStyle(fontSize: 12))),
+          const SizedBox(width: 8),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFF2994A), padding: const EdgeInsets.symmetric(horizontal: 12), minimumSize: const Size(0, 34)), onPressed: () async { if (await followUpSheet(c, l) == true) onChanged(); }, child: Text(L.t('Add New'), style: const TextStyle(fontSize: 12))),
+          const Spacer(),
+          SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF1D5FE8)), onPressed: () => callNo('${l['phone']}'), icon: const Icon(Icons.call, color: Colors.white))),
+        ]),
+      ]))));
+  }
+}
+
+/// "Add New" follow-up: what the customer said + next date & time.
+Future<bool?> followUpSheet(BuildContext context, Map l) async {
+  final meta = await CrmMeta.get(); if (!context.mounted) return null;
+  String st = '${l['status']}' == 'new' ? 'in_followup' : '${l['status']}'; DateTime next = DateTime.now().add(const Duration(days: 2)); final rem = TextEditingController(); String? err;
+  return showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (s) => StatefulBuilder(builder: (s, set) => Padding(padding: EdgeInsets.fromLTRB(18, 6, 18, MediaQuery.of(s).viewInsets.bottom + 20), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    Text(L.t('Add New Followup'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)), Text('${l['name']} · ${l['phone']}', textAlign: TextAlign.center),
+    const SizedBox(height: 12),
+    DropdownButtonFormField<String>(value: (meta['statuses'] as List).contains(st) ? st : null, decoration: InputDecoration(labelText: '${L.t('Followup Status')} *'), items: [for (final x in (meta['statuses'] as List).where((x) => x != 'booked')) DropdownMenuItem(value: '$x', child: Text(stl('$x')))], onChanged: (v) => set(() => st = v ?? st)),
+    const SizedBox(height: 10),
+    if (st != 'lost') ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.event), title: Text('${L.t('Next Followup Date')} *'), subtitle: Text(DateFormat('d MMM yyyy, hh:mm a').format(next)), onTap: () async { final d = await pickDateTime(s, initial: next); if (d != null) set(() => next = d); }),
+    TextField(controller: rem, maxLines: 2, decoration: InputDecoration(labelText: '${L.t('Remark')} *', hintText: L.t('What did the customer say?'), errorText: err, suffixIcon: MicButton(controller: rem))),
+    const SizedBox(height: 14),
+    FilledButton(onPressed: () async {
+      if (rem.text.trim().isEmpty) { set(() => err = L.t('Write what the customer said')); return; }
+      try { await Api.I.post('/crm/leads/${l['id']}/followup', {'status': st, 'remark': rem.text.trim(), if (st != 'lost') 'next_followup_at': next.toUtc().toIso8601String()}); if (s.mounted) { Navigator.pop(s, true); toast(context, L.t('Follow-up saved – reminder set')); } }
+      catch (e) { set(() => err = e.toString()); } }, child: Text(L.t('Save'))),
+  ]))));
+}
+
+/* ======================================================================== one lead */
+class LeadPage extends StatefulWidget { final int id; const LeadPage({super.key, required this.id}); @override State<LeadPage> createState() => _LeadS(); }
+class _LeadS extends State<LeadPage> {
+  int k = 0;
+  Future<void> outcome(BuildContext c, Map l) async {
+    final o = await showModalBottomSheet<String>(context: c, builder: (s) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [Padding(padding: const EdgeInsets.all(12), child: Text(L.t('How did the call go?'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+      for (final e in {'interested': '✅ Interested – fix site visit', 'callback': '⏰ Call back tomorrow', 'connected': '💬 Talked – keep following', 'not_reachable': '📵 Not reachable', 'not_interested': '✖ Not interested', 'wrong_number': '☒ Wrong number'}.entries) ListTile(title: Text(L.t(e.value)), onTap: () => Navigator.pop(s, e.key))])));
+    if (o == null || !c.mounted) return; DateTime? at;
+    if (o == 'interested') { at = await pickDateTime(c, initial: DateTime.now().add(const Duration(days: 2))); if (!c.mounted) return; }
+    try { await Api.I.post('/crm/leads/${l['id']}/call', {'outcome': o, 'duration_sec': 60, if (at != null) 'visit_at': at.toUtc().toIso8601String()}); if (c.mounted) toast(c, L.t('Call saved')); setState(() => k++); } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); }
+  }
+  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text('${L.t('Lead')} #${widget.id}')), body: Loader<Map>(key: ValueKey(k), load: () async => Map.from(await Api.I.get('/crm/leads/${widget.id}')), builder: (c, l, reload) {
+    final muted = Theme.of(c).colorScheme.onSurfaceVariant;
+    Widget act(IconData i, String t, Color col, VoidCallback f) => SizedBox(width: 104, child: OutlinedButton(style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 10), foregroundColor: col), onPressed: f, child: Column(children: [Icon(i), const SizedBox(height: 2), Text(L.t(t), style: const TextStyle(fontSize: 11.5))])));
+    return ListView(padding: const EdgeInsets.all(14), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Card(child: Padding(padding: const EdgeInsets.all(14), child: Row(children: [Avatar(name: '${l['name']}', size: 52), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${l['name']}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)), Text('${l['phone']} · ${l['source']}', style: TextStyle(color: muted)), const SizedBox(height: 4), Row(children: [stChip('${l['status']}'), const SizedBox(width: 6), scoreChip(l['score'])])]))]))),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+        act(Icons.call, 'Call', const Color(0xFF1D5FE8), () async { await callNo('${l['phone']}'); if (c.mounted) await outcome(c, l); }),
+        act(Icons.chat, 'WhatsApp', Brand.ok, () => waNo('${l['phone']}', 'Namaste ${'${l['name']}'.split(' ').first} ji, Shree Deshik Infra se.')),
+        act(Icons.edit_note, 'Follow-up', Brand.orange, () async { if (await followUpSheet(c, l) == true) setState(() => k++); }),
+        act(Icons.location_on_outlined, 'Site visit', Brand.blue, () async { await open(c, VisitFormPage(lead: l)); setState(() => k++); }),
+        if ('${l['status']}' != 'booked') act(Icons.verified_outlined, 'Book', Brand.ok, () async { await open(c, InventoryPage(bookFor: l)); setState(() => k++); }),
+      ]),
+      const SizedBox(height: 10),
+      Card(child: Column(children: [for (final e in {'Project': l['project'], 'Interested In': l['interest'], 'Budget': l['budget'] != null ? crs(l['budget']) : null, 'Assign to': l['owner_name'], 'Next follow-up': dts(l['next_followup_at']), 'City': l['city'], 'Email': l['email'], 'Created': dts(l['created_at'])}.entries)
+        ListTile(dense: true, title: Text(L.t(e.key)), trailing: SizedBox(width: 190, child: Text('${e.value ?? '—'}', textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w700))))])),
+      if ((l['visits'] as List).isNotEmpty) ...[Section(L.t('Site visits')), Card(child: Column(children: [for (final v in l['visits']) ListTile(dense: true, title: Text('${dts(v['visit_at'])} · ${v['project'] ?? ''}'), subtitle: Text('${v['by_name'] ?? ''}  ${v['remark'] ?? ''}'), trailing: SizedBox(width: 110, child: Align(alignment: Alignment.centerRight, child: stChip('${v['status']}'))))]))],
+      Section(L.t('History')),
+      Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [for (final h in l['history']) Container(margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.only(left: 10), decoration: const BoxDecoration(border: Border(left: BorderSide(color: Brand.orange, width: 2))), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${dts(h['at'])} · ${h['by_name'] ?? 'System'}', style: TextStyle(fontSize: 11.5, color: muted)), Text('${h['text'] ?? ''}')]))]))),
+    ]))]);
+  }));
+}
+
+/* ======================================================================== add lead / site visit form */
+class NewLeadPage extends StatefulWidget { const NewLeadPage({super.key}); @override State<NewLeadPage> createState() => _NewLeadS(); }
+class _NewLeadS extends State<NewLeadPage> {
+  final name = TextEditingController(), phone = TextEditingController(), note = TextEditingController(); String? source = 'Walk-in'; int? project; int? budget; String? interest; Set<String> errs = {}; String? dup; bool busy = false;
+  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('New lead'))), body: FutureBuilder<Map>(future: CrmMeta.get(), builder: (c, s) { if (!s.hasData) return const Center(child: CircularProgressIndicator()); final m = s.data!;
+    return ListView(padding: const EdgeInsets.all(16), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextField(controller: name, decoration: InputDecoration(labelText: '${L.t('Full Name')} *', errorText: errs.contains('name') ? L.t('Required') : null)), const SizedBox(height: 10),
+      TextField(controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: '${L.t('Mobile Number')} *', prefixText: '+91 ', errorText: dup ?? (errs.contains('phone') ? L.t('10 digit mobile number') : null)), onChanged: (v) async { final p = v.replaceAll(RegExp(r'\D'), ''); if (p.length >= 10) { try { final r = await Api.I.get('/crm/check-phone?phone=$p'); setState(() => dup = r['exists'] == true ? '${L.t('Already a lead')}: #${r['lead']['id']} ${r['lead']['name']}' : null); } catch (_) {} } else if (dup != null) { setState(() => dup = null); } }),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<int>(value: project, decoration: InputDecoration(labelText: L.t('Project')), items: [for (final p in m['projects']) DropdownMenuItem(value: p['id'] as int, child: Text('${p['name']}'))], onChanged: (v) => setState(() => project = v)), const SizedBox(height: 10),
+      DropdownButtonFormField<String>(value: source, decoration: InputDecoration(labelText: '${L.t('Source')} *'), items: [for (final x in m['sources']) DropdownMenuItem(value: '$x', child: Text('$x'))], onChanged: (v) => setState(() => source = v)),
+      const SizedBox(height: 12), Text(L.t('Budget Upto'), style: const TextStyle(fontWeight: FontWeight.w600)), Wrap(spacing: 6, children: [for (final e in _budgets.entries) ChoiceChip(label: Text(e.value), selected: budget == e.key, onSelected: (_) => setState(() => budget = budget == e.key ? null : e.key))]),
+      const SizedBox(height: 8), Text(L.t('Interested In'), style: const TextStyle(fontWeight: FontWeight.w600)), Wrap(spacing: 6, children: [for (final x in _interest) ChoiceChip(label: Text(x), selected: interest == x, onSelected: (_) => setState(() => interest = interest == x ? null : x))]),
+      const SizedBox(height: 10), TextField(controller: note, maxLines: 2, decoration: InputDecoration(labelText: L.t('Remark'), suffixIcon: MicButton(controller: note))),
+      const SizedBox(height: 18),
+      FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE5332A), padding: const EdgeInsets.symmetric(vertical: 14)), onPressed: busy || dup != null ? null : () async {
+        final e = <String>{}; if (name.text.trim().isEmpty) e.add('name'); if (phone.text.replaceAll(RegExp(r'\D'), '').length < 10) e.add('phone'); setState(() => errs = e); if (e.isNotEmpty) return;
+        setState(() => busy = true);
+        try { final r = await Api.I.post('/crm/leads', {'name': name.text.trim(), 'phone': phone.text.trim(), 'source': source, if (project != null) 'project_id': project, if (budget != null) 'budget': budget, if (interest != null) 'interest': interest, if (note.text.trim().isNotEmpty) 'note': note.text.trim()});
+          if (c.mounted) { toast(c, '${L.t('Lead added')} #${r['id']}'); Navigator.pop(c, true); } } catch (x) { if (c.mounted) toast(c, x.toString(), error: true); }
+        if (mounted) setState(() => busy = false); }, child: Text(L.t('Submit'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+    ]))]); }));
+}
+
+/// "Add New Site Visit" – the same form as the office CRM. A wrong / empty field turns red (instead of one "fill all fields" popup).
+class VisitFormPage extends StatefulWidget { final Map? lead; const VisitFormPage({super.key, this.lead}); @override State<VisitFormPage> createState() => _VisitS(); }
+class _VisitS extends State<VisitFormPage> {
+  Map? lead; final name = TextEditingController(), phone = TextEditingController(), email = TextEditingController(), prof = TextEditingController(), addr = TextEditingController(), remark = TextEditingController();
+  DateTime? dob; int? project, by; num? budget; String? interest, source, status; DateTime? next; bool more = false, busy = false; Set<String> errs = {};
+  @override void initState() { super.initState(); if (widget.lead != null) setLead(widget.lead!); }
+  void setLead(Map l) { lead = l; name.text = '${l['name'] ?? ''}'; phone.text = '${l['phone'] ?? ''}'; project = l['project_id'] as int?; source = l['source'] as String?; final b = num.tryParse('${l['budget'] ?? ''}'); budget = b; interest = l['interest'] as String?; }
+  Future<void> chooseLead(BuildContext c) async {
+    final l = await showModalBottomSheet<Map>(context: c, isScrollControlled: true, builder: (s) => const _LeadPicker()); if (l != null) setState(() { setLead(l); errs = {}; });
+  }
+  Widget sect(String t) => Padding(padding: const EdgeInsets.fromLTRB(0, 18, 0, 6), child: Row(children: [const Expanded(flex: 3, child: Divider()), const SizedBox(width: 8), Text(L.t(t), style: const TextStyle(fontWeight: FontWeight.w800)), const SizedBox(width: 8), const Expanded(child: Divider())]));
+  String? er(String k) => errs.contains(k) ? L.t('Required') : null;
+  Future<void> submit(BuildContext c) async {
+    final e = <String>{};
+    if (lead == null) { if (name.text.trim().isEmpty) e.add('name'); if (phone.text.replaceAll(RegExp(r'\D'), '').length < 10) e.add('phone'); if (source == null) e.add('source'); }
+    if (project == null) e.add('project_id'); if (status == null) e.add('status'); if (remark.text.trim().isEmpty) e.add('remark'); if (next == null && status != 'not_interested') e.add('next_followup_at');
+    setState(() => errs = e); if (e.isNotEmpty) { toast(c, L.t('Fill the fields marked in red'), error: true); return; }
+    setState(() => busy = true);
+    try {
+      await Api.I.post('/crm/visits', {if (lead != null) 'lead_id': lead!['id'], if (lead == null) ...{'name': name.text.trim(), 'phone': phone.text.trim(), 'source': source}, 'project_id': project, if (budget != null) 'budget': budget, if (interest != null) 'interest': interest,
+        if (email.text.trim().isNotEmpty) 'email': email.text.trim(), if (prof.text.trim().isNotEmpty) 'profession': prof.text.trim(), if (addr.text.trim().isNotEmpty) 'address': addr.text.trim(), if (dob != null) 'dob': ymd(dob!),
+        if (by != null) 'by_user': by, 'status': status, 'remark': remark.text.trim(), if (next != null) 'next_followup_at': next!.toUtc().toIso8601String(), if (status == 'scheduled' && next != null) 'visit_at': next!.toUtc().toIso8601String()});
+      if (c.mounted) { toast(c, L.t('Site visit saved')); Navigator.pop(c, true); }
+    } on ApiException catch (x) {
+      final msg = x.toString(); final keys = {'name', 'phone', 'source', 'project_id', 'status', 'remark', 'next_followup_at'}.where((k) => msg.contains('$k ')).toSet();
+      setState(() => errs = keys); if (c.mounted) toast(c, msg, error: true);
+    } catch (x) { if (c.mounted) toast(c, x.toString(), error: true); }
+    if (mounted) setState(() => busy = false);
+  }
+  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('Add New Site Visit')), centerTitle: true), body: FutureBuilder<Map>(future: CrmMeta.get(), builder: (c, s) {
+    if (!s.hasData) return const Center(child: CircularProgressIndicator()); final m = s.data!; final staff = List<Map>.from(m['staff']); by ??= m['me']['user_id'] as int?;
+    return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 30), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(L.t('Select Lead'), style: const TextStyle(fontWeight: FontWeight.w600)), const SizedBox(height: 4),
+      OutlinedButton(style: OutlinedButton.styleFrom(alignment: Alignment.centerLeft, padding: const EdgeInsets.all(14)), onPressed: () => chooseLead(c), child: Row(children: [Expanded(child: Text(lead == null ? L.t('Select Lead') : '${lead!['id']}-${lead!['name']}-${lead!['phone']}')), if (lead != null) SizedBox(width: 36, child: IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () => setState(() { lead = null; name.clear(); phone.clear(); }))), const Icon(Icons.keyboard_arrow_down)])),
+      sect('Customer Details'),
+      TextField(controller: name, enabled: lead == null, decoration: InputDecoration(labelText: '${L.t('Full Name')} *', errorText: er('name'))), const SizedBox(height: 10),
+      TextField(controller: phone, enabled: lead == null, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: '${L.t('Mobile Number')} *', prefixText: '+91 ', errorText: errs.contains('phone') ? L.t('10 digit mobile number') : null)), const SizedBox(height: 6),
+      ListTile(contentPadding: EdgeInsets.zero, title: Text(L.t('Date Of Birth')), trailing: SizedBox(width: 150, child: OutlinedButton(onPressed: () async { final d = await showDatePicker(context: c, firstDate: DateTime(1940), lastDate: DateTime.now(), initialDate: dob ?? DateTime(1990)); if (d != null) setState(() => dob = d); }, child: Text(dob == null ? L.t('Select date') : dmy(ymd(dob!)))))),
+      if (!more) Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: () => setState(() => more = true), icon: const Icon(Icons.add_circle_outline), label: Text(L.t('Profession, Address, Email')))),
+      if (more) ...[TextField(controller: prof, decoration: InputDecoration(labelText: L.t('Profession'))), const SizedBox(height: 8), TextField(controller: addr, decoration: InputDecoration(labelText: L.t('Address'))), const SizedBox(height: 8), TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: InputDecoration(labelText: L.t('Email')))],
+      sect('Requirements'),
+      DropdownButtonFormField<int>(value: project, decoration: InputDecoration(labelText: '${L.t('Project')} *', errorText: er('project_id')), items: [for (final p in m['projects']) DropdownMenuItem(value: p['id'] as int, child: Text('${p['name']}'))], onChanged: (v) => setState(() => project = v)),
+      const SizedBox(height: 12), Text(L.t('Budget Upto'), style: const TextStyle(fontWeight: FontWeight.w600)), Wrap(spacing: 6, children: [for (final e in _budgets.entries) ChoiceChip(label: Text(e.value), selected: budget == e.key, onSelected: (_) => setState(() => budget = budget == e.key ? null : e.key))]),
+      const SizedBox(height: 8), Text(L.t('Interested In'), style: const TextStyle(fontWeight: FontWeight.w600)), Wrap(spacing: 6, children: [for (final x in _interest) ChoiceChip(label: Text(x), selected: interest == x, onSelected: (_) => setState(() => interest = interest == x ? null : x))]),
+      sect('Other Details'),
+      DropdownButtonFormField<int>(value: staff.any((x) => x['id'] == by) ? by : null, decoration: InputDecoration(labelText: '${L.t('Visited by')} *'), items: [for (final x in staff) DropdownMenuItem(value: x['id'] as int, child: Text('${x['name']}'))], onChanged: (v) => setState(() => by = v)), const SizedBox(height: 10),
+      DropdownButtonFormField<String>(value: source, decoration: InputDecoration(labelText: '${L.t('Source')} *', errorText: er('source')), items: [for (final x in m['sources']) DropdownMenuItem(value: '$x', child: Text('$x'))], onChanged: lead != null ? null : (v) => setState(() => source = v)), const SizedBox(height: 10),
+      DropdownButtonFormField<String>(value: status, decoration: InputDecoration(labelText: '${L.t('Followup Status')} *', errorText: er('status')), items: [for (final x in (m['visit_statuses'] as List).where((x) => x != 'cancelled')) DropdownMenuItem(value: '$x', child: Text(stl('$x')))], onChanged: (v) => setState(() => status = v)), const SizedBox(height: 6),
+      ListTile(contentPadding: EdgeInsets.zero, title: Text('${L.t(status == 'scheduled' ? 'Visit date & time' : 'Next Followup Date')} *', style: TextStyle(color: errs.contains('next_followup_at') ? Brand.err : null)), trailing: SizedBox(width: 170, child: OutlinedButton(style: OutlinedButton.styleFrom(side: BorderSide(color: errs.contains('next_followup_at') ? Brand.err : Colors.grey)), onPressed: () async { final d = await pickDateTime(c, initial: next); if (d != null) setState(() => next = d); }, child: Text(next == null ? L.t('Select date & time') : DateFormat('d MMM, hh:mm a').format(next!))))),
+      TextField(controller: remark, maxLines: 3, decoration: InputDecoration(labelText: '${L.t('Remark')} *', hintText: L.t('Type remark here...'), errorText: er('remark'), suffixIcon: MicButton(controller: remark))),
+      const SizedBox(height: 20),
+      FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE5332A), padding: const EdgeInsets.symmetric(vertical: 14)), onPressed: busy ? null : () => submit(c), child: Text(L.t('Submit'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+    ]))]);
+  }));
+}
+class _LeadPicker extends StatefulWidget { const _LeadPicker(); @override State<_LeadPicker> createState() => _LeadPickerS(); }
+class _LeadPickerS extends State<_LeadPicker> {
+  String q = ''; List list = [];
+  Future<void> load() async { try { final r = await Api.I.get('/crm/leads?tab=open&limit=40${q.isEmpty ? '&sort=new' : '&q=${Uri.encodeComponent(q)}'}'); if (mounted) setState(() => list = List.from(r)); } catch (_) {} }
+  @override void initState() { super.initState(); load(); }
+  @override Widget build(BuildContext c) => SizedBox(height: MediaQuery.of(c).size.height * .75, child: Column(children: [
+    Padding(padding: const EdgeInsets.all(12), child: TextField(autofocus: true, decoration: InputDecoration(hintText: L.t('Search...'), prefixIcon: const Icon(Icons.search)), onChanged: (v) { q = v.trim(); load(); })),
+    Expanded(child: list.isEmpty ? Center(child: Text(L.t('Not Found'))) : ListView(children: [for (final l in list) ListTile(title: Text('${l['id']}-${l['name']}-${l['phone']}'), subtitle: Text(stl('${l['status']}')), onTap: () => Navigator.pop(c, l))])),
+  ]));
+}
+
+/* ======================================================================== site visits */
+class VisitsPage extends StatefulWidget { final String tab; const VisitsPage({super.key, this.tab = 'upcoming'}); @override State<VisitsPage> createState() => _VisitsS(); }
+class _VisitsS extends State<VisitsPage> {
+  late String tab = widget.tab; int k = 0;
+  @override Widget build(BuildContext c) {
+    final tabs = {'upcoming': 'Upcoming Visit', 'today': 'Today', 'pending': 'Not updated', '': 'All Visit'};
+    return Scaffold(appBar: AppBar(title: Text(L.t('Site visits'))),
+      floatingActionButton: FloatingActionButton(heroTag: 'visit_add', backgroundColor: Brand.orange, onPressed: () async { await open(c, const VisitFormPage()); setState(() => k++); }, child: const Icon(Icons.add, color: Colors.white)),
+      body: Column(children: [
+        SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.all(10), child: Row(children: [for (final e in tabs.entries) Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(label: Text(L.t(e.value)), selected: tab == e.key, onSelected: (_) => setState(() => tab = e.key)))])),
+        Expanded(child: Loader<List>(key: ValueKey('$tab$k'), load: () async => List.from(await Api.I.get('/crm/visits?tab=$tab')), builder: (c, list, reload) => list.isEmpty ? ListView(children: [const SizedBox(height: 80), Center(child: Text(L.t('No More Data Available !')))]) : ListView(padding: const EdgeInsets.fromLTRB(10, 0, 10, 90), children: [for (final v in list) Card(margin: const EdgeInsets.only(bottom: 10), child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [Expanded(child: InkWell(onTap: () async { await open(c, LeadPage(id: v['lead_id'])); setState(() => k++); }, child: Text('${v['lead_name']}'.toUpperCase(), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)))), stChip('${v['status']}')]),
+          const SizedBox(height: 4),
+          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [Expanded(child: Text('${L.t('Phone')}: ${v['phone']}\n${L.t('Date')}: ${dts(v['visit_at'])}\n${L.t('Visited by')}: ${v['by_name'] ?? '—'}\n${L.t('Source')}: ${v['source']}\n${L.t('Project')}: ${v['project'] ?? '—'}${v['remark'] != null ? '\n${v['remark']}' : ''}', style: const TextStyle(height: 1.45))),
+            SizedBox(width: 48, height: 48, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF1D5FE8)), onPressed: () => callNo('${v['phone']}'), icon: const Icon(Icons.call, color: Colors.white)))]),
+          if (v['status'] == 'scheduled') Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 8, children: [
+            for (final e in {'done_good': 'Visit done ✓', 'warm': 'Warm', 'cold': 'Cold', 'not_interested': 'Not interested'}.entries) OutlinedButton(onPressed: () async {
+              final r = await askReason(c, title: L.t(e.value), hint: L.t('What did the customer say?'), icon: Icons.location_on_outlined, required: false); if (r == null || !c.mounted) return;
+              try { await Api.I.patch('/crm/visits/${v['id']}', {'status': e.key, if (r.isNotEmpty) 'remark': r}); if (c.mounted) toast(c, L.t('Visit updated')); setState(() => k++); } catch (x) { if (c.mounted) toast(c, x.toString(), error: true); } }, child: Text(L.t(e.value)))])),
+        ])))]))),
+      ]));
+  }
+}
+
+/* ======================================================================== inventory */
+class InventoryPage extends StatefulWidget { final Map? bookFor; const InventoryPage({super.key, this.bookFor}); @override State<InventoryPage> createState() => _InvS(); }
+class _InvS extends State<InventoryPage> {
+  bool jumped = false;
+  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(widget.bookFor != null ? '${L.t('Book')} – ${widget.bookFor!['name']}' : L.t('Inventory'))), body: Loader<List>(load: () async => List.from(await Api.I.get('/crm/projects')), builder: (c, ps, reload) {
+    if (widget.bookFor?['project_id'] != null) { final p = ps.where((x) => x['id'] == widget.bookFor!['project_id']).toList(); if (p.isNotEmpty && !jumped) { jumped = true; WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) Navigator.pushReplacement(c, MaterialPageRoute(builder: (_) => UnitsPage(type: '${p.first['crm_type'] ?? ''}', projects: ps, start: p.first['id'] as int, bookFor: widget.bookFor))); }); } }
+    return ListView(padding: const EdgeInsets.all(14), children: [Constrained(child: GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 12, crossAxisSpacing: 12, children: [
+      for (final e in _ptypes.entries) Builder(builder: (_) { final n = ps.where((p) => p['crm_type'] == e.key).length; final v = e.value;
+        return InkWell(borderRadius: BorderRadius.circular(26), onTap: () async { if (n == 0) { toast(c, L.t('No project of this type yet')); return; } await open(c, UnitsPage(type: e.key, projects: ps, bookFor: widget.bookFor)); reload(); },
+          child: Container(decoration: BoxDecoration(color: (v[2] as Color), borderRadius: BorderRadius.circular(26)), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(v[1] as IconData, size: 54, color: Colors.black87), const SizedBox(height: 8), Text(L.t(v[0] as String), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Colors.black87)), Text(n == 0 ? '—' : '$n ${L.t('project')}', style: const TextStyle(fontSize: 12, color: Colors.black54))]))); }),
+    ])), if (ps.any((p) => p['crm_type'] == null)) ...[const SizedBox(height: 14), Section(L.t('Other projects')), for (final p in ps.where((p) => p['crm_type'] == null)) Card(child: ListTile(title: Text('${p['name']}'), subtitle: Text('${p['available']} ${L.t('free')} / ${p['total']}'), onTap: () async { await open(c, UnitsPage(type: '', projects: ps, start: p['id'] as int, bookFor: widget.bookFor)); reload(); }))]]);
+  }));
+}
+class UnitsPage extends StatefulWidget { final String type; final List projects; final int? start; final Map? bookFor; const UnitsPage({super.key, required this.type, required this.projects, this.start, this.bookFor}); @override State<UnitsPage> createState() => _UnitsS(); }
+class _UnitsS extends State<UnitsPage> {
+  late List ps = widget.projects.where((p) => widget.type.isEmpty ? (widget.start == null || p['id'] == widget.start) : p['crm_type'] == widget.type).toList();
+  late int? pid = widget.start ?? (ps.isNotEmpty ? ps.first['id'] as int : null); String st = ''; String face = ''; int k = 0;
+  Color col(String s) => switch (s) { 'available' => const Color(0xFFBFE8C4), 'hold' => const Color(0xFFF6E3A8), 'booked' => const Color(0xFFF8CFB1), 'blocked' => const Color(0xFFF5C5C0), _ => const Color(0xFFDCD9D5) };
+  Future<void> unitSheet(BuildContext c, Map u, Map p) async {
+    await showModalBottomSheet(context: c, builder: (s) => SafeArea(child: Padding(padding: const EdgeInsets.all(18), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('${p['name']} · ${u['label']}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)), Text('${u['config'] ?? ''} · ${u['area_sqft'] ?? '—'} sq ft · ${u['facing'] ?? ''}', style: TextStyle(color: Theme.of(s).colorScheme.onSurfaceVariant)),
+      const SizedBox(height: 8), Row(children: [Text(u['rate'] != null ? inr(u['rate']) : '—', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)), const Spacer(), stChip('${u['status']}')]),
+      if (u['buyer_name'] != null) Text('${L.t('Buyer')}: ${u['buyer_name']}'), if (u['hold_by_name'] != null) Text('${L.t('On hold by')} ${u['hold_by_name']} · ${dts(u['hold_until'])}'),
+      const SizedBox(height: 12),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        if (['available', 'hold'].contains(u['status'])) FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Brand.ok, minimumSize: const Size(0, 46)), onPressed: () async { Navigator.pop(s); if (await bookSheet(c, u, p, widget.bookFor) == true && mounted) { setState(() => k++); if (widget.bookFor != null && c.mounted) Navigator.pop(c); } }, icon: const Icon(Icons.verified), label: Text(L.t('Book now'))),
+        if (u['status'] == 'available') OutlinedButton(onPressed: () async { try { await Api.I.patch('/crm/units/${u['id']}', {'status': 'hold', 'hold_hours': 48}); if (s.mounted) Navigator.pop(s); if (c.mounted) toast(c, L.t('On hold for 48 hours')); setState(() => k++); } catch (x) { if (c.mounted) toast(c, x.toString(), error: true); } }, child: Text(L.t('Hold 48 h'))),
+        if (u['status'] == 'hold') OutlinedButton(onPressed: () async { try { await Api.I.patch('/crm/units/${u['id']}', {'status': 'available'}); if (s.mounted) Navigator.pop(s); setState(() => k++); } catch (x) { if (c.mounted) toast(c, x.toString(), error: true); } }, child: Text(L.t('Release'))),
+        OutlinedButton.icon(onPressed: () => waNo('', '${p['name']} – ${u['label']}: ${u['config'] ?? ''}, ${u['area_sqft'] ?? ''} sq ft, ${u['facing'] ?? ''} facing, ${u['rate'] != null ? inr(u['rate']) : ''}'), icon: const Icon(Icons.share), label: Text(L.t('Share'))),
+      ]),
+    ]))));
+  }
+  @override Widget build(BuildContext c) {
+    final p = ps.firstWhere((x) => x['id'] == pid, orElse: () => ps.isEmpty ? {} : ps.first) as Map;
+    return Scaffold(appBar: AppBar(title: Text(widget.type.isEmpty ? '${p['name'] ?? ''}' : L.t('${_ptypes[widget.type]?[0] ?? ''}'))),
+      body: pid == null ? Center(child: Text(L.t('Not Found'))) : Column(children: [
+        SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(10, 8, 10, 0), child: Row(children: [for (final e in {'': 'All', 'available': 'Available', 'hold': 'Hold', 'booked': 'Booked', 'sold': 'Sold'}.entries) Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(label: Text('${L.t(e.value)}${e.key.isEmpty ? '' : ' ${p[e.key] ?? ''}'}'), selected: st == e.key, onSelected: (_) => setState(() => st = e.key)))])),
+        Padding(padding: const EdgeInsets.fromLTRB(10, 6, 10, 4), child: Row(children: [
+          Expanded(child: DropdownButtonFormField<int>(isExpanded: true, value: pid, decoration: InputDecoration(labelText: L.t('Project'), isDense: true), items: [for (final x in ps) DropdownMenuItem(value: x['id'] as int, child: Text('${x['name']}', overflow: TextOverflow.ellipsis))], onChanged: (v) => setState(() => pid = v))), const SizedBox(width: 8),
+          SizedBox(width: 130, child: DropdownButtonFormField<String>(value: face, decoration: InputDecoration(labelText: L.t('Facing'), isDense: true), items: [DropdownMenuItem(value: '', child: Text(L.t('All facing'))), for (final f in ['East', 'West', 'North', 'South']) DropdownMenuItem(value: f, child: Text(f))], onChanged: (v) => setState(() => face = v ?? '')))])),
+        Expanded(child: Loader<List>(key: ValueKey('$pid$k'), load: () async => List.from(await Api.I.get('/crm/projects/$pid/units')), builder: (c, us, reload) {
+          final list = us.where((u) => (st.isEmpty || u['status'] == st) && (face.isEmpty || u['facing'] == face)).toList();
+          final word = widget.type == 'apartment' ? L.t('Flat') : (widget.type == 'plot' || widget.type == 'commercial') ? L.t('Plot') : L.t('Unit No');
+          if (list.isEmpty) return ListView(children: [const SizedBox(height: 80), Center(child: Text(L.t('Not Found')))]);
+          return Stack(children: [
+            GridView.count(padding: const EdgeInsets.fromLTRB(10, 6, 10, 80), crossAxisCount: MediaQuery.of(c).size.width > 600 ? 5 : 3, mainAxisSpacing: 7, crossAxisSpacing: 7, childAspectRatio: 2.4, children: [
+              for (final u in list) InkWell(borderRadius: BorderRadius.circular(10), onTap: () => unitSheet(c, u, p), child: Container(decoration: BoxDecoration(color: col('${u['status']}'), borderRadius: BorderRadius.circular(10)), padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Row(children: [const Icon(Icons.home_work_outlined, size: 16, color: Colors.black54), const SizedBox(width: 4), Expanded(child: Text('$word ${'${u['label']}'.replaceFirst(RegExp(r'^(Plot|Unit|Flat)\s*', caseSensitive: false), '')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: Colors.black87)))])))]),
+            Positioned(left: 0, right: 0, bottom: 14, child: Center(child: FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF3DBB6E), minimumSize: const Size(0, 46)), onPressed: () => showModalBottomSheet(context: c, builder: (s) => SafeArea(child: Padding(padding: const EdgeInsets.all(18), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${p['name']}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)), Text('${p['location'] ?? ''}'), const SizedBox(height: 10),
+              for (final e in {'Total units': p['total'], 'Available': p['available'], 'Booked': p['booked'], 'Sold': p['sold'], 'Price from': p['price_from'] != null ? crs(p['price_from']) : '—', 'Construction': '${p['progress_pct'] ?? 0}%'}.entries) ListTile(dense: true, contentPadding: EdgeInsets.zero, title: Text(L.t(e.key)), trailing: Text('${e.value ?? '—'}', style: const TextStyle(fontWeight: FontWeight.w800))),
+            ])))), child: Text(L.t('Show Project Details'))))),
+          ]);
+        })),
+      ]));
+  }
+}
+
+/// Book a unit from the phone: buyer, discount, booking amount.
+Future<bool?> bookSheet(BuildContext context, Map u, Map p, Map? lead) async {
+  final meta = await CrmMeta.get(); if (!context.mounted) return null;
+  final name = TextEditingController(text: '${lead?['name'] ?? ''}'), phone = TextEditingController(text: '${lead?['phone'] ?? ''}'), disc = TextEditingController(text: '0'), amt = TextEditingController(), price = TextEditingController(text: u['rate'] == null ? '' : '${(u['rate'] as num).round()}');
+  String mode = 'RTGS'; String? err; bool busy = false;
+  return showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (s) => StatefulBuilder(builder: (s, set) => Padding(padding: EdgeInsets.fromLTRB(18, 6, 18, MediaQuery.of(s).viewInsets.bottom + 20), child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    Text('${L.t('Book')} ${p['name']} · ${u['label']}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)), const SizedBox(height: 10),
+    TextField(controller: name, decoration: InputDecoration(labelText: '${L.t('Buyer name')} *')), const SizedBox(height: 8),
+    TextField(controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: '${L.t('Mobile Number')} *', prefixText: '+91 ')), const SizedBox(height: 8),
+    Row(children: [Expanded(child: TextField(controller: price, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('Price (₹)')))), const SizedBox(width: 8), Expanded(child: TextField(controller: disc, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('Discount (₹)'))))]), const SizedBox(height: 8),
+    Row(children: [Expanded(child: TextField(controller: amt, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('Booking amount received (₹)')))), const SizedBox(width: 8),
+      SizedBox(width: 120, child: DropdownButtonFormField<String>(value: mode, decoration: InputDecoration(labelText: L.t('Mode')), items: [for (final x in meta['pay_modes']) DropdownMenuItem(value: '$x', child: Text('$x'))], onChanged: (v) => set(() => mode = v ?? mode)))]),
+    if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: const TextStyle(color: Brand.err))),
+    const SizedBox(height: 14),
+    FilledButton(style: FilledButton.styleFrom(backgroundColor: Brand.ok, padding: const EdgeInsets.symmetric(vertical: 14)), onPressed: busy ? null : () async {
+      if (name.text.trim().isEmpty || phone.text.replaceAll(RegExp(r'\D'), '').length < 10) { set(() => err = L.t('Buyer name and 10 digit mobile needed')); return; }
+      set(() => busy = true);
+      try { await Api.I.post('/crm/bookings', {'unit_id': u['id'], if (lead != null) 'lead_id': lead['id'], 'buyer_name': name.text.trim(), 'phone': phone.text.trim(), if (num.tryParse(price.text) != null) 'price': num.parse(price.text), 'discount': num.tryParse(disc.text) ?? 0, if (num.tryParse(amt.text) != null) 'booking_amount': num.parse(amt.text), 'mode': mode});
+        if (s.mounted) { Navigator.pop(s, true); toast(context, L.t('Booked 🎉')); } } catch (x) { set(() { err = x.toString(); busy = false; }); } }, child: Text(L.t('Confirm booking'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+  ])))));
+}
+
+/* ======================================================================== bookings */
+class BookingsPage extends StatelessWidget {
+  const BookingsPage({super.key});
+  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('Bookings'))), body: Loader<List>(load: () async => List.from(await Api.I.get('/crm/bookings')), builder: (c, list, reload) => list.isEmpty ? ListView(children: [const SizedBox(height: 80), Center(child: Text(L.t('No More Data Available !')))]) : ListView(padding: const EdgeInsets.all(10), children: [
+    for (final b in list) Builder(builder: (_) { final bal = (b['net'] as num) - (b['received'] as num); return Card(margin: const EdgeInsets.only(bottom: 10), child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [Expanded(child: Text('${b['buyer_name']}'.toUpperCase(), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800))), Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: (bal > 0 ? Brand.warn : Brand.ok).withValues(alpha: .14), borderRadius: BorderRadius.circular(8)), child: Text(bal > 0 ? '${L.t('Balance')} ${crs(bal)}' : L.t('Clear'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: bal > 0 ? Brand.warn : Brand.ok)))]),
+      Text('${b['project']} · ${b['unit']} · ${dmy(b['booked_on'])}'), const SizedBox(height: 6),
+      ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(minHeight: 7, value: (b['net'] as num) > 0 ? ((b['received'] as num) / (b['net'] as num)).clamp(0, 1).toDouble() : 0, color: Brand.ok)),
+      const SizedBox(height: 4), Text('${L.t('Received')} ${crs(b['received'])} / ${crs(b['net'])}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+      Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => callNo('${b['phone']}'), icon: const Icon(Icons.call, size: 18), label: Text('${b['phone']}'))),
+    ]))); }),
+  ])));
+}
+
+/* ======================================================================== telecalling */
+class TelecallPage extends StatefulWidget { const TelecallPage({super.key}); @override State<TelecallPage> createState() => _TeleS(); }
+class _TeleS extends State<TelecallPage> {
+  int k = 0; bool called = false; DateTime? t0;
+  Future<void> done(BuildContext c, Map l, String o) async {
+    DateTime? at; if (o == 'interested') { at = await pickDateTime(c, initial: DateTime.now().add(const Duration(days: 2))); if (at == null || !c.mounted) return; }
+    final sec = t0 == null ? 0 : DateTime.now().difference(t0!).inSeconds;
+    try { await Api.I.post('/crm/leads/${l['id']}/call', {'outcome': o, 'duration_sec': o == 'not_reachable' ? 0 : (sec < 15 ? 15 : sec), if (at != null) 'visit_at': at.toUtc().toIso8601String()});
+      if (c.mounted) toast(c, L.t(o == 'interested' ? 'Site visit fixed – sales person informed' : 'Saved – next lead')); setState(() { called = false; t0 = null; k++; }); } catch (x) { if (c.mounted) toast(c, x.toString(), error: true); }
+  }
+  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('Telecalling'))), body: Loader<List>(key: ValueKey(k), load: () async => [await Api.I.get('/crm/telecall/queue'), await Api.I.get('/crm/telecall/stats')], builder: (c, r, reload) {
+    final q = List.from(r[0]); final s = Map.from(r[1]);
+    Widget stat(String t, dynamic v) => Expanded(child: Column(children: [Text('$v', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), Text(L.t(t), style: const TextStyle(fontSize: 11.5))]));
+    return ListView(padding: const EdgeInsets.all(14), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Row(children: [stat('Calls', s['calls']), stat('Connected', s['connected']), stat('Interested', s['interested']), stat('Queue', q.length)]))),
+      if (q.isEmpty) Padding(padding: const EdgeInsets.all(40), child: Column(children: [const Text('🎉', style: TextStyle(fontSize: 44)), Text(L.t('Queue finished'), style: const TextStyle(fontWeight: FontWeight.w800))]))
+      else ...[Builder(builder: (_) { final l = q.first as Map; return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [Avatar(name: '${l['name']}', size: 50), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${l['name']}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)), Text('#${l['id']} · ${l['source']}'), const SizedBox(height: 3), Row(children: [stChip('${l['status']}'), const SizedBox(width: 6), scoreChip(l['score'])])]))]),
+        const SizedBox(height: 10), Text('${L.t('Project')}: ${l['project'] ?? '—'}   ${L.t('Budget')}: ${l['budget'] != null ? crs(l['budget']) : '—'}'),
+        if (l['last_note'] != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('${L.t('Last')}: ${l['last_note']}', style: TextStyle(color: Theme.of(c).colorScheme.onSurfaceVariant))),
+        Container(margin: const EdgeInsets.only(top: 10), padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Brand.orange.withValues(alpha: .08), borderRadius: BorderRadius.circular(12)), child: Text('“Namaste ${'${l['name']}'.split(' ').first} ji, main Shree Deshik Infra se bol raha / rahi hoon. Aapne ${l['source']} par ${l['project'] ?? 'hamare project'} ke baare mein poocha tha. Kya aap is Sunday site visit kar sakte hain?”')),
+        const SizedBox(height: 14),
+        if (!called) FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Brand.ok, padding: const EdgeInsets.symmetric(vertical: 16)), onPressed: () async { setState(() { called = true; t0 = DateTime.now(); }); await callNo('${l['phone']}'); }, icon: const Icon(Icons.call), label: Text('${L.t('Call')} ${l['phone']}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)))
+        else ...[Text(L.t('How did the call go?'), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)), const SizedBox(height: 6),
+          for (final e in {'interested': '✅ Interested – fix site visit', 'callback': '⏰ Call back tomorrow', 'connected': '💬 Talked – keep following', 'not_reachable': '📵 Not reachable', 'not_interested': '✖ Not interested'}.entries)
+            Padding(padding: const EdgeInsets.only(bottom: 6), child: OutlinedButton(style: OutlinedButton.styleFrom(alignment: Alignment.centerLeft, padding: const EdgeInsets.all(12)), onPressed: () => done(c, l, e.key), child: Text(L.t(e.value))))],
+        if (!called) TextButton(onPressed: () => done(c, l, 'not_reachable'), child: Text(L.t('Skip – not reachable'))),
+      ]))); }),
+      Section(L.t('Next in queue')), for (final l in q.skip(1).take(8)) Card(child: ListTile(title: Text('${l['name']}'), subtitle: Text('${l['project'] ?? '—'} · ${stl('${l['status']}')}'), trailing: SizedBox(width: 40, child: scoreChip(l['score']))))],
+    ]))]);
+  }));
+}

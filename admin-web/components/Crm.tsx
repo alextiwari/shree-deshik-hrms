@@ -1,0 +1,367 @@
+'use client';
+import { ReactNode, useEffect, useState } from 'react';
+import * as I from 'lucide-react';
+import { DataTable } from '@/components/DataTable';
+import { Badge, ErrorBox, Modal, PageHead, Stat, Tabs, useLoad, useToast } from '@/components/ui';
+import { get, post, patch, put, upload, inr, fmtDate, fmtDT, apiBase } from '@/lib/api';
+import { useApp } from '@/lib/ctx';
+
+/* ============================================================ helpers */
+export const ST_LABEL: Record<string, string> = { new: 'New', very_interested: 'Very interested', warm: 'Warm', cold: 'Cold', in_followup: 'In follow-up', ready_to_visit: 'Ready to visit', visit_done: 'Visit done', negotiation: 'Negotiation', booked: 'Booked', lost: 'Lost',
+  scheduled: 'Scheduled', done_good: 'Visit done – good client', not_interested: 'Not interested', cancelled: 'Cancelled', available: 'Available', hold: 'Hold', sold: 'Sold', blocked: 'Blocked' };
+const ST_C: Record<string, string> = { new: 'b-blue', very_interested: 'b-orange', warm: 'b-amber', cold: 'plain', in_followup: 'b-amber', ready_to_visit: 'b-green', visit_done: 'b-green', negotiation: 'b-navy', booked: 'b-green', lost: 'b-red',
+  scheduled: 'plain', done_good: 'b-green', not_interested: 'b-red', cancelled: 'plain', available: 'b-green', hold: 'b-amber', sold: 'plain', blocked: 'b-red' };
+export const St = ({ s }: { s: string }) => <Badge c={ST_C[s] ?? ''}>{ST_LABEL[s] ?? s}</Badge>;
+export const Score = ({ v }: { v: number }) => <span className={`crm-score ${v >= 75 ? 'hot' : v >= 50 ? 'warm' : ''}`} title="Lead score – higher means more likely to buy">{v}</span>;
+const cr = (n: any) => { const x = Number(n || 0); return x >= 1e7 ? `₹${(x / 1e7).toFixed(2)} Cr` : x >= 1e5 ? `₹${(x / 1e5).toFixed(1)} L` : inr(x); };
+const localDT = (d = new Date(Date.now() + 864e5)) => { const z = new Date(d.getTime() - d.getTimezoneOffset() * 6e4); return z.toISOString().slice(0, 16); };
+const iso = (v: string) => v ? new Date(v).toISOString() : undefined;
+const PT: Record<string, [string, string]> = { plot: ['Plot', '📍'], row_house: ['Row House', '🏘'], apartment: ['Apartment', '🏢'], farm_land: ['Farm-Land', '🌄'], commercial: ['Commercial', '🏭'] };
+const tel = (p: string) => `tel:+91${p}`; const wa = (p: string, t = '') => `https://wa.me/91${p}${t ? '?text=' + encodeURIComponent(t) : ''}`;
+function useMeta() { return useLoad<any>('/crm/meta'); }
+const BUDGETS: [number, string][] = [[1000000, '10 Lacs'], [2000000, '20 Lacs'], [3000000, '30 Lacs'], [4000000, '40 Lacs'], [5000000, '50 Lacs'], [7500000, '75 Lacs'], [10000000, '1 Cr+']];
+const INTEREST = ['PLOT', 'VILLA', 'ROW HOUSE', '2BHK', '3BHK', '4BHK', 'SHOP', 'INDUSTRIAL'];
+function Chips({ opts, value, onChange }: { opts: [any, string][]; value: any; onChange: (v: any) => void }) {
+  return <div className="crm-chips">{opts.map(([v, l]) => <button type="button" key={String(v)} className={value === v ? 'on' : ''} onClick={() => onChange(value === v ? null : v)}>{l}</button>)}</div>;
+}
+function Fld({ label, req, err, children, full }: { label: string; req?: boolean; err?: boolean; children: ReactNode; full?: boolean }) {
+  return <div className={`fld${full ? ' full' : ''}${err ? ' crm-err' : ''}`}><label>{label}{req && <b style={{ color: 'var(--c-danger)' }}> *</b>}</label>{children}</div>;
+}
+const fieldErr = (e: any, k: string) => !!e?.errors?.some((x: string) => x.startsWith(k + ' '));
+
+/* ============================================================ lead detail */
+export function LeadModal({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged?: () => void }) {
+  const meta = useMeta(); const L = useLoad<any>(`/crm/leads/${id}`); const toast = useToast(); const [mode, setMode] = useState<'' | 'fu' | 'call' | 'visit' | 'book'>(''); const [f, setF] = useState<any>({}); const [err, setErr] = useState<any>(null);
+  const l = L.data; const m = meta.data;
+  const done = (msg: string) => { toast(msg); setMode(''); setF({}); setErr(null); L.reload(); onChanged?.(); };
+  const run = async (fn: () => Promise<any>, msg: string) => { try { await fn(); done(msg); } catch (e) { setErr(e); } };
+  if (!l || !m) return <Modal title="Lead" onClose={onClose}><div className="empty">Loading…</div></Modal>;
+  return <Modal size="xl" title={<span className="row" style={{ gap: 10 }}>{l.name} <St s={l.status} /> <Score v={l.score} /></span>} onClose={onClose}>
+    <div className="row wrap" style={{ gap: 6, marginBottom: 12 }}>
+      <a className="btn sm" href={tel(l.phone)} onClick={() => setMode('call')}><I.Phone size={14} />Call {l.phone}</a>
+      <a className="btn sm" href={wa(l.phone, `Namaste ${l.name.split(' ')[0]} ji, Shree Deshik Infra se${l.project ? ' – ' + l.project : ''}.`)} target="_blank" rel="noreferrer"><I.MessageCircle size={14} />WhatsApp</a>
+      <button className="btn sm" onClick={() => { setMode('fu'); setF({ status: l.status === 'new' ? 'in_followup' : l.status, next: localDT() }); }}><I.RotateCw size={14} />Follow-up done</button>
+      <button className="btn sm" onClick={() => { setMode('visit'); setF({ status: 'scheduled', at: localDT(), project_id: l.project_id }); }}><I.MapPin size={14} />Site visit</button>
+      {m.me.bookings && l.status !== 'booked' && <button className="btn sm primary" onClick={() => setMode('book')}><I.BadgeCheck size={14} />Book unit</button>}
+    </div>
+    <ErrorBox e={err} />
+    {mode === 'fu' && <div className="card card-in mb"><div className="form">
+      <Fld label="Status" req><select value={f.status} onChange={e => setF({ ...f, status: e.target.value })}>{m.statuses.filter((s: string) => s !== 'booked').map((s: string) => <option key={s} value={s}>{ST_LABEL[s]}</option>)}</select></Fld>
+      {f.status !== 'lost' ? <Fld label="Next follow-up" req><input type="datetime-local" value={f.next} onChange={e => setF({ ...f, next: e.target.value })} /></Fld> : <Fld label="Why lost"><input value={f.lost ?? ''} onChange={e => setF({ ...f, lost: e.target.value })} /></Fld>}
+      <Fld label="What did the customer say?" req full><textarea value={f.remark ?? ''} onChange={e => setF({ ...f, remark: e.target.value })} /></Fld></div>
+      <div className="row mt"><button className="btn primary" onClick={() => run(() => post(`/crm/leads/${id}/followup`, { status: f.status, remark: f.remark, next_followup_at: f.status === 'lost' ? undefined : iso(f.next), lost_reason: f.lost }), 'Follow-up saved – reminder set')}>Save</button><button className="btn" onClick={() => setMode('')}>Cancel</button></div></div>}
+    {mode === 'call' && <div className="card card-in mb"><b>How did the call go?</b><div className="crm-dispo mt">{[['interested', '✅ Interested'], ['callback', '⏰ Call back'], ['connected', '💬 Talked'], ['not_reachable', '📵 Not reachable'], ['not_interested', '✖ Not interested'], ['wrong_number', '☒ Wrong number']].map(([k, t]) =>
+      <button key={k} onClick={() => run(() => post(`/crm/leads/${id}/call`, { outcome: k, duration_sec: Number(f.min || 0) * 60, note: f.note, next_followup_at: k === 'callback' ? iso(f.next || localDT()) : undefined }), 'Call saved')}>{t}</button>)}</div>
+      <div className="form mt"><Fld label="Minutes talked"><input type="number" min={0} value={f.min ?? ''} onChange={e => setF({ ...f, min: e.target.value })} /></Fld><Fld label="Call back at"><input type="datetime-local" value={f.next ?? localDT()} onChange={e => setF({ ...f, next: e.target.value })} /></Fld><Fld label="Note" full><input value={f.note ?? ''} onChange={e => setF({ ...f, note: e.target.value })} /></Fld></div></div>}
+    {mode === 'visit' && <div className="card card-in mb"><div className="form">
+      <Fld label="Project" req><select value={f.project_id ?? ''} onChange={e => setF({ ...f, project_id: Number(e.target.value) || null })}><option value="">—</option>{m.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Fld>
+      <Fld label="Visit" req><select value={f.status} onChange={e => setF({ ...f, status: e.target.value })}><option value="scheduled">Schedule a visit</option>{m.visit_statuses.filter((s: string) => !['scheduled', 'cancelled'].includes(s)).map((s: string) => <option key={s} value={s}>Visited – {ST_LABEL[s]}</option>)}</select></Fld>
+      <Fld label={f.status === 'scheduled' ? 'Visit date & time' : 'Next follow-up'} req><input type="datetime-local" value={f.at} onChange={e => setF({ ...f, at: e.target.value })} /></Fld>
+      <Fld label="Remark" req><input value={f.remark ?? ''} onChange={e => setF({ ...f, remark: e.target.value })} /></Fld></div>
+      <div className="row mt"><button className="btn primary" onClick={() => run(() => post('/crm/visits', { lead_id: id, project_id: f.project_id, status: f.status, remark: f.remark || (f.status === 'scheduled' ? 'Visit fixed' : ''), visit_at: f.status === 'scheduled' ? iso(f.at) : undefined, next_followup_at: iso(f.at) }), 'Site visit saved')}>Save</button><button className="btn" onClick={() => setMode('')}>Cancel</button></div></div>}
+    {mode === 'book' && <BookModal lead={l} onClose={() => setMode('')} onDone={() => done('Booked 🎉')} />}
+    <div className="grid g2">
+      <div className="card card-in"><h3 style={{ marginTop: 0 }}>Details</h3>
+        {[['Mobile', <a key="p" href={tel(l.phone)}>{l.phone}</a>], ['Email', l.email], ['Project', l.project], ['Interested in', l.interest], ['Budget', l.budget ? cr(l.budget) : null], ['Source', l.source + (l.partner ? ` · ${l.partner}` : '')], ['City', l.city], ['Profession', l.profession], ['Next follow-up', l.next_followup_at ? fmtDT(l.next_followup_at) : '—'], ['Created', fmtDT(l.created_at)]].map(([k, v]: any) => <div key={k} className="kv"><span className="muted">{k}</span><b>{v || '—'}</b></div>)}
+        <div className="kv"><span className="muted">Status</span><select value={l.status} disabled={l.status === 'booked'} onChange={e => run(() => patch(`/crm/leads/${id}`, { status: e.target.value }), 'Status updated')}>{m.statuses.filter((s: string) => s !== 'booked' || l.status === 'booked').map((s: string) => <option key={s} value={s}>{ST_LABEL[s]}</option>)}</select></div>
+        <div className="kv"><span className="muted">Assigned to</span>{m.me.all ? <select value={l.owner_user_id ?? ''} onChange={e => run(() => patch(`/crm/leads/${id}`, { owner_user_id: Number(e.target.value) || null }), 'Lead re-assigned')}><option value="">—</option>{m.staff.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select> : <b>{l.owner_name ?? '—'}</b>}</div>
+        {l.bookings?.map((b: any) => <div key={b.id} className="kv"><span className="muted">Booking #{b.id}</span><b>{b.project} · {b.unit} <St s={b.status === 'active' ? 'booked' : 'cancelled'} /></b></div>)}
+      </div>
+      <div className="card card-in"><h3 style={{ marginTop: 0 }}>History</h3><div className="crm-tl">{l.history.map((h: any) => <div key={h.id}><b>{fmtDT(h.at)}</b> · <span className="muted">{h.by_name ?? 'System'}</span><div>{h.text}</div></div>)}</div>
+        <NoteBox onSave={t => run(() => post(`/crm/leads/${id}/note`, { text: t }), 'Note added')} /></div>
+    </div>
+    {l.visits?.length > 0 && <div className="card card-in mt"><h3 style={{ marginTop: 0 }}>Site visits</h3>{l.visits.map((v: any) => <div key={v.id} className="kv"><span>{fmtDT(v.visit_at)} · {v.project ?? ''} · {v.by_name}<br /><span className="muted small">{v.remark}</span></span><St s={v.status} /></div>)}</div>}
+  </Modal>;
+}
+function NoteBox({ onSave }: { onSave: (t: string) => void }) { const [t, setT] = useState(''); return <div className="row mt"><input style={{ flex: 1 }} placeholder="Add a note…" value={t} onChange={e => setT(e.target.value)} /><button className="btn sm" disabled={!t.trim()} onClick={() => { onSave(t.trim()); setT(''); }}>Add</button></div>; }
+
+/* ============================================================ new lead / site visit form */
+export function NewLead({ onClose, onDone }: { onClose: () => void; onDone: (l: any) => void }) {
+  const meta = useMeta(); const [v, setV] = useState<any>({ source: 'Walk-in' }); const [err, setErr] = useState<any>(null); const [dup, setDup] = useState<any>(null); const m = meta.data;
+  useEffect(() => { const p = String(v.phone ?? '').replace(/\D/g, ''); if (p.length >= 10) get(`/crm/check-phone?phone=${p}`).then(r => setDup(r.exists ? r.lead : null)).catch(() => {}); else setDup(null); }, [v.phone]);
+  return <Modal title="New lead" onClose={onClose} footer={<button className="btn primary" disabled={!!dup} onClick={async () => { try { onDone(await post('/crm/leads', v)); } catch (e) { setErr(e); } }}>Save lead</button>}>
+    <ErrorBox e={err} />{dup && <div className="warn">This mobile is already lead #{dup.id} – <b>{dup.name}</b> ({dup.owner_name ?? 'not assigned'})</div>}
+    {m && <div className="form">
+      <Fld label="Full name" req err={fieldErr(err, 'name')}><input value={v.name ?? ''} onChange={e => setV({ ...v, name: e.target.value })} /></Fld>
+      <Fld label="Mobile" req err={fieldErr(err, 'phone') || !!dup}><input inputMode="numeric" value={v.phone ?? ''} onChange={e => setV({ ...v, phone: e.target.value })} /></Fld>
+      <Fld label="Project"><select value={v.project_id ?? ''} onChange={e => setV({ ...v, project_id: Number(e.target.value) || undefined })}><option value="">—</option>{m.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Fld>
+      <Fld label="Source" req><select value={v.source} onChange={e => setV({ ...v, source: e.target.value })}>{m.sources.map((s: string) => <option key={s}>{s}</option>)}</select></Fld>
+      {v.source === 'Channel partner' && <Fld label="Channel partner"><select value={v.partner_id ?? ''} onChange={e => setV({ ...v, partner_id: Number(e.target.value) || undefined })}><option value="">—</option>{m.partners.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Fld>}
+      <Fld label="Email"><input type="email" value={v.email ?? ''} onChange={e => setV({ ...v, email: e.target.value })} /></Fld>
+      {m.me.all && <Fld label="Assign to"><select value={v.owner_user_id ?? ''} onChange={e => setV({ ...v, owner_user_id: Number(e.target.value) || undefined })}><option value="">Automatic (round-robin)</option>{m.staff.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Fld>}
+      <Fld label="Budget up to" full><Chips opts={BUDGETS} value={v.budget} onChange={x => setV({ ...v, budget: x ?? undefined })} /></Fld>
+      <Fld label="Interested in" full><Chips opts={INTEREST.map(x => [x, x])} value={v.interest} onChange={x => setV({ ...v, interest: x ?? undefined })} /></Fld>
+      <Fld label="Note" full><textarea value={v.note ?? ''} onChange={e => setV({ ...v, note: e.target.value })} /></Fld></div>}
+  </Modal>;
+}
+
+export function VisitForm({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const meta = useMeta(); const m = meta.data; const { me } = useApp(); const [v, setV] = useState<any>({ status: 'done_good', next: localDT(), by_user: me?.user_id }); const [err, setErr] = useState<any>(null); const [q, setQ] = useState(''); const [list, setList] = useState<any[]>([]);
+  useEffect(() => { const t = setTimeout(() => get(`/crm/leads?tab=open&limit=30${q ? '&q=' + encodeURIComponent(q) : ''}`).then(setList).catch(() => {}), 250); return () => clearTimeout(t); }, [q]);
+  const pickLead = (l: any) => { setV({ ...v, lead_id: l.id, name: l.name, phone: l.phone, project_id: l.project_id ?? v.project_id, source: l.source, budget: l.budget ?? v.budget, interest: l.interest ?? v.interest }); setQ(''); };
+  const save = async () => { try { await post('/crm/visits', { lead_id: v.lead_id, name: v.name, phone: v.phone, email: v.email, dob: v.dob, profession: v.profession, address: v.address, project_id: v.project_id, budget: v.budget, interest: v.interest, source: v.source, by_user: v.by_user, status: v.status, remark: v.remark, next_followup_at: iso(v.next) }); onDone(); } catch (e) { setErr(e); } };
+  const e = (k: string) => fieldErr(err, k);
+  return <Modal size="lg" title="Add New Site Visit" onClose={onClose} footer={<button className="btn primary" onClick={save}>Submit</button>}>
+    {err && <div className="err">{err.errors?.length ? `Please fill the ${err.errors.length} field(s) marked in red` : err.message}</div>}
+    {m && <><div className="fld"><label>Select lead</label>{v.lead_id ? <div className="row"><b>#{v.lead_id} – {v.name} – {v.phone}</b><button className="btn sm ghost" onClick={() => setV({ status: v.status, next: v.next, by_user: v.by_user })}>Change</button></div>
+      : <><input placeholder="Search name / mobile / lead no. – or fill a new customer below" value={q} onChange={x => setQ(x.target.value)} />{q && <div className="crm-pick">{list.slice(0, 8).map(l => <div key={l.id} onClick={() => pickLead(l)}>{l.id}-{l.name}-{l.phone} <span className="muted small">{ST_LABEL[l.status]}</span></div>)}{!list.length && <div className="muted">Not found</div>}</div>}</>}</div>
+      <div className="crm-sect">Customer details</div>
+      <div className="form"><Fld label="Full name" req err={e('name')}><input disabled={!!v.lead_id} value={v.name ?? ''} onChange={x => setV({ ...v, name: x.target.value })} /></Fld>
+        <Fld label="Mobile number" req err={e('phone')}><input disabled={!!v.lead_id} inputMode="numeric" value={v.phone ?? ''} onChange={x => setV({ ...v, phone: x.target.value })} /></Fld>
+        <Fld label="Date of birth"><input type="date" value={v.dob ?? ''} onChange={x => setV({ ...v, dob: x.target.value })} /></Fld><Fld label="Profession"><input value={v.profession ?? ''} onChange={x => setV({ ...v, profession: x.target.value })} /></Fld>
+        <Fld label="Email"><input type="email" value={v.email ?? ''} onChange={x => setV({ ...v, email: x.target.value })} /></Fld><Fld label="Address"><input value={v.address ?? ''} onChange={x => setV({ ...v, address: x.target.value })} /></Fld></div>
+      <div className="crm-sect">Requirements</div>
+      <div className="form"><Fld label="Project" req err={e('project_id')} full><select value={v.project_id ?? ''} onChange={x => setV({ ...v, project_id: Number(x.target.value) || undefined })}><option value="">Select project</option>{m.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Fld>
+        <Fld label="Budget up to" full><Chips opts={BUDGETS} value={v.budget} onChange={x => setV({ ...v, budget: x ?? undefined })} /></Fld><Fld label="Interested in" full><Chips opts={INTEREST.map(x => [x, x])} value={v.interest} onChange={x => setV({ ...v, interest: x ?? undefined })} /></Fld></div>
+      <div className="crm-sect">Other details</div>
+      <div className="form"><Fld label="Visited by" req><select value={v.by_user ?? ''} onChange={x => setV({ ...v, by_user: Number(x.target.value) || undefined })}>{m.staff.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}{!m.staff.some((s: any) => s.id === me?.user_id) && <option value={me?.user_id}>Me</option>}</select></Fld>
+        <Fld label="Source" req err={e('source')}><select disabled={!!v.lead_id} value={v.source ?? ''} onChange={x => setV({ ...v, source: x.target.value || undefined })}><option value="">Please select source</option>{m.sources.map((s: string) => <option key={s}>{s}</option>)}</select></Fld>
+        <Fld label="Follow-up status" req err={e('status')}><select value={v.status} onChange={x => setV({ ...v, status: x.target.value })}>{m.visit_statuses.filter((s: string) => s !== 'cancelled').map((s: string) => <option key={s} value={s}>{ST_LABEL[s]}</option>)}</select></Fld>
+        <Fld label="Next follow-up date" req err={e('next_followup_at')}><input type="datetime-local" value={v.next} onChange={x => setV({ ...v, next: x.target.value })} /></Fld>
+        <Fld label="Remark" req err={e('remark')} full><textarea value={v.remark ?? ''} onChange={x => setV({ ...v, remark: x.target.value })} /></Fld></div></>}
+  </Modal>;
+}
+
+/* ============================================================ booking & receipt */
+export function BookModal({ lead, unit, onClose, onDone }: { lead?: any; unit?: any; onClose: () => void; onDone: () => void }) {
+  const meta = useMeta(); const m = meta.data; const [pid, setPid] = useState<number | null>(unit?.project_id ?? lead?.project_id ?? null); const units = useLoad<any[]>(pid ? `/crm/projects/${pid}/units` : null, [pid]);
+  const [v, setV] = useState<any>({ unit_id: unit?.id, lead_id: lead?.id, buyer_name: lead?.name ?? '', phone: lead?.phone ?? '', plan: 'Construction linked', mode: 'RTGS', discount: 0, booking_amount: '' }); const [err, setErr] = useState<any>(null);
+  const u = units.data?.find(x => x.id === v.unit_id); const price = Number(v.price || u?.rate || 0);
+  return <Modal size="lg" title="New booking" onClose={onClose} footer={<button className="btn primary" onClick={async () => { try { await post('/crm/bookings', { ...v, price: v.price || undefined, booking_amount: Number(v.booking_amount) || undefined, discount: Number(v.discount) || 0, partner_id: v.partner_id || undefined, loan_bank: v.loan_bank || undefined }); onDone(); } catch (e) { setErr(e); } }}><I.BadgeCheck size={15} />Confirm booking</button>}>
+    <ErrorBox e={err} />{m && <div className="form">
+      <Fld label="Project" req><select value={pid ?? ''} onChange={e => { setPid(Number(e.target.value) || null); setV({ ...v, unit_id: undefined }); }}><option value="">—</option>{m.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Fld>
+      <Fld label="Unit" req><select value={v.unit_id ?? ''} onChange={e => setV({ ...v, unit_id: Number(e.target.value) || undefined })}><option value="">—</option>{units.data?.filter(x => ['available', 'hold'].includes(x.status) || x.id === unit?.id).map(x => <option key={x.id} value={x.id}>{x.label} · {x.config ?? ''} · {x.rate ? cr(x.rate) : 'no price'}{x.status === 'hold' ? ' (hold)' : ''}</option>)}</select></Fld>
+      <Fld label="Buyer name" req><input value={v.buyer_name} onChange={e => setV({ ...v, buyer_name: e.target.value })} /></Fld><Fld label="Mobile" req><input value={v.phone} onChange={e => setV({ ...v, phone: e.target.value })} /></Fld>
+      <Fld label="Price (₹)"><input type="number" placeholder={u?.rate ? String(u.rate) : ''} value={v.price ?? ''} onChange={e => setV({ ...v, price: Number(e.target.value) || undefined })} /></Fld><Fld label="Discount (₹)"><input type="number" value={v.discount} onChange={e => setV({ ...v, discount: e.target.value })} /></Fld>
+      <Fld label="Payment plan"><select value={v.plan} onChange={e => setV({ ...v, plan: e.target.value })}>{['Construction linked', 'Down payment', 'EMI', 'Custom'].map(x => <option key={x}>{x}</option>)}</select></Fld>
+      <Fld label="Channel partner"><select value={v.partner_id ?? ''} onChange={e => setV({ ...v, partner_id: Number(e.target.value) || undefined })}><option value="">Direct</option>{m.partners.map((p: any) => <option key={p.id} value={p.id}>{p.name} ({p.commission_pct}%)</option>)}</select></Fld>
+      <Fld label="Booking amount received (₹)"><input type="number" value={v.booking_amount} onChange={e => setV({ ...v, booking_amount: e.target.value })} /></Fld><Fld label="Mode"><select value={v.mode} onChange={e => setV({ ...v, mode: e.target.value })}>{m.pay_modes.map((x: string) => <option key={x}>{x}</option>)}</select></Fld>
+      <Fld label="Home-loan bank"><input value={v.loan_bank ?? ''} onChange={e => setV({ ...v, loan_bank: e.target.value })} placeholder="Self funded" /></Fld><Fld label="Loan amount (₹)"><input type="number" value={v.loan_amount ?? ''} onChange={e => setV({ ...v, loan_amount: Number(e.target.value) || undefined })} /></Fld>
+      <div className="fld full"><div className="note">Net price: <b>{inr(Math.max(0, price - Number(v.discount || 0)))}</b></div></div></div>}
+  </Modal>;
+}
+
+export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged?: () => void }) {
+  const B = useLoad<any>(`/crm/bookings/${id}`); const meta = useMeta(); const toast = useToast(); const [r, setR] = useState<any>(null); const [err, setErr] = useState<any>(null); const b = B.data; const m = meta.data;
+  if (!b) return <Modal title="Booking" onClose={onClose}><div className="empty">Loading…</div></Modal>;
+  const bal = b.net - b.received;
+  return <Modal size="lg" title={`Booking #${b.id} – ${b.buyer_name}`} onClose={onClose}>
+    <div className="grid g3 mb"><Stat icon={<I.IndianRupee size={18} />} label="Net price" value={cr(b.net)} /><Stat icon={<I.Wallet size={18} />} label="Received" value={cr(b.received)} color="var(--c-success)" /><Stat icon={<I.Hourglass size={18} />} label="Balance" value={cr(bal)} color={bal > 0 ? 'var(--c-warning)' : 'var(--c-success)'} /></div>
+    <div className="progress mb"><div style={{ width: `${Math.min(100, b.received / b.net * 100)}%`, background: 'var(--c-success)' }} /></div>
+    {[['Unit', `${b.project} · ${b.unit} · ${b.config ?? ''} ${b.area_sqft ? b.area_sqft + ' sq ft' : ''}`], ['Booked on', fmtDate(b.booked_on)], ['Price / discount', `${inr(b.price)} − ${inr(b.discount)}`], ['Plan', b.plan], ['Sales person', b.owner_name], ['Channel partner', b.partner ? `${b.partner} (${b.commission_pct}%)` : 'Direct'], ['Mobile', b.phone], ['Construction', `${b.progress_pct ?? 0}%`]].map(([k, v]) => <div key={k} className="kv"><span className="muted">{k}</span><b>{v}</b></div>)}
+    <div className="kv"><span className="muted">Home loan</span><span className="row">{b.loan_bank ? <>{b.loan_bank} · {cr(b.loan_amount)}<select value={b.loan_status ?? 'docs_pending'} onChange={async e => { await patch(`/crm/bookings/${id}`, { loan_status: e.target.value }); B.reload(); }}>{['docs_pending', 'in_process', 'sanctioned', 'disbursed'].map(x => <option key={x} value={x}>{x.replace('_', ' ')}</option>)}</select></> : 'Self funded'}</span></div>
+    <h3>Receipts</h3><ErrorBox e={err} />
+    {b.receipts.map((x: any) => <div key={x.id} className="kv"><span>{x.receipt_no} · {fmtDate(x.paid_on)} · {x.mode}{x.reference ? ' · ' + x.reference : ''}</span><b>{inr(x.amount)}</b></div>)}{!b.receipts.length && <div className="muted">No payment yet</div>}
+    {m?.me.receipts && b.status === 'active' && (r ? <div className="card card-in mt"><div className="form"><Fld label="Date" req><input type="date" value={r.paid_on} onChange={e => setR({ ...r, paid_on: e.target.value })} /></Fld><Fld label="Amount (₹)" req><input type="number" value={r.amount} onChange={e => setR({ ...r, amount: e.target.value })} /></Fld>
+      <Fld label="Mode" req><select value={r.mode} onChange={e => setR({ ...r, mode: e.target.value })}>{m.pay_modes.map((x: string) => <option key={x}>{x}</option>)}</select></Fld><Fld label="UTR / cheque no."><input value={r.reference ?? ''} onChange={e => setR({ ...r, reference: e.target.value })} /></Fld></div>
+      <div className="row mt"><button className="btn primary" onClick={async () => { try { await post(`/crm/bookings/${id}/receipts`, { ...r, amount: Number(r.amount) }); toast('Payment recorded'); setR(null); setErr(null); B.reload(); onChanged?.(); } catch (e) { setErr(e); } }}>Save receipt</button><button className="btn" onClick={() => setR(null)}>Cancel</button></div></div>
+      : <button className="btn primary mt" onClick={() => setR({ paid_on: new Date().toISOString().slice(0, 10), amount: bal > 0 ? bal : '', mode: 'RTGS' })}><I.Plus size={14} />Record payment</button>)}
+    <div className="row mt"><button className="btn" onClick={() => window.print()}><I.Printer size={14} />Print</button>{m?.me.all && b.status === 'active' && <button className="btn right" style={{ color: 'var(--c-danger)' }} onClick={async () => { const why = prompt('Reason for cancelling this booking?'); if (!why) return; try { await post(`/crm/bookings/${id}/cancel`, { reason: why }); toast('Booking cancelled – unit is free again'); onChanged?.(); onClose(); } catch (e) { setErr(e); } }}>Cancel booking</button>}</div>
+  </Modal>;
+}
+
+/* ============================================================ pages */
+export function CrmDashboard() {
+  const D = useLoad<any>('/crm/dashboard'); const meta = useMeta(); const [lead, setLead] = useState<number | null>(null); const [visit, setVisit] = useState(false); const [nl, setNl] = useState(false); const d = D.data;
+  const go = (h: string) => { location.href = h; };
+  return <>
+    <PageHead title="Sales CRM" sub="Pre-sales → Sales → Post-sales · leads from Facebook, Instagram, WhatsApp, website & portals">
+      <button className="btn" onClick={() => setVisit(true)}><I.MapPin size={15} />Add site visit</button><button className="btn primary" onClick={() => setNl(true)}><I.UserPlus size={15} />New lead</button></PageHead>
+    {!d ? <div className="empty">{D.error ? <ErrorBox e={D.error} /> : 'Loading…'}</div> : <>
+      <div className="crm-hero rise"><div><small>Today</small><h2>{d.leads.followups_today + d.visits.today} things to do</h2><div className="row wrap" style={{ gap: 8 }}>
+        <span onClick={() => go('/crm/visits/')}>📍 <b>{d.visits.today}</b> site visits</span><span onClick={() => go('/crm/leads/?tab=today')}>⟳ <b>{d.leads.followups_today}</b> follow-ups</span><span onClick={() => go('/crm/leads/?tab=pending')}>⏰ <b>{d.leads.followups_pending}</b> missed</span><span onClick={() => go('/crm/leads/?status=new')}>✨ <b>{d.leads.fresh}</b> fresh leads</span></div></div>
+        {meta.data?.me.telecall && <a className="btn primary" href="/crm/telecall/"><I.Headphones size={15} />Start calling</a>}</div>
+      <div className="grid g4 mt">
+        <Stat icon={<I.Sparkles size={18} />} label="New leads (7 days)" value={d.leads.new_7d} sub={`${d.leads.open} open · ${d.leads.total} total`} color="#2563eb" onClick={() => go('/crm/leads/')} />
+        <Stat icon={<I.MapPin size={18} />} label="Site visits (30 days)" value={d.visits.done_30d} sub={`${d.visits.pending} not updated`} color="#E4773C" onClick={() => go('/crm/visits/')} />
+        <Stat icon={<I.BadgeCheck size={18} />} label="Bookings (30 days)" value={d.bookings.bookings_30d} sub={`${cr(d.bookings.value_30d)} sale value`} color="#16a34a" onClick={() => go('/crm/bookings/')} />
+        <Stat icon={<I.Wallet size={18} />} label="Collected (30 days)" value={cr(d.bookings.collected_30d)} sub={`${d.bookings.bookings} active bookings`} color="#7c3aed" />
+      </div>
+      <div className="grid g3 mt">
+        <div className="card"><div className="card-h"><h3>🔥 Call first (lead score)</h3></div><div className="card-b">{d.hot.map((l: any) => <div key={l.id} className="kv click" style={{ cursor: 'pointer' }} onClick={() => setLead(l.id)}><span><b>{l.name}</b><br /><span className="muted small">{l.project ?? '—'} · {ST_LABEL[l.status]}</span></span><Score v={l.score} /></div>)}{!d.hot.length && <div className="muted">No open leads</div>}</div></div>
+        <div className="card"><div className="card-h"><h3>Lead sources</h3></div><div className="card-b">{d.sources.map((s: any) => <div key={s.source} className="crm-bar"><span>{s.source}</span><div><i style={{ width: `${s.n / Math.max(1, d.sources[0].n) * 100}%` }} /></div><b>{s.n}<small className="muted"> / {s.booked}✓</small></b></div>)}{!d.sources.length && <div className="muted">No leads yet – connect Facebook / website in Lead sources</div>}</div></div>
+        <div className="card"><div className="card-h"><h3>Funnel</h3></div><div className="card-b crm-funnel">{['new', 'in_followup', 'ready_to_visit', 'visit_done', 'negotiation', 'booked'].map((s, i) => { const n = d.funnel.find((f: any) => f.status === s)?.n ?? 0; return <div key={s} style={{ width: `${100 - i * 11}%` }}><span>{ST_LABEL[s]}</span><b>{n}</b></div>; })}</div></div>
+      </div>
+      {d.units.length > 0 && <div className="card mt"><div className="card-h"><h3>Inventory</h3><a className="btn sm right" href="/crm/inventory/">Open</a></div><div className="card-b">{d.units.map((p: any) => <div key={p.id} className="crm-bar wide"><span>{p.name}</span><div className="stack"><i className="sold" style={{ width: `${p.sold / p.total * 100}%` }} /><i className="booked" style={{ width: `${p.booked / p.total * 100}%` }} /><i className="hold" style={{ width: `${p.hold / p.total * 100}%` }} /><i className="avail" style={{ width: `${p.available / p.total * 100}%` }} /></div><b>{p.available} free</b></div>)}</div></div>}
+      {d.team.length > 0 && <div className="card mt"><div className="card-h"><h3>Team – last 30 days</h3></div><DataTable rows={d.team} search={false} cols={[{ key: 'name', label: 'Name', render: r => <b>{r.name}</b> }, { key: 'open', label: 'Open leads', num: true }, { key: 'calls', label: 'Calls', num: true }, { key: 'visits', label: 'Visits', num: true }, { key: 'bookings', label: 'Bookings', num: true }]} /></div>}
+    </>}
+    {lead && <LeadModal id={lead} onClose={() => setLead(null)} onChanged={D.reload} />}{visit && <VisitForm onClose={() => setVisit(false)} onDone={() => { setVisit(false); D.reload(); }} />}{nl && <NewLead onClose={() => setNl(false)} onDone={() => { setNl(false); D.reload(); }} />}
+  </>;
+}
+
+export function CrmLeads() {
+  const meta = useMeta(); const m = meta.data; const toast = useToast();
+  const [f, setF] = useState<any>(() => { if (typeof window === 'undefined') return { tab: 'open' }; const p = new URLSearchParams(location.search); return { tab: p.get('tab') ?? (p.get('status') ? '' : 'open'), status: p.get('status') ?? '' }; });
+  const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v).map(([k, v]) => [k, String(v)])).toString();
+  const L = useLoad<any[]>(`/crm/leads?${qs}`, [qs]); const [lead, setLead] = useState<number | null>(null); const [nl, setNl] = useState(false); const [imp, setImp] = useState(false);
+  return <>
+    <PageHead title="Leads" sub="Highest score first – call those first. Click a lead for history, call, follow-up, site visit and booking.">
+      {m?.me.all && <button className="btn" onClick={() => setImp(true)}><I.Upload size={15} />Import Excel</button>}<button className="btn primary" onClick={() => setNl(true)}><I.UserPlus size={15} />New lead</button></PageHead>
+    <Tabs tabs={[['open', 'Open'], ['today', 'Today follow-ups'], ['pending', 'Pending follow-ups'], ['today_visit', 'Today visit'], ['pending_visit', 'Pending visit'], ['', 'All']]} value={f.tab ?? ''} onChange={t => setF({ ...f, tab: t })} />
+    <div className="card"><DataTable rows={L.data} loading={L.loading} exportName="leads" onRow={r => setLead(r.id)}
+      filters={m && <><select value={f.status ?? ''} onChange={e => setF({ ...f, status: e.target.value })}><option value="">All status</option>{m.statuses.map((s: string) => <option key={s} value={s}>{ST_LABEL[s]}</option>)}</select>
+        <select value={f.source ?? ''} onChange={e => setF({ ...f, source: e.target.value })}><option value="">All sources</option>{m.sources.map((s: string) => <option key={s}>{s}</option>)}</select>
+        <select value={f.project_id ?? ''} onChange={e => setF({ ...f, project_id: e.target.value })}><option value="">All projects</option>{m.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+        {m.me.all && <select value={f.owner ?? ''} onChange={e => setF({ ...f, owner: e.target.value })}><option value="">Everyone</option><option value="none">Not assigned</option>{m.staff.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}</>}
+      cols={[{ key: 'score', label: 'Score', num: true, render: r => <Score v={r.score} /> }, { key: 'name', label: 'Lead', render: r => <div><b>{r.name}</b><div className="small muted">#{r.id} · {r.phone}</div></div> },
+        { key: 'project', label: 'Project' }, { key: 'source', label: 'Source', render: r => <>{r.source}{r.partner ? <div className="small muted">{r.partner}</div> : null}</> }, { key: 'budget', label: 'Budget', num: true, render: r => r.budget ? cr(r.budget) : '—' },
+        { key: 'status', label: 'Status', render: r => <St s={r.status} /> }, { key: 'owner_name', label: 'Assigned to' },
+        { key: 'next_followup_at', label: 'Next follow-up', render: r => r.next_followup_at && !['booked', 'lost'].includes(r.status) ? <span style={{ color: new Date(r.next_followup_at) < new Date() ? 'var(--c-danger)' : undefined, fontWeight: 600 }}>{fmtDT(r.next_followup_at)}</span> : '—' },
+        { key: 'a', label: '', sort: false, render: r => <a className="iconbtn" href={tel(r.phone)} onClick={e => e.stopPropagation()} title="Call"><I.Phone size={14} /></a> }]} /></div>
+    {lead && <LeadModal id={lead} onClose={() => setLead(null)} onChanged={L.reload} />}{nl && <NewLead onClose={() => setNl(false)} onDone={l => { setNl(false); toast(`Lead #${l.id} added`); L.reload(); }} />}
+    {imp && <ImportLeads onClose={() => setImp(false)} onDone={() => L.reload()} />}
+  </>;
+}
+function ImportLeads({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const meta = useMeta(); const [file, setFile] = useState<File | null>(null); const [src, setSrc] = useState('99acres'); const [res, setRes] = useState<any>(null); const [err, setErr] = useState<any>(null);
+  return <Modal title="Import leads from Excel / CSV" onClose={onClose} footer={<button className="btn primary" disabled={!file} onClick={async () => { try { setRes(await upload('/crm/leads/import', file!, { source: src })); onDone(); } catch (e) { setErr(e); } }}>Import</button>}>
+    <p className="muted">Columns: <b>Name, Mobile</b> (needed), Email, City, Project, Budget, Source, Remark. A mobile number already in the CRM is not added again – the enquiry is noted on the existing lead.</p><ErrorBox e={err} />
+    <div className="form"><Fld label="File (.xlsx or .csv)" req><input type="file" accept=".xlsx,.csv" onChange={e => setFile(e.target.files?.[0] ?? null)} /></Fld><Fld label="Source if not in the file"><select value={src} onChange={e => setSrc(e.target.value)}>{meta.data?.sources.map((s: string) => <option key={s}>{s}</option>)}</select></Fld></div>
+    {res && <div className="note mt">Added <b>{res.added}</b> · already there <b>{res.duplicates}</b> · rows {res.total}{res.errors.length > 0 && <ul>{res.errors.map((e: string) => <li key={e}>{e}</li>)}</ul>}</div>}
+  </Modal>;
+}
+
+export function CrmTelecall() {
+  const Q = useLoad<any[]>('/crm/telecall/queue'); const S = useLoad<any>('/crm/telecall/stats'); const toast = useToast(); const [state, setState] = useState<'idle' | 'calling' | 'dispo'>('idle'); const [t0, setT0] = useState(0); const [sec, setSec] = useState(0); const [visitAt, setVisitAt] = useState(localDT(new Date(Date.now() + 2 * 864e5))); const [err, setErr] = useState<any>(null); const [lead, setLead] = useState<number | null>(null);
+  useEffect(() => { if (state !== 'calling') return; const i = setInterval(() => setSec(Math.floor((Date.now() - t0) / 1000)), 500); return () => clearInterval(i); }, [state, t0]);
+  const l = Q.data?.[0]; const s = S.data;
+  const dispo = async (outcome: string) => { try { await post(`/crm/leads/${l.id}/call`, { outcome, duration_sec: outcome === 'not_reachable' ? 0 : Math.max(sec, 15), visit_at: outcome === 'interested' ? iso(visitAt) : undefined }); toast({ interested: 'Site visit fixed – sales person informed', callback: 'Call-back set for tomorrow', not_reachable: 'Will come back in 4 hours', not_interested: 'Marked not interested', connected: 'Saved', wrong_number: 'Marked wrong number' }[outcome] as string); setState('idle'); setSec(0); setErr(null); Q.reload(); S.reload(); } catch (e) { setErr(e); } };
+  return <>
+    <PageHead title="Telecalling" sub="New leads and due follow-ups, best first. Call → choose what happened → next lead comes automatically." />
+    <ErrorBox e={err} />
+    {!Q.data ? <div className="empty">Loading…</div> : !l ? <div className="card empty" style={{ padding: 50 }}><div style={{ fontSize: 44 }}>🎉</div><b>Queue finished</b><p className="muted">No more leads to call right now.</p></div> :
+      <div className="crm-tele">
+        <div className="card card-in rise" key={l.id}><div className="row"><div className="avatar lg">{l.name.split(' ').map((x: string) => x[0]).slice(0, 2).join('')}</div><div><h2 style={{ margin: 0 }}>{l.name}</h2><span className="muted">#{l.id} · {l.source} · <St s={l.status} /></span></div><span className="right"><Score v={l.score} /></span></div>
+          <div className="grid g2 mt">{[['Project', l.project], ['Interested in', l.interest], ['Budget', l.budget ? cr(l.budget) : null], ['Assigned to', l.owner_name]].map(([k, v]) => <div key={k}><div className="small muted">{k}</div><b>{v || '—'}</b></div>)}</div>
+          <div className="crm-script mt"><b>Script</b><br />“Namaste {l.name.split(' ')[0]} ji, main Shree Deshik Infra se bol raha / rahi hoon. Aapne {l.source} par {l.project ?? 'hamare project'} ke baare mein poocha tha. Kya aap is Sunday site visit kar sakte hain?”</div>
+          {l.last_note && <p className="small muted">Last: {l.last_note}</p>}<button className="link-btn small" onClick={() => setLead(l.id)}>Open full lead →</button></div>
+        <div className="card card-in crm-dialer"><div className="num">{l.phone.replace(/(\d{5})(\d{5})/, '$1 $2')}</div><div className="muted">{state === 'calling' ? `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}` : state === 'dispo' ? 'Call ended' : 'Ready'}</div>
+          {state === 'idle' && <><a className="dial" href={tel(l.phone)} onClick={() => { setState('calling'); setT0(Date.now()); }}><I.Phone size={30} /></a><button className="btn sm" onClick={() => dispo('not_reachable')}>Skip – not reachable</button></>}
+          {state === 'calling' && <button className="dial end" onClick={() => setState('dispo')}><I.PhoneOff size={28} /></button>}
+          {state === 'dispo' && <div className="crm-dispo">{[['interested', '✅ Interested – fix site visit'], ['callback', '⏰ Call back tomorrow'], ['connected', '💬 Talked – keep following'], ['not_reachable', '📵 Not reachable'], ['not_interested', '✖ Not interested'], ['wrong_number', '☒ Wrong number']].map(([k, t]) => <button key={k} onClick={() => dispo(k)}>{t}</button>)}
+            <label className="small muted">Site visit on <input type="datetime-local" value={visitAt} onChange={e => setVisitAt(e.target.value)} /></label></div>}</div>
+        <div className="card card-in"><h3 style={{ marginTop: 0 }}>Today</h3>{s && <div className="grid g2">{[['Calls', s.calls], ['Connected', s.connected], ['Interested', s.interested], ['Talk time', `${Math.round(s.talk_sec / 60)} min`]].map(([k, v]) => <div key={k as string} className="crm-mini"><b>{v}</b><span>{k}</span></div>)}</div>}
+          <h3>Next in queue <Badge c="b-orange">{Q.data.length}</Badge></h3>{Q.data.slice(1, 8).map(x => <div key={x.id} className="kv"><span><b>{x.name}</b><br /><span className="small muted">{x.project ?? '—'} · {ST_LABEL[x.status]}</span></span><Score v={x.score} /></div>)}</div>
+      </div>}
+    {lead && <LeadModal id={lead} onClose={() => setLead(null)} onChanged={Q.reload} />}
+  </>;
+}
+
+export function CrmVisits() {
+  const [tab, setTab] = useState('upcoming'); const V = useLoad<any[]>(`/crm/visits?tab=${tab}`, [tab]); const toast = useToast(); const [add, setAdd] = useState(false); const [lead, setLead] = useState<number | null>(null);
+  const mark = async (id: number, status: string) => { const remark = prompt('Remark (what did the customer say?)') ?? undefined; await patch(`/crm/visits/${id}`, { status, remark }); toast('Visit updated'); V.reload(); };
+  return <><PageHead title="Site visits" sub="Upcoming visits get a reminder 1 hour before. Mark each visit after it happens."><button className="btn primary" onClick={() => setAdd(true)}><I.Plus size={15} />Add New Site Visit</button></PageHead>
+    <Tabs tabs={[['upcoming', 'Upcoming'], ['today', 'Today'], ['pending', 'Not updated'], ['', 'All visits']]} value={tab} onChange={setTab} />
+    <div className="card"><DataTable rows={V.data} loading={V.loading} exportName="site-visits" onRow={r => setLead(r.lead_id)} cols={[{ key: 'visit_at', label: 'When', render: r => <b>{fmtDT(r.visit_at)}</b> }, { key: 'lead_name', label: 'Customer', render: r => <div><b>{r.lead_name}</b><div className="small muted">{r.phone} · {r.source}</div></div> }, { key: 'project', label: 'Project' }, { key: 'by_name', label: 'Visited by' },
+      { key: 'status', label: 'Status', render: r => <St s={r.status} /> }, { key: 'remark', label: 'Remark' },
+      { key: 'a', label: '', sort: false, render: r => r.status === 'scheduled' ? <div className="row" onClick={e => e.stopPropagation()}><button className="btn sm" style={{ color: 'var(--c-success)' }} onClick={() => mark(r.id, 'done_good')}>Done – good</button><button className="btn sm" onClick={() => mark(r.id, 'warm')}>Warm</button><button className="btn sm" onClick={() => mark(r.id, 'cold')}>Cold</button></div> : null }]} /></div>
+    {add && <VisitForm onClose={() => setAdd(false)} onDone={() => { setAdd(false); toast('Site visit saved'); V.reload(); }} />}{lead && <LeadModal id={lead} onClose={() => setLead(null)} onChanged={V.reload} />}
+  </>;
+}
+
+export function CrmInventory() {
+  const P = useLoad<any[]>('/crm/projects'); const meta = useMeta(); const m = meta.data; const toast = useToast(); const [type, setType] = useState(''); const [pid, setPid] = useState<number | null>(null); const [fs, setFs] = useState(''); const [face, setFace] = useState('');
+  const projs = (P.data ?? []).filter(p => !type || p.crm_type === type); const cur = projs.find(p => p.id === pid) ?? projs[0]; const U = useLoad<any[]>(cur ? `/crm/projects/${cur.id}/units` : null, [cur?.id]);
+  const [unit, setUnit] = useState<any>(null); const [book, setBook] = useState<any>(null); const [setup, setSetup] = useState(false);
+  const units = (U.data ?? []).filter(u => (!fs || u.status === fs) && (!face || u.facing === face)); const floors = [...new Set(units.map(u => u.floor).filter(x => x != null))].sort((a, b) => b - a);
+  const act = async (b: any, msg: string) => { try { await patch(`/crm/units/${unit.id}`, b); toast(msg); setUnit(null); U.reload(); P.reload(); } catch (e: any) { toast(e.message, true); } };
+  const cell = (u: any) => <button key={u.id} className={`crm-unit ${u.status}`} onClick={() => setUnit(u)} title={`${u.config ?? ''} ${u.area_sqft ?? ''} sq ft ${u.facing ?? ''}`}>{u.label}<small>{u.rate ? cr(u.rate) : u.area_sqft ? u.area_sqft + ' ft²' : ''}</small></button>;
+  return <><PageHead title="Projects & inventory" sub="Live unit status for every project. Tap a unit to hold, book or see the buyer.">{m?.me.manage_inventory && <button className="btn" onClick={() => setSetup(true)}><I.Settings2 size={15} />Projects & units setup</button>}</PageHead>
+    <div className="crm-types">{Object.entries(PT).map(([k, [n, ic]]) => { const c = (P.data ?? []).filter(p => p.crm_type === k).length; return <button key={k} className={type === k ? 'on' : ''} onClick={() => { setType(type === k ? '' : k); setPid(null); }}><span>{ic}</span>{n}<small>{c ? `${c} project${c > 1 ? 's' : ''}` : '—'}</small></button>; })}</div>
+    {!projs.length ? <div className="card empty" style={{ padding: 40 }}>No project for sale yet.{m?.me.manage_inventory ? ' Press “Projects & units setup” to add units.' : ''}</div> : <div className="card">
+      <div className="toolbar"><select value={cur?.id ?? ''} onChange={e => setPid(Number(e.target.value))}>{projs.map(p => <option key={p.id} value={p.id}>{p.name}{p.location ? ' – ' + p.location : ''}</option>)}</select>
+        <select value={fs} onChange={e => setFs(e.target.value)}><option value="">All units</option>{['available', 'hold', 'booked', 'sold', 'blocked'].map(s => <option key={s} value={s}>{ST_LABEL[s]}</option>)}</select>
+        <select value={face} onChange={e => setFace(e.target.value)}><option value="">All facing</option>{['East', 'West', 'North', 'South'].map(s => <option key={s}>{s}</option>)}</select>
+        {cur && <span className="crm-legend right">{['available', 'hold', 'booked', 'sold', 'blocked'].map(s => <span key={s}><i className={s} />{ST_LABEL[s]} {cur[s]}</span>)}</span>}</div>
+      <div className="card-b">{U.loading && !U.data ? 'Loading…' : floors.length && !fs ? floors.map(f => <div key={f}><div className="crm-floor">Floor {f}</div><div className="crm-units">{units.filter(u => u.floor === f).map(cell)}</div></div>).concat(units.some(u => u.floor == null) ? [<div key="x" className="crm-units mt">{units.filter(u => u.floor == null).map(cell)}</div>] : []) : <div className="crm-units">{units.map(cell)}</div>}
+        {cur && <div className="muted small mt">{cur.total} units · {cur.progress_pct}% construction · from {cur.price_from ? cr(cur.price_from) : '—'}</div>}</div></div>}
+    {unit && <Modal title={`${cur?.name} · ${unit.label}`} onClose={() => setUnit(null)}>
+      {[['Status', <St key="s" s={unit.status} />], ['Type', unit.config], ['Area', unit.area_sqft ? `${unit.area_sqft} sq ft` : null], ['Facing', unit.facing], ['Price', unit.rate ? inr(unit.rate) : null], ['Rate / sq ft', unit.rate && unit.area_sqft ? inr(Math.round(unit.rate / unit.area_sqft)) : null], ['Buyer', unit.buyer_name], ['On hold by', unit.hold_by_name ? `${unit.hold_by_name} till ${fmtDT(unit.hold_until)}` : null]].map(([k, v]: any) => v ? <div key={k} className="kv"><span className="muted">{k}</span><b>{v}</b></div> : null)}
+      <div className="row wrap mt">{['available', 'hold'].includes(unit.status) && m?.me.bookings && <button className="btn primary" onClick={() => { setBook({ ...unit, project_id: cur.id }); setUnit(null); }}><I.BadgeCheck size={14} />Book</button>}
+        {unit.status === 'available' && <button className="btn" onClick={() => act({ status: 'hold', hold_hours: 48 }, 'On hold for 48 hours')}>Hold 48 h</button>}
+        {['hold', 'blocked'].includes(unit.status) && <button className="btn" onClick={() => act({ status: 'available' }, 'Released')}>Release</button>}
+        {unit.status === 'booked' && m?.me.manage_inventory && <button className="btn" onClick={() => act({ status: 'sold' }, 'Marked sold (sale deed done)')}>Mark sold</button>}
+        {unit.status === 'available' && m?.me.manage_inventory && <button className="btn" onClick={() => act({ status: 'blocked' }, 'Blocked')}>Block</button>}
+        {m?.me.manage_inventory && <button className="btn" onClick={() => { const r = prompt('New price (₹)', String(unit.rate ?? '')); if (r && Number(r) > 0) act({ rate: Number(r) }, 'Price updated'); }}>Change price</button>}
+        <a className="btn" href={wa('', `${cur?.name} – unit ${unit.label}: ${unit.config ?? ''}, ${unit.area_sqft ?? ''} sq ft, ${unit.facing ?? ''} facing, ₹${Number(unit.rate || 0).toLocaleString('en-IN')}`)} target="_blank" rel="noreferrer">Share on WhatsApp</a></div></Modal>}
+    {book && <BookModal unit={book} onClose={() => setBook(null)} onDone={() => { setBook(null); toast('Booked 🎉'); U.reload(); P.reload(); }} />}
+    {setup && <InventorySetup onClose={() => { setSetup(false); P.reload(); U.reload(); meta.reload(); }} />}
+  </>;
+}
+function InventorySetup({ onClose }: { onClose: () => void }) {
+  const A = useLoad<any[]>('/crm/all-projects'); const toast = useToast(); const [pid, setPid] = useState<number | null>(null); const [b, setB] = useState<any>({ prefix: '', from: 1, to: 10 }); const [err, setErr] = useState<any>(null);
+  const p = A.data?.find(x => x.id === pid);
+  return <Modal size="lg" title="Projects & units setup" onClose={onClose}>
+    <ErrorBox e={err} /><div className="fld"><label>Project</label><select value={pid ?? ''} onChange={e => setPid(Number(e.target.value) || null)}><option value="">Choose…</option>{A.data?.map(x => <option key={x.id} value={x.id}>{x.name}{x.for_sale ? ' ✓' : ''}</option>)}</select></div>
+    {p && <><div className="form mt"><Fld label="Type"><select value={p.crm_type ?? ''} onChange={async e => { await patch(`/crm/projects/${p.id}`, { crm_type: e.target.value || null }); A.reload(); }}><option value="">—</option>{Object.entries(PT).map(([k, [n]]) => <option key={k} value={k}>{n}</option>)}</select></Fld>
+      <Fld label="Location"><input defaultValue={p.location ?? ''} onBlur={async e => { await patch(`/crm/projects/${p.id}`, { location: e.target.value }); A.reload(); }} /></Fld>
+      <Fld label="Construction done (%)"><input type="number" min={0} max={100} defaultValue={p.progress_pct} onBlur={async e => { await patch(`/crm/projects/${p.id}`, { progress_pct: Number(e.target.value) }); A.reload(); }} /></Fld>
+      <Fld label="For sale"><label className="check"><input type="checkbox" checked={p.for_sale} onChange={async e => { await patch(`/crm/projects/${p.id}`, { for_sale: e.target.checked }); A.reload(); }} />Show in CRM</label></Fld></div>
+      <h3>Add units</h3><p className="muted small">Plots / villas: prefix "Plot " from 1 to 51. Flats: floors 5 × from 1 to 8 → 101…508.</p>
+      <div className="form"><Fld label="Prefix"><input value={b.prefix} onChange={e => setB({ ...b, prefix: e.target.value })} placeholder='e.g. "Plot " or "A-"' /></Fld><Fld label="Floors (flats only)"><input type="number" value={b.floors ?? ''} onChange={e => setB({ ...b, floors: Number(e.target.value) || undefined })} /></Fld>
+        <Fld label="From" req><input type="number" value={b.from} onChange={e => setB({ ...b, from: Number(e.target.value) })} /></Fld><Fld label="To" req><input type="number" value={b.to} onChange={e => setB({ ...b, to: Number(e.target.value) })} /></Fld>
+        <Fld label="Type"><input value={b.config ?? ''} onChange={e => setB({ ...b, config: e.target.value })} placeholder="2BHK / 3BHK Villa / Plot" /></Fld><Fld label="Area (sq ft)"><input type="number" value={b.area_sqft ?? ''} onChange={e => setB({ ...b, area_sqft: Number(e.target.value) || undefined })} /></Fld>
+        <Fld label="Price (₹)"><input type="number" value={b.rate ?? ''} onChange={e => setB({ ...b, rate: Number(e.target.value) || undefined })} /></Fld><Fld label="Facing"><select value={b.facing ?? ''} onChange={e => setB({ ...b, facing: e.target.value || undefined })}><option value="">—</option>{['East', 'West', 'North', 'South', 'North-East', 'North-West', 'South-East', 'South-West'].map(x => <option key={x}>{x}</option>)}</select></Fld></div>
+      <button className="btn primary mt" onClick={async () => { try { const r = await post(`/crm/projects/${p.id}/units/bulk`, b); toast(`${r.added} units added${r.skipped ? `, ${r.skipped} already there` : ''}`); setErr(null); A.reload(); } catch (e) { setErr(e); } }}><I.Plus size={14} />Add units</button></>}
+  </Modal>;
+}
+
+export function CrmBookings() {
+  const B = useLoad<any[]>('/crm/bookings'); const [id, setId] = useState<number | null>(null); const rows = B.data ?? [];
+  const net = rows.reduce((s, b) => s + b.net, 0), rec = rows.reduce((s, b) => s + b.received, 0);
+  return <><PageHead title="Bookings & buyers" sub="Every buyer's price, payments and balance. Accounts records payments; the sales person sees his own buyers." />
+    <div className="grid g3 mb"><Stat icon={<I.BadgeCheck size={18} />} label="Active bookings" value={rows.length} /><Stat icon={<I.IndianRupee size={18} />} label="Sale value" value={cr(net)} color="#E4773C" /><Stat icon={<I.Wallet size={18} />} label="Received" value={cr(rec)} sub={`Balance ${cr(net - rec)}`} color="var(--c-success)" /></div>
+    <div className="card"><DataTable rows={B.data} loading={B.loading} exportName="bookings" onRow={r => setId(r.id)} cols={[{ key: 'id', label: '#', num: true }, { key: 'buyer_name', label: 'Buyer', render: r => <div><b>{r.buyer_name}</b><div className="small muted">{r.phone}</div></div> }, { key: 'project', label: 'Unit', render: r => `${r.project} · ${r.unit}` },
+      { key: 'booked_on', label: 'Booked', render: r => fmtDate(r.booked_on) }, { key: 'net', label: 'Net price', num: true, render: r => cr(r.net) }, { key: 'received', label: 'Received', num: true, render: r => cr(r.received) },
+      { key: 'bal', label: 'Balance', num: true, render: r => <b style={{ color: r.net - r.received > 0 ? 'var(--c-warning)' : 'var(--c-success)' }}>{cr(r.net - r.received)}</b> }, { key: 'owner_name', label: 'Sales person' }, { key: 'loan_bank', label: 'Loan', render: r => r.loan_bank ? `${r.loan_bank} · ${(r.loan_status ?? '').replace('_', ' ')}` : '—' }]} /></div>
+    {id && <BookingModal id={id} onClose={() => setId(null)} onChanged={B.reload} />}</>;
+}
+
+export function CrmPartners() {
+  const P = useLoad<any[]>('/crm/partners'); const { can } = useApp(); const toast = useToast(); const [n, setN] = useState<any>(null); const [err, setErr] = useState<any>(null);
+  return <><PageHead title="Channel partners" sub="Brokers who bring buyers – their leads, bookings and commission.">{can('crm.leads.all') && <button className="btn primary" onClick={() => setN({ commission_pct: 1.5 })}><I.Plus size={15} />Add partner</button>}</PageHead>
+    <div className="card"><DataTable rows={P.data} loading={P.loading} cols={[{ key: 'name', label: 'Partner', render: r => <div><b>{r.name}</b><div className="small muted">{r.contact_person ?? ''} {r.phone ?? ''}</div></div> }, { key: 'rera_no', label: 'RERA no.' }, { key: 'commission_pct', label: 'Commission %', num: true },
+      { key: 'leads', label: 'Leads', num: true }, { key: 'bookings', label: 'Bookings', num: true }, { key: 'commission', label: 'Commission earned', num: true, render: r => inr(r.commission) }, { key: 'is_active', label: 'Status', render: r => <Badge s={r.is_active ? 'active' : 'inactive'} /> }]} /></div>
+    {n && <Modal title="Add channel partner" onClose={() => setN(null)} footer={<button className="btn primary" onClick={async () => { try { await post('/crm/partners', n); toast('Partner added'); setN(null); P.reload(); } catch (e) { setErr(e); } }}>Save</button>}><ErrorBox e={err} />
+      <div className="form">{[['name', 'Firm name', true], ['contact_person', 'Contact person'], ['phone', 'Mobile'], ['email', 'Email'], ['rera_no', 'RERA no.']].map(([k, l, r]: any) => <Fld key={k} label={l} req={r}><input value={n[k] ?? ''} onChange={e => setN({ ...n, [k]: e.target.value })} /></Fld>)}
+        <Fld label="Commission %"><input type="number" step="0.25" value={n.commission_pct} onChange={e => setN({ ...n, commission_pct: Number(e.target.value) })} /></Fld></div></Modal>}</>;
+}
+
+/** Lead sources: website form link + embed code, Facebook / Instagram Lead Ads, WhatsApp, counts. */
+export function CrmSources() {
+  const S = useLoad<any>('/crm/sources'); const toast = useToast(); const [f, setF] = useState<any>({}); const [forms, setForms] = useState<any[] | null>(null); const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState(false); const s = S.data;
+  const origin = typeof window === 'undefined' ? '' : (apiBase().startsWith('http') ? apiBase() : location.origin + apiBase());
+  const link = s ? `${origin}/public/crm/form/${s.website_key}` : ''; const hook = `${origin}/public/crm/meta-webhook`;
+  const copy = (t: string) => { navigator.clipboard?.writeText(t).then(() => toast('Copied')); };
+  const save = async (b: any, msg = 'Saved') => { try { S.setData(await put('/crm/sources', b)); setF({}); setErr(null); toast(msg); } catch (e) { setErr(e); } };
+  if (!s) return <><PageHead title="Lead sources" /><div className="empty">{S.error ? <ErrorBox e={S.error} /> : 'Loading…'}</div></>;
+  const Copy = ({ t }: { t: string }) => <div className="crm-copy"><code>{t}</code><button className="btn sm" onClick={() => copy(t)}><I.Copy size={13} />Copy</button></div>;
+  return <><PageHead title="Lead sources" sub="Leads come into the CRM by themselves, are given to a sales person (round-robin) and he gets a notification to call within 15 minutes." /><ErrorBox e={err} />
+    <div className="grid g4 mb">{(s.counts as any[]).slice(0, 8).map(c => <Stat key={c.source} icon={<I.Inbox size={18} />} label={c.source} value={c.n} sub={`${c.week} this week`} />)}</div>
+    <div className="grid g2">
+      <div className="card"><div className="card-h"><h3>🌐 Website & enquiry link</h3></div><div className="card-b">
+        <p><b>1. Enquiry page link</b> – share on WhatsApp status, Instagram bio, SMS, or print as a QR code. Add <code>?src=Instagram</code> to know where it came from.</p><Copy t={link} />
+        <p className="mt"><b>2. Put the form on your website</b> – give this code to the website person:</p><Copy t={`<iframe src="${link}" style="width:100%;max-width:460px;height:560px;border:0"></iframe>`} />
+        <p className="mt small muted"><b>3. For a developer:</b> POST <code>name, phone, email, project, message, source</code> to</p><Copy t={`${origin}/public/crm/lead/${s.website_key}`} />
+        <div className="row mt"><a className="btn sm" href={link} target="_blank" rel="noreferrer"><I.ExternalLink size={13} />Open form</a><button className="btn sm" onClick={() => confirm('Make a new link? The old link and website form will stop working.') && save({ regenerate_website_key: true }, 'New link made')}>New link</button></div></div></div>
+      <div className="card"><div className="card-h"><h3>📘 Facebook & Instagram Lead Ads</h3>{s.has_fb_token ? <Badge c="b-green">connected</Badge> : <Badge c="b-amber">not connected</Badge>}</div><div className="card-b">
+        <p className="small muted">Pasting only the page link is not enough – Facebook gives leads only with a <b>Page access token</b>. Steps: developers.facebook.com → My Apps → Create app (Business) → add “Webhooks” and “Facebook Login for Business” → Graph API Explorer → choose your Page → permissions <code>leads_retrieval, pages_manage_metadata, pages_show_list, pages_read_engagement</code> → Generate token → make it long-lived. Never send the token to anyone on chat – paste it only here.</p>
+        <div className="form"><Fld label="Facebook Page ID"><input value={f.fb_page_id ?? s.fb_page_id ?? ''} onChange={e => setF({ ...f, fb_page_id: e.target.value })} /></Fld>
+          <Fld label={`Page access token ${s.has_fb_token ? '(saved – leave empty to keep)' : ''}`}><input type="password" autoComplete="off" value={f.fb_token ?? ''} onChange={e => setF({ ...f, fb_token: e.target.value })} /></Fld>
+          <Fld label={`App secret ${s.has_app_secret ? '(saved)' : '(recommended)'}`}><input type="password" autoComplete="off" value={f.app_secret ?? ''} onChange={e => setF({ ...f, app_secret: e.target.value })} /></Fld>
+          <Fld label="Lead form IDs (comma separated, empty = all)"><input value={f.forms ?? (s.fb_form_ids ?? []).join(', ')} onChange={e => setF({ ...f, forms: e.target.value })} /></Fld></div>
+        <div className="row wrap mt"><button className="btn primary" onClick={() => save({ fb_page_id: f.fb_page_id ?? s.fb_page_id, fb_token: f.fb_token || undefined, app_secret: f.app_secret || undefined, fb_form_ids: (f.forms ?? (s.fb_form_ids ?? []).join(',')).split(',').map((x: string) => x.trim()).filter(Boolean) })}>Save</button>
+          <button className="btn" disabled={!s.has_fb_token} onClick={async () => { try { setForms(await get('/crm/sources/facebook/forms')); } catch (e) { setErr(e); } }}>Show my lead forms</button>
+          <button className="btn" disabled={!s.has_fb_token || busy} onClick={async () => { setBusy(true); try { const r = await post('/crm/sources/facebook/pull'); toast(`${r.added} new leads, ${r.duplicates} already there`); if (r.errors.length) setErr({ message: r.errors.join(' · ') }); S.reload(); } catch (e) { setErr(e); } setBusy(false); }}><I.Download size={14} />Fetch leads now</button></div>
+        {forms && <div className="mt">{forms.map(x => <div key={x.id} className="kv"><span>{x.name} <span className="muted small">{x.id}</span></span><b>{x.leads_count ?? ''} {x.status}</b></div>)}</div>}
+        <p className="small mt"><b>Instant leads (webhook):</b> in the app → Webhooks → Page → subscribe to <code>leadgen</code> with</p><Copy t={hook} /><Copy t={s.verify_token} />
+      </div></div>
+      <div className="card"><div className="card-h"><h3>💬 WhatsApp</h3></div><div className="card-b">
+        <p className="small muted">Uses the official WhatsApp Business Cloud API (same Meta app). Every new number that messages the company WhatsApp becomes a lead with the message as a note; existing customers' messages are added to their history.</p>
+        <p className="small">Meta app → WhatsApp → Configuration → Webhook: callback URL and verify token below, subscribe to <code>messages</code>.</p><Copy t={hook} /><Copy t={s.verify_token} />
+        <div className="form mt"><Fld label="WhatsApp phone number ID"><input value={f.wa ?? s.wa_phone_number_id ?? ''} onChange={e => setF({ ...f, wa: e.target.value })} /></Fld></div><button className="btn mt" onClick={() => save({ wa_phone_number_id: f.wa ?? s.wa_phone_number_id })}>Save</button>
+        <p className="small muted mt">Click-to-WhatsApp ads (Facebook / Instagram ads with a WhatsApp button) also arrive here.</p></div></div>
+      <div className="card"><div className="card-h"><h3>🏠 99acres, MagicBricks, Housing.com</h3></div><div className="card-b"><p className="small muted">Download the enquiries from the portal as Excel and press <b>Leads → Import Excel</b>. Mobile numbers already in the CRM are not added twice. (Direct portal connection needs their paid API – can be added later.)</p>
+        <label className="check mt"><input type="checkbox" checked={s.auto_assign} onChange={e => save({ auto_assign: e.target.checked })} />Give new leads to sales staff automatically (round-robin)</label></div></div>
+    </div></>;
+}
