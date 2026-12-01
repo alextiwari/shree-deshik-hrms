@@ -13,10 +13,13 @@ export const PERMISSIONS = {
   'purchase.manage': 'Suppliers, purchase orders, bills & payments', 'visitors.manage': 'Reception: visitor entry & check-out', 'meetings.request': 'Request a meeting time with Sir', 'meetings.host': 'Receive meeting requests (Founder / Director)',
   'crm.leads.own': 'Sales CRM: own leads, follow-ups & site visits', 'crm.leads.all': 'Sales CRM: all leads, assign leads to staff', 'crm.telecall': 'Sales CRM: telecalling queue',
   'crm.inventory': 'Sales CRM: projects, units & price list (view)', 'crm.inventory.manage': 'Sales CRM: add units, change prices, hold / block units', 'crm.bookings': 'Sales CRM: bookings & buyer accounts', 'crm.receipts': 'Sales CRM: record buyer payments',
+  'partner.portal': 'Channel partner login: own leads, inventory, bookings & commission', 'customer.portal': 'Customer login: own booking, payments, documents & construction updates',
   'reports.read': 'Reports & exports', 'roles.manage': 'Manage users, roles & permissions', 'settings.manage': 'System settings', 'audit.read': 'Audit logs',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
-const all = Object.keys(PERMISSIONS) as Permission[];
+/** Portal rights belong only to outside logins (channel partners, buyers), never to staff roles. */
+export const PORTAL_PERMS = ['partner.portal', 'customer.portal'];
+const all = (Object.keys(PERMISSIONS) as Permission[]).filter(p => !PORTAL_PERMS.includes(p));
 const OWNER_EXCLUDED: string[] = ['employees.write', 'roles.manage', 'settings.manage', 'salary.edit', 'org.manage', 'branding.manage', 'workflows.manage', 'policies.manage', 'audio.manage'];
 export const SYSTEM_ROLES: Record<string, { name: string; permissions: string[] }> = {
   super_admin: { name: 'Super Admin', permissions: ['*'] },
@@ -33,6 +36,8 @@ export const SYSTEM_ROLES: Record<string, { name: string; permissions: string[] 
   sales_manager: { name: 'Sales Manager', permissions: ['crm.leads.own', 'crm.leads.all', 'crm.telecall', 'crm.inventory', 'crm.inventory.manage', 'crm.bookings', 'reports.read', 'meetings.request'] },
   sales_executive: { name: 'Sales Executive', permissions: ['crm.leads.own', 'crm.inventory', 'crm.bookings'] },
   telecaller: { name: 'Telecaller', permissions: ['crm.leads.own', 'crm.telecall', 'crm.inventory'] },
+  channel_partner: { name: 'Channel Partner', permissions: ['partner.portal'] },
+  customer: { name: 'Customer (buyer)', permissions: ['customer.portal'] },
   employee: { name: 'Employee', permissions: [] },
 };
 /** Roles whose visibility is limited to their own scope (site / department / reports). */

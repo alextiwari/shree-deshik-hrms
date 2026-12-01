@@ -8,6 +8,7 @@ import { Notify } from '../core/notify';
 import { encrypt, decrypt } from '../core/crypto';
 import { AuthUser, Perm, Public, User, can } from '../core/auth';
 import { idParam, pick } from '../core/validate';
+import { buildSchedule, ensureOutsideLogin, loginText } from './crm-lib';
 
 /**
  * Sales CRM (Pre-sales → Sales → Post-sales) inside SDI HRMS.
@@ -401,6 +402,8 @@ export class CrmController {
       const ls = ({ done_good: 'visit_done', warm: 'warm', cold: 'cold', not_interested: 'lost' } as any)[d.status];
       if (ls) await c.query(`UPDATE crm_leads SET status=$2, next_followup_at=CASE WHEN $2='lost' THEN NULL ELSE now() + interval '1 day' END, last_activity_at=now() WHERE id=$1 AND status NOT IN ('booked','negotiation')`, [v.lead_id, ls]);
       await this.act(c, v.lead_id, 'visit', `Site visit – ${d.status.replace(/_/g, ' ')}${d.remark ? ': ' + d.remark : ''}`, u, { visit_id: v.id });
+      const pu = (await c.query(`SELECT u.id, l.name FROM crm_leads l JOIN users u ON u.crm_partner_id=l.partner_id AND u.is_active WHERE l.id=$1`, [v.lead_id])).rows;
+      if (pu.length && d.status !== 'scheduled') await this.notify.send(pu.map((x: any) => x.id), 'Your customer visited the site', `${pu[0].name} – ${d.status.replace(/_/g, ' ')}`, 'crm', undefined, c);
       await this.core.rescore(c, v.lead_id); return { ok: true };
     });
   }
@@ -464,8 +467,8 @@ export class CrmController {
   }
   @Perm('crm.bookings') @Post('crm/bookings') async book(@Body() b: any, @User() u: AuthUser) {
     const d = pick(b, { unit_id: { type: 'int', required: true }, lead_id: 'int', buyer_name: { type: 'string', required: true }, phone: { type: 'string', required: true }, email: 'email', price: { type: 'money', min: 1 }, discount: { type: 'money', min: 0 },
-      booked_on: 'date', plan: { type: 'string', enum: ['Construction linked', 'Down payment', 'EMI', 'Custom'] }, partner_id: 'int', loan_bank: 'string', loan_amount: { type: 'money', min: 0 },
-      booking_amount: { type: 'money', min: 0 }, mode: { type: 'string', enum: PAY_MODES }, reference: 'string', note: 'text' });
+      booked_on: 'date', plan: 'string', partner_id: 'int', loan_bank: 'string', loan_amount: { type: 'money', min: 0 },
+      booking_amount: { type: 'money', min: 0 }, mode: { type: 'string', enum: PAY_MODES }, reference: 'string', note: 'text', plan_id: 'int', create_login: 'bool' });
     if (phone10(d.phone).length !== 10) throw new BadRequestException('Mobile number must have 10 digits');
     if (d.lead_id) await this.lead(u, d.lead_id);
     const r = await this.db.tx(async c => {
@@ -479,8 +482,13 @@ export class CrmController {
         [d.lead_id ?? null, x.id, d.buyer_name, phone10(d.phone), d.email ?? null, price, d.discount ?? 0, d.booked_on ?? null, d.plan ?? 'Construction linked', u.userId, d.partner_id ?? null, d.loan_bank ?? null, d.loan_amount ?? null, d.loan_bank ? 'docs_pending' : null, d.note ?? null, u.userId])).rows[0];
       await c.query(`UPDATE crm_units SET status='booked', hold_until=NULL, hold_by=NULL, updated_at=now() WHERE id=$1`, [x.id]);
       if (d.lead_id) { await c.query(`UPDATE crm_leads SET status='booked', score=99, next_followup_at=NULL, last_activity_at=now() WHERE id=$1`, [d.lead_id]); await this.act(c, d.lead_id, 'booking', `Booked unit ${x.label} – ₹${(price - (d.discount ?? 0)).toLocaleString('en-IN')}`, u, { booking_id: bk.id }); }
+      await buildSchedule(c, { ...bk, plan_id: d.plan_id ?? null, plan: d.plan_id ? null : (d.plan ?? 'Construction linked') }, x.project_id);
       if (d.booking_amount) await this.addReceipt(c, bk.id, { paid_on: bk.booked_on, amount: d.booking_amount, mode: d.mode ?? 'RTGS', reference: d.reference }, u);
-      return bk;
+      // buyer gets a mobile-number login for the app / website (password shown once to send on WhatsApp)
+      let login: any = null;
+      if (d.create_login !== false) { try { const lg = await ensureOutsideLogin(c, { phone: d.phone, role: 'customer' }); login = { ...lg, whatsapp_text: lg.temporary_password ? loginText(d.buyer_name, lg.login, lg.temporary_password) : null }; } catch (e: any) { login = { error: e.message }; } }
+      if (bk.partner_id) { const pu = (await c.query('SELECT id FROM users WHERE crm_partner_id=$1 AND is_active', [bk.partner_id])).rows.map((r: any) => r.id); await this.notify.send(pu, 'Booking done 🎉', `${d.buyer_name} booked unit ${x.label}. Your commission is now earned.`, 'crm', undefined, c); }
+      return { ...bk, login };
     });
     const p = await this.db.one('SELECT p.name FROM projects p JOIN crm_units x ON x.project_id=p.id WHERE x.id=$1', [d.unit_id]);
     await this.notify.send(await this.core.managers(), 'New booking 🎉', `${d.buyer_name} booked ${p?.name ?? ''} – by ${u.email}`, 'crm', { type: 'crm_booking', id: r.id });
@@ -503,6 +511,8 @@ export class CrmController {
     const d = pick(b, { paid_on: { type: 'date', required: true }, amount: { type: 'money', required: true, min: 1 }, mode: { type: 'string', required: true, enum: PAY_MODES }, reference: 'string', note: 'text' });
     const r = await this.db.tx(c => this.addReceipt(c, bk.id, d, u));
     if (bk.owner_user_id) await this.notify.send([bk.owner_user_id], 'Payment received', `${bk.buyer_name}: ₹${Number(d.amount).toLocaleString('en-IN')} (${d.mode})`, 'crm', { type: 'crm_booking', id: bk.id });
+    const buyers = await this.db.q(`SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.login_phone=$1 AND r.key='customer' AND u.is_active`, [bk.phone]);
+    await this.notify.send(buyers.map((x: any) => x.id), 'Payment received – thank you', `₹${Number(d.amount).toLocaleString('en-IN')} received (${r.receipt_no}). Receipt is in your app.`, 'crm', { type: 'crm_booking', id: bk.id });
     await this.audit.log(u, 'crm.receipt.create', 'crm_booking', bk.id, { amount: d.amount }); return r;
   }
   @Perm('crm.bookings') @Patch('crm/bookings/:id') async updBooking(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {

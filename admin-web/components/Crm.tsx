@@ -5,6 +5,7 @@ import { DataTable } from '@/components/DataTable';
 import { Badge, ErrorBox, Modal, PageHead, Stat, Tabs, useLoad, useToast } from '@/components/ui';
 import { get, post, patch, put, upload, inr, fmtDate, fmtDT, apiBase } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
+import { LoginShare, PartnerDetail, PostSales, StagesAndUpdates } from '@/components/Crm2';
 
 /* ============================================================ helpers */
 export const ST_LABEL: Record<string, string> = { new: 'New', very_interested: 'Very interested', warm: 'Warm', cold: 'Cold', in_followup: 'In follow-up', ready_to_visit: 'Ready to visit', visit_done: 'Visit done', negotiation: 'Negotiation', booked: 'Booked', lost: 'Lost',
@@ -125,19 +126,22 @@ export function VisitForm({ onClose, onDone }: { onClose: () => void; onDone: ()
 /* ============================================================ booking & receipt */
 export function BookModal({ lead, unit, onClose, onDone }: { lead?: any; unit?: any; onClose: () => void; onDone: () => void }) {
   const meta = useMeta(); const m = meta.data; const [pid, setPid] = useState<number | null>(unit?.project_id ?? lead?.project_id ?? null); const units = useLoad<any[]>(pid ? `/crm/projects/${pid}/units` : null, [pid]);
-  const [v, setV] = useState<any>({ unit_id: unit?.id, lead_id: lead?.id, buyer_name: lead?.name ?? '', phone: lead?.phone ?? '', plan: 'Construction linked', mode: 'RTGS', discount: 0, booking_amount: '' }); const [err, setErr] = useState<any>(null);
+  const plans = useLoad<any[]>('/crm/plans'); const [done, setDone] = useState<any>(null);
+  const [v, setV] = useState<any>({ unit_id: unit?.id, lead_id: lead?.id, buyer_name: lead?.name ?? '', phone: lead?.phone ?? '', mode: 'RTGS', discount: 0, booking_amount: '', create_login: true }); const [err, setErr] = useState<any>(null);
   const u = units.data?.find(x => x.id === v.unit_id); const price = Number(v.price || u?.rate || 0);
-  return <Modal size="lg" title="New booking" onClose={onClose} footer={<button className="btn primary" onClick={async () => { try { await post('/crm/bookings', { ...v, price: v.price || undefined, booking_amount: Number(v.booking_amount) || undefined, discount: Number(v.discount) || 0, partner_id: v.partner_id || undefined, loan_bank: v.loan_bank || undefined }); onDone(); } catch (e) { setErr(e); } }}><I.BadgeCheck size={15} />Confirm booking</button>}>
+  return <Modal size="lg" title="New booking" onClose={onClose} footer={<button className="btn primary" onClick={async () => { try { const r = await post('/crm/bookings', { ...v, price: v.price || undefined, booking_amount: Number(v.booking_amount) || undefined, discount: Number(v.discount) || 0, partner_id: v.partner_id || undefined, loan_bank: v.loan_bank || undefined, plan_id: v.plan_id || plans.data?.[0]?.id }); if (r.login?.temporary_password || r.login?.error) setDone(r.login); else onDone(); } catch (e) { setErr(e); } }}><I.BadgeCheck size={15} />Confirm booking</button>}>
     <ErrorBox e={err} />{m && <div className="form">
       <Fld label="Project" req><select value={pid ?? ''} onChange={e => { setPid(Number(e.target.value) || null); setV({ ...v, unit_id: undefined }); }}><option value="">—</option>{m.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Fld>
       <Fld label="Unit" req><select value={v.unit_id ?? ''} onChange={e => setV({ ...v, unit_id: Number(e.target.value) || undefined })}><option value="">—</option>{units.data?.filter(x => ['available', 'hold'].includes(x.status) || x.id === unit?.id).map(x => <option key={x.id} value={x.id}>{x.label} · {x.config ?? ''} · {x.rate ? cr(x.rate) : 'no price'}{x.status === 'hold' ? ' (hold)' : ''}</option>)}</select></Fld>
       <Fld label="Buyer name" req><input value={v.buyer_name} onChange={e => setV({ ...v, buyer_name: e.target.value })} /></Fld><Fld label="Mobile" req><input value={v.phone} onChange={e => setV({ ...v, phone: e.target.value })} /></Fld>
       <Fld label="Price (₹)"><input type="number" placeholder={u?.rate ? String(u.rate) : ''} value={v.price ?? ''} onChange={e => setV({ ...v, price: Number(e.target.value) || undefined })} /></Fld><Fld label="Discount (₹)"><input type="number" value={v.discount} onChange={e => setV({ ...v, discount: e.target.value })} /></Fld>
-      <Fld label="Payment plan"><select value={v.plan} onChange={e => setV({ ...v, plan: e.target.value })}>{['Construction linked', 'Down payment', 'EMI', 'Custom'].map(x => <option key={x}>{x}</option>)}</select></Fld>
+      <Fld label="Payment plan"><select value={v.plan_id ?? plans.data?.[0]?.id ?? ''} onChange={e => setV({ ...v, plan_id: Number(e.target.value) })}>{plans.data?.map(x => <option key={x.id} value={x.id}>{x.name} ({x.stages.map((s: any) => s.pct).join('/')})</option>)}</select></Fld>
       <Fld label="Channel partner"><select value={v.partner_id ?? ''} onChange={e => setV({ ...v, partner_id: Number(e.target.value) || undefined })}><option value="">Direct</option>{m.partners.map((p: any) => <option key={p.id} value={p.id}>{p.name} ({p.commission_pct}%)</option>)}</select></Fld>
       <Fld label="Booking amount received (₹)"><input type="number" value={v.booking_amount} onChange={e => setV({ ...v, booking_amount: e.target.value })} /></Fld><Fld label="Mode"><select value={v.mode} onChange={e => setV({ ...v, mode: e.target.value })}>{m.pay_modes.map((x: string) => <option key={x}>{x}</option>)}</select></Fld>
       <Fld label="Home-loan bank"><input value={v.loan_bank ?? ''} onChange={e => setV({ ...v, loan_bank: e.target.value })} placeholder="Self funded" /></Fld><Fld label="Loan amount (₹)"><input type="number" value={v.loan_amount ?? ''} onChange={e => setV({ ...v, loan_amount: Number(e.target.value) || undefined })} /></Fld>
+      <div className="fld full"><label className="check"><input type="checkbox" checked={v.create_login} onChange={e => setV({ ...v, create_login: e.target.checked })} />Make an app / website login for the buyer (mobile number) – payments, documents and construction updates</label></div>
       <div className="fld full"><div className="note">Net price: <b>{inr(Math.max(0, price - Number(v.discount || 0)))}</b></div></div></div>}
+    {done && <LoginShare r={done} name={v.buyer_name} onClose={() => { setDone(null); onDone(); }} />}
   </Modal>;
 }
 
@@ -156,6 +160,7 @@ export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: 
       <Fld label="Mode" req><select value={r.mode} onChange={e => setR({ ...r, mode: e.target.value })}>{m.pay_modes.map((x: string) => <option key={x}>{x}</option>)}</select></Fld><Fld label="UTR / cheque no."><input value={r.reference ?? ''} onChange={e => setR({ ...r, reference: e.target.value })} /></Fld></div>
       <div className="row mt"><button className="btn primary" onClick={async () => { try { await post(`/crm/bookings/${id}/receipts`, { ...r, amount: Number(r.amount) }); toast('Payment recorded'); setR(null); setErr(null); B.reload(); onChanged?.(); } catch (e) { setErr(e); } }}>Save receipt</button><button className="btn" onClick={() => setR(null)}>Cancel</button></div></div>
       : <button className="btn primary mt" onClick={() => setR({ paid_on: new Date().toISOString().slice(0, 10), amount: bal > 0 ? bal : '', mode: 'RTGS' })}><I.Plus size={14} />Record payment</button>)}
+    <PostSales booking={b} onChanged={B.reload} />
     <div className="row mt"><button className="btn" onClick={() => window.print()}><I.Printer size={14} />Print</button>{m?.me.all && b.status === 'active' && <button className="btn right" style={{ color: 'var(--c-danger)' }} onClick={async () => { const why = prompt('Reason for cancelling this booking?'); if (!why) return; try { await post(`/crm/bookings/${id}/cancel`, { reason: why }); toast('Booking cancelled – unit is free again'); onChanged?.(); onClose(); } catch (e) { setErr(e); } }}>Cancel booking</button>}</div>
   </Modal>;
 }
@@ -302,6 +307,7 @@ function InventorySetup({ onClose }: { onClose: () => void }) {
         <Fld label="From" req><input type="number" value={b.from} onChange={e => setB({ ...b, from: Number(e.target.value) })} /></Fld><Fld label="To" req><input type="number" value={b.to} onChange={e => setB({ ...b, to: Number(e.target.value) })} /></Fld>
         <Fld label="Type"><input value={b.config ?? ''} onChange={e => setB({ ...b, config: e.target.value })} placeholder="2BHK / 3BHK Villa / Plot" /></Fld><Fld label="Area (sq ft)"><input type="number" value={b.area_sqft ?? ''} onChange={e => setB({ ...b, area_sqft: Number(e.target.value) || undefined })} /></Fld>
         <Fld label="Price (₹)"><input type="number" value={b.rate ?? ''} onChange={e => setB({ ...b, rate: Number(e.target.value) || undefined })} /></Fld><Fld label="Facing"><select value={b.facing ?? ''} onChange={e => setB({ ...b, facing: e.target.value || undefined })}><option value="">—</option>{['East', 'West', 'North', 'South', 'North-East', 'North-West', 'South-East', 'South-West'].map(x => <option key={x}>{x}</option>)}</select></Fld></div>
+      {p.for_sale && <StagesAndUpdates projectId={p.id} />}
       <button className="btn primary mt" onClick={async () => { try { const r = await post(`/crm/projects/${p.id}/units/bulk`, b); toast(`${r.added} units added${r.skipped ? `, ${r.skipped} already there` : ''}`); setErr(null); A.reload(); } catch (e) { setErr(e); } }}><I.Plus size={14} />Add units</button></>}
   </Modal>;
 }
@@ -318,13 +324,14 @@ export function CrmBookings() {
 }
 
 export function CrmPartners() {
-  const P = useLoad<any[]>('/crm/partners'); const { can } = useApp(); const toast = useToast(); const [n, setN] = useState<any>(null); const [err, setErr] = useState<any>(null);
+  const P = useLoad<any[]>('/crm/partners'); const { can } = useApp(); const toast = useToast(); const [n, setN] = useState<any>(null); const [err, setErr] = useState<any>(null); const [sel, setSel] = useState<any>(null);
   return <><PageHead title="Channel partners" sub="Brokers who bring buyers – their leads, bookings and commission.">{can('crm.leads.all') && <button className="btn primary" onClick={() => setN({ commission_pct: 1.5 })}><I.Plus size={15} />Add partner</button>}</PageHead>
-    <div className="card"><DataTable rows={P.data} loading={P.loading} cols={[{ key: 'name', label: 'Partner', render: r => <div><b>{r.name}</b><div className="small muted">{r.contact_person ?? ''} {r.phone ?? ''}</div></div> }, { key: 'rera_no', label: 'RERA no.' }, { key: 'commission_pct', label: 'Commission %', num: true },
+    <div className="card"><DataTable rows={P.data} loading={P.loading} onRow={r => can('crm.leads.all', 'crm.receipts') && setSel(r)} cols={[{ key: 'name', label: 'Partner', render: r => <div><b>{r.name}</b><div className="small muted">{r.contact_person ?? ''} {r.phone ?? ''}</div></div> }, { key: 'rera_no', label: 'RERA no.' }, { key: 'commission_pct', label: 'Commission %', num: true },
       { key: 'leads', label: 'Leads', num: true }, { key: 'bookings', label: 'Bookings', num: true }, { key: 'commission', label: 'Commission earned', num: true, render: r => inr(r.commission) }, { key: 'is_active', label: 'Status', render: r => <Badge s={r.is_active ? 'active' : 'inactive'} /> }]} /></div>
     {n && <Modal title="Add channel partner" onClose={() => setN(null)} footer={<button className="btn primary" onClick={async () => { try { await post('/crm/partners', n); toast('Partner added'); setN(null); P.reload(); } catch (e) { setErr(e); } }}>Save</button>}><ErrorBox e={err} />
       <div className="form">{[['name', 'Firm name', true], ['contact_person', 'Contact person'], ['phone', 'Mobile'], ['email', 'Email'], ['rera_no', 'RERA no.']].map(([k, l, r]: any) => <Fld key={k} label={l} req={r}><input value={n[k] ?? ''} onChange={e => setN({ ...n, [k]: e.target.value })} /></Fld>)}
-        <Fld label="Commission %"><input type="number" step="0.25" value={n.commission_pct} onChange={e => setN({ ...n, commission_pct: Number(e.target.value) })} /></Fld></div></Modal>}</>;
+        <Fld label="Commission %"><input type="number" step="0.25" value={n.commission_pct} onChange={e => setN({ ...n, commission_pct: Number(e.target.value) })} /></Fld></div></Modal>}
+    {sel && <PartnerDetail p={sel} onClose={() => { setSel(null); P.reload(); }} />}</>;
 }
 
 /** Lead sources: website form link + embed code, Facebook / Instagram Lead Ads, WhatsApp, counts. */

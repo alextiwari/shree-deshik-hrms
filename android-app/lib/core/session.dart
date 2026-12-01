@@ -26,7 +26,7 @@ class Session {
   /// Save profile after login, and cache the profile photo for the login screen.
   Future<void> remember(Map me, String loginId) async {
     final e = me['employee'];
-    name = e == null ? me['email'] : '${e['first_name'] ?? ''} ${e['last_name'] ?? ''}'.trim(); code = e?['employee_code'] ?? me['email']; designation = e?['designation']; login = loginId;
+    name = e == null ? (me['display_name'] ?? me['email']) : '${e['first_name'] ?? ''} ${e['last_name'] ?? ''}'.trim(); code = e?['employee_code'] ?? me['login_phone'] ?? me['email']; designation = e?['designation']; login = loginId;
     await _s.write(key: 'p_name', value: name); await _s.write(key: 'p_code', value: code); await _s.write(key: 'p_desig', value: designation ?? ''); await _s.write(key: 'p_login', value: loginId);
     if (e?['photo_file_id'] != null) await cachePhoto(e['photo_file_id']);
   }

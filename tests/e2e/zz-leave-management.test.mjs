@@ -197,6 +197,8 @@ test('comp-off: earned on weekly off (expiry), double wages for festival holiday
 
 // ------------------------------------------------------------------ WFH (policy §9)
 test('WFH punch needs an approved WFH request; WFH is recorded separately', async () => {
+  // Kavita's weekly off is Wednesday: on a Wednesday the WFH day would be an off-day, so move her off-day to Sunday for this test
+  const kOff = ok(await api('admin', 'GET', `/employees/${ids.kavita}`)).weekly_off_days; if ((kOff ?? []).includes(new Date(today + 'T12:00:00Z').getUTCDay())) ok(await api('admin', 'PATCH', `/employees/${ids.kavita}`, { weekly_off_days: [0] }));
   const r = await api('kavita', 'POST', '/me/attendance/punch-in', { duty_type: 'wfh' });
   fails(r, 403, 'WFH without approval (checked before anything else)');
   ok(await api('hr', 'POST', '/leave-requests', { employee_id: ids.kavita, request_kind: 'wfh', from_date: today, reason: 'Client calls from home', direct_approve: true, approve_comment: 'Approved by Sales head' }));

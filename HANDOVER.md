@@ -34,7 +34,7 @@ So after every finished change tell Alex: *"Website par Settings → Updates →
 
 ## 3. Rules for changing code
 
-- **Never edit an existing migration.** Add a new file with the next number (latest: `017_sales_crm.sql`). Migrations must be safe to run on the live data (use `IF NOT EXISTS`, `ON CONFLICT`, guarded UPDATEs).
+- **Never edit an existing migration.** Add a new file with the next number (latest: `018_crm_post_sales_portals.sql`). Migrations must be safe to run on the live data (use `IF NOT EXISTS`, `ON CONFLICT`, guarded UPDATEs).
 - System roles are refilled from `shared/src/index.ts` only when a role's permissions are empty; migrations that add permissions must use `WHERE cardinality(permissions) > 0`.
 - Effective permissions = role ∪ user grants − user revokes. Check permissions on the **server** for every endpoint (`@Perm(...)`, `scopeFilter`). The app/website only hides buttons.
 - Add or extend an e2e test for every feature (`tests/e2e/workflows.test.mjs`, `zz-leave-management.test.mjs`). `npm run test:e2e` must stay green. Local run: start Postgres, `node backend/dist/cli/seed-demo.js` (DEMO_PASSWORD), start `node backend/dist/main.js`, then `npm run test:e2e`.
@@ -74,7 +74,9 @@ Android screens: `android-app/lib/screens/` (`home.dart` punch flow, `shree.dart
 - **Backend:** `backend/src/modules/crm.ts` (`CrmController`, `CrmCore` timer for follow-up / visit reminders and hold expiry, `CrmPublicController` for the website form and Meta webhooks). Tables in `017_sales_crm.sql` (`crm_leads` unique on last 10 digits of mobile, `crm_activities`, `crm_visits`, `crm_calls`, `crm_units`, `crm_bookings`, `crm_receipts`, `crm_partners`).
 - **Lead sources:** website enquiry page `/api/public/crm/form/<key>` and POST `/api/public/crm/lead/<key>`; Facebook / Instagram Lead Ads and WhatsApp Cloud API through `/api/public/crm/meta-webhook` (verify token + optional app secret signature) and "Fetch leads now"; Excel / CSV import. Tokens are stored encrypted in setting `crm_sources` – the owner pastes them only on the website (Sales CRM → Lead sources).
 - **Website:** `admin-web/app/crm/*` pages, components in `admin-web/components/Crm.tsx`. **App:** `android-app/lib/screens/crm.dart`, a "Sales" tab shown only when the person has `crm.*` rights.
-- Tests: `tests/e2e/crm.test.mjs`.
+- **Post-sales (018):** payment plans (`crm_payment_plans`, stages due on booking / after N days / when a construction stage is marked done) → `crm_booking_schedule` per booking; receipts are allocated to the earliest-due instalment (`crm-lib.ts scheduleOf`). *Inventory → Projects & units setup → Construction stages → Done* raises the demand to every buyer. Daily job (`CrmDaily`, 10:00 IST) demands date-based instalments and reminds late payers (1/7/15 days) – buyer, sales person, Accountant.
+- **Outside logins:** roles `channel_partner` (`partner.portal`) and `customer` (`customer.portal`) – log in with mobile (`users.login_phone`), no employee profile. Website: `/portal/` (`components/Crm2.tsx`); app: `screens/crm_portal.dart` (Shell switches to `PartnerApp` / `CustomerApp`). Staff create logins from Booking → Buyer login and Partners → partner → Create login; the one-time password is sent to that person's own WhatsApp. A buyer login is made automatically on booking (tick box).
+- Tests: `tests/e2e/crm.test.mjs`, `tests/e2e/crm-portal.test.mjs`.
 
 ## 6. Things only the owner can do (tell him in Hindi)
 
@@ -88,7 +90,7 @@ Android screens: `android-app/lib/screens/` (`home.dart` punch flow, `shree.dart
 - Shree by voice: reception visitor entry, announcements to everyone.
 - WhatsApp payslip, shift roster UI, overtime approval screen, document-expiry alerts, Excel login import, monthly rating, incentive/bonus, full & final settlement.
 - Owner: face match on selfie, site-wise labour cost, full daily summary, petty cash, project cost.
-- CRM next: payment plans & demand letters, customer app / partner login, quotations PDF, Shree voice commands for leads, 99acres / MagicBricks direct API.
+- CRM next: quotation / demand-letter PDFs, online payment (UPI gateway), Shree voice commands for leads, 99acres / MagicBricks direct API, SMS / WhatsApp API sending of demands.
 - Security: Google Drive backup, new-phone login alert. Notification settings, e-sign, PF/ESI/TDS.
 - Home-screen widget, photo crop, monthly owner report PDF.
 - See also `documentation/09_Limitations_and_Pending_Items.md`.

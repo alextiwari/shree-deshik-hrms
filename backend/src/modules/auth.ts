@@ -18,7 +18,7 @@ export function tempPassword() { return 'Sdi-' + crypto.randomBytes(6).toString(
 export async function findLoginUser(db: Db, ident: string): Promise<any> {
   const raw = ident.trim(); const digits = raw.replace(/\D/g, '');
   const rows = await db.q(`SELECT u.*, e.email emp_email, e.first_name, e.last_name, e.employee_code FROM users u LEFT JOIN employees e ON e.id=u.employee_id
-    WHERE lower(u.email)=lower($1) OR upper(e.employee_code)=upper($1) OR lower(u.nickname)=lower($1) OR (length($2) >= 10 AND right(regexp_replace(COALESCE(e.phone,''),'\\D','','g'),10)=right($2,10))
+    WHERE lower(u.email)=lower($1) OR upper(e.employee_code)=upper($1) OR lower(u.nickname)=lower($1) OR (length($2) >= 10 AND right(regexp_replace(COALESCE(e.phone,''),'\\D','','g'),10)=right($2,10)) OR (length($2) >= 10 AND u.login_phone=right($2,10))
       OR lower(regexp_replace(trim(e.first_name || ' ' || COALESCE(e.last_name,'')),'\\s+',' ','g'))=lower(regexp_replace($1,'\\s+',' ','g'))
       OR (lower(e.first_name)=lower($1) AND position(' ' in trim($1))=0)`, [raw, digits]);
   const exact = rows.filter((r: any) => (r.email ?? '').toLowerCase() === raw.toLowerCase() || (r.employee_code ?? '').toUpperCase() === raw.toUpperCase() || (r.nickname ?? '').toLowerCase() === raw.toLowerCase());
@@ -80,8 +80,9 @@ export class AuthController {
 
   @Get('auth/me') async me(@User() u: AuthUser) {
     const emp = u.employeeId ? await this.db.one(`SELECT e.id, e.employee_code, e.first_name, e.last_name, e.photo_file_id, e.gps_consent_at, e.gps_consent_revoked_at, d.name department, g.name designation, s.name site FROM employees e LEFT JOIN departments d ON d.id=e.department_id LEFT JOIN designations g ON g.id=e.designation_id LEFT JOIN sites s ON s.id=e.site_id WHERE e.id=$1`, [u.employeeId]) : null;
-    const row = await this.db.one('SELECT must_change_password, nickname FROM users WHERE id=$1', [u.userId]);
-    return { user_id: u.userId, email: u.email, role: u.role, extra_roles: u.extraRoles ?? [], permissions: u.permissions, employee: emp, must_change_password: row.must_change_password, nickname: row.nickname };
+    const row = await this.db.one(`SELECT must_change_password, nickname, login_phone, COALESCE((SELECT COALESCE(p.contact_person, p.name) FROM crm_partners p WHERE p.id=users.crm_partner_id),
+      (SELECT b.buyer_name FROM crm_bookings b WHERE b.phone=users.login_phone AND users.login_phone IS NOT NULL ORDER BY b.id DESC LIMIT 1)) outside_name FROM users WHERE id=$1`, [u.userId]);
+    return { user_id: u.userId, email: u.email, role: u.role, extra_roles: u.extraRoles ?? [], permissions: u.permissions, employee: emp, must_change_password: row.must_change_password, nickname: row.nickname, login_phone: row.login_phone, display_name: emp ? `${emp.first_name} ${emp.last_name ?? ''}`.trim() : (row.outside_name ?? row.login_phone ?? u.email) };
   }
 
   @Post('auth/change-password') async change(@Body() b: any, @User() u: AuthUser) {

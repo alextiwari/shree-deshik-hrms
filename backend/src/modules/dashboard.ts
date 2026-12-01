@@ -76,7 +76,7 @@ export class DashboardController {
     const req = res.req; let user: AuthUser | null = null;
     const h: string = req.headers.authorization || ''; const token = h.startsWith('Bearer ') ? h.slice(7) : qt;
     if (token) { try { const sub = Number((jwt.verify(token, config.jwtSecret, { issuer: 'sdi-hrms' }) as any).sub);
-      const u = await this.db.one(`SELECT u.id, u.email, u.employee_id, r.key role, r.permissions FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=$1 AND u.is_active`, [sub]);
+      const u = await this.db.one(`SELECT u.id, u.email, u.employee_id, r.key role, r.permissions || COALESCE((SELECT array_agg(x) FROM user_extra_roles ur JOIN roles r2 ON r2.id=ur.role_id, unnest(r2.permissions) x WHERE ur.user_id=u.id), '{}') permissions FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=$1 AND u.is_active`, [sub]);
       if (u) user = { userId: u.id, email: u.email, role: u.role, permissions: u.permissions, employeeId: u.employee_id, departmentId: null, siteId: null }; } catch { /* anonymous */ } }
     const { meta, path } = await this.files.open(id, user);
     res.setHeader('Content-Type', meta.mime_type); res.setHeader('X-Content-Type-Options', 'nosniff');
