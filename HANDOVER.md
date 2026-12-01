@@ -1,0 +1,84 @@
+# SDI HRMS – Handover for the next developer / AI assistant
+
+Read this whole file before changing anything. It is the single source of truth for how this project is built, updated and what the owner has decided.
+
+Owner: **Anjanilal "Alex" Tiwari**, Manager, Shree Deshik Infra (Vapi, Gujarat). Not a programmer. Speaks Hindi / Hinglish.
+**Always explain to him in simple Hindi, step by step**, tell him exactly which button to press, and never ask him to edit code or run commands except the few listed in §6.
+
+---
+
+## 1. What the product is
+
+| Part | Folder | Tech | Where it runs |
+|---|---|---|---|
+| API (all business logic) | `backend/` | NestJS 10, TypeScript, raw SQL (PostgreSQL 16) | Docker on Hostinger VPS, `/opt/sdi-hrms`, https://sdihrms.com/api |
+| Admin website (+ employee web for iPhone) | `admin-web/` | Next.js 14 static export | served by the API container at https://sdihrms.com |
+| Android employee/manager app | `android-app/` | Flutter 3.27.4 | APK from GitHub Releases, self-updates |
+| Windows desktop | `windows-desktop/` | Tauri wrapper of the website | built by CI |
+| Shared rules / engines | `shared/`, `payroll-engine/`, `gps-services/`, `notification-engine/`, `theme-builder/`, `audio-studio/` | TS libraries | used by backend |
+| Database changes | `database/migrations/NNN_*.sql` | applied automatically on API start, in order | |
+| Tests | `tests/e2e/*.test.mjs` (API end-to-end), unit tests in each library | | CI + locally |
+| Docs | `documentation/` (manuals, API, leave module, limitations) | | |
+
+npm workspaces monorepo. Node 20.
+
+## 2. How a change reaches the company (IMPORTANT)
+
+1. Commit and push to **`main`** on GitHub `alextiwari/shree-deshik-hrms`.
+2. GitHub Actions (`.github/workflows/build.yml`) runs: unit tests → build → **all e2e tests against a real Postgres** → builds the Android APK (version `1.1.<run_number>`) → publishes a GitHub Release `v1.0.0-preview.<run_number>`.
+   There is **no local Flutter** in most AI sandboxes: CI is the only Dart compile check. After pushing, check the run; if it fails, read the job log (`gh api repos/alextiwari/shree-deshik-hrms/actions/jobs/<id>/logs`, search for ` error •`) and fix.
+3. The server updates itself with `deployment/auto-update.sh`: every night at 02:15 and within 5 minutes when the Super Admin presses **Settings → Updates → Update now** on the website. It backs up, pulls `main`, rebuilds, health-checks, rolls back on failure, and downloads the newest APK so phones get the "Update" popup.
+4. Website version and app version are both shown as `v1.1.N` (Settings → Updates). They should match after an update.
+
+So after every finished change tell Alex: *"Website par Settings → Updates → Update now dabaiye, phir mobile app update kijiye."*
+
+## 3. Rules for changing code
+
+- **Never edit an existing migration.** Add a new file with the next number (latest: `016_punch_reasons_overtime.sql`). Migrations must be safe to run on the live data (use `IF NOT EXISTS`, `ON CONFLICT`, guarded UPDATEs).
+- System roles are refilled from `shared/src/index.ts` only when a role's permissions are empty; migrations that add permissions must use `WHERE cardinality(permissions) > 0`.
+- Effective permissions = role ∪ user grants − user revokes. Check permissions on the **server** for every endpoint (`@Perm(...)`, `scopeFilter`). The app/website only hides buttons.
+- Add or extend an e2e test for every feature (`tests/e2e/workflows.test.mjs`, `zz-leave-management.test.mjs`). `npm run test:e2e` must stay green. Local run: start Postgres, `node backend/dist/cli/seed-demo.js` (DEMO_PASSWORD), start `node backend/dist/main.js`, then `npm run test:e2e`.
+- Sensitive data: Aadhaar, PAN, bank account are stored **encrypted** (`*_enc`, `core/crypto.ts`), shown masked unless the user has `employees.sensitive`. Never log them, never send them to any outside AI.
+- Times are India time (IST, `Asia/Kolkata`). Use `istDate()` and `AT TIME ZONE 'Asia/Kolkata'`, never `+ interval '330 minutes'`.
+- Languages: the app and the website must show **English when English is chosen and Hindi when Hindi is chosen** (also Gujarati in the app).
+  - App: wrap every visible text with `L.t('…')` and add it to `android-app/lib/core/lang.dart` (`_m` labels, `_h` Hindi→en/gu, `_e` English→hi/gu). No duplicate keys inside one map (compile error).
+  - Website: DOM translator `admin-web/lib/i18n.ts` + `lib/i18n-dict.json` (`en_hi`, `hi_en`; `{n}` = any number).
+- Android 15 is edge-to-edge: the app has a global bottom SafeArea in `main.dart`. Buttons in `ListTile.trailing` must have a fixed `SizedBox` width (the theme makes buttons full-width).
+- Commit messages: clear English summary of what changed for the user.
+
+## 4. Decisions the owner has made (do not change without asking him)
+
+- Company: Founder **Vipul Rathod**, Director **Nikesh Ransinh**, Accountant **Ajay Moriya**, Manager **Anjanilal (Alex) Tiwari**. Projects: Divine Enclave (Sanjan), Shree Deshik Industrial Park (Kuchrva, Vapi), Ayodhya Villa (Namdha, Vapi), Rukhmani Heights (Daman).
+- Designation level: **smaller number = more senior** (Founder 1 … Peon/Driver 6). Tasks can be given only downward / same level.
+- Office time: everyone **10:00–19:00 with 30 min grace**; **Ramesh bhai and Bhavin bhai 09:30–19:00, no grace** (shifts "Office 10–7" and "Office 9:30–7 (no grace)").
+- Phone rings **10 minutes before** shift start and **at** shift start (keeps ringing until punch-in or dismiss); punch-out alarm at the person's shift end.
+- **Late beyond grace → reason required before punch-in. Leaving before shift end → reason required. Overtime counts only if the employee gives a reason** after shift end ("Still working"); otherwise reminders to punch out. Settings key `punch_out_reminder`.
+- Shree greets by name and time of day after punch in/out, in the app language.
+- Every sound event has its own tone (`android-app/tool/make_tones.py` generates them).
+- Who sees Aadhaar / family / insurance / medical notes: Super Admin, Admin, Founder, Director, HR, Accountant. Employees see and **edit their own** details (HR and Accountant are notified when bank / PAN / Aadhaar change).
+- Login with email, Employee ID, mobile, full name, first name or nickname (+ fingerprint). Forgot password → 6-digit code by **email** (Settings → Email, Hostinger mailbox). SMS / WhatsApp codes not chosen yet.
+- Birthdays: day before at 9:00 to Founder, Director, HR, Admin, Accountant; on the day a wish to the person + "today is X's birthday" to everyone + card in the app.
+- **Shree assistant must stay free**: rule-based, no paid AI API (owner refused paid ChatGPT API). Shree work commands always show a summary and wait for "yes" before doing anything (`backend/src/modules/shree-actions.ts`, `assistant.ts`).
+- iPhone: website "Add to Home Screen" for now (only ~2 iPhone users). Native iOS app only if he buys an Apple Developer account.
+- Security: never ask him to paste passwords, API keys or `.env` in chat. Keep the repo public for now. Keystore base64 is secret.
+
+## 5. Where things are (backend modules)
+
+`backend/src/modules/`: `auth` (login, codes, nickname), `employees`, `people` (family, insurance import & PDFs, birthdays, mail settings), `attendance` (punch, schedule, late/early/overtime reasons), `calc` (day evaluation for payroll), `leave` + `leave-engine` (Gujarat policy: CL/SL 7, EL 240/20/63, comp-off, LWP, approvals), `payroll`, `expenses`, `selfservice` (advance, complaints, policies, urgent), `tasks`, `team`, `frontdesk` (meetings, reception, owner screen), `operations` (purchase, suppliers, contractors, vehicles, site checks, progress, drawings), `assistant` + `shree-actions` (Shree), `security`, `studio` (sounds), `updates` (versions, Update now), `whatsapp`, `materials`, `assets`, `work` (work logs), `masters` (shifts, sites, projects…), `dashboard`, `leave-reports`. GPS tracking lives in `attendance` + `gps-services/`.
+Android screens: `android-app/lib/screens/` (`home.dart` punch flow, `shree.dart`, `leave.dart`, `tasks.dart`, `owner.dart`, `sitework.dart`, `mydetails.dart`, `permissions.dart`, `money.dart`, `more.dart`, `admin.dart`, …), core in `lib/core/` (`api.dart`, `reminders.dart` alarms, `greet.dart`, `lang.dart`).
+
+## 6. Things only the owner can do (tell him in Hindi)
+
+- Press **Update now** (Settings → Updates) after each change; update the app on phones.
+- Insurance & family data: **Employees → Insurance & family import** (Excel, then all policy PDFs together).
+- Email for password codes: create `noreply@sdihrms.com` in Hostinger hPanel → Emails, enter it in **Settings → Email**, press *Send test email*.
+- One-time leave setup: each employee's *Staff category*; Leave Management → Approval hierarchy.
+
+## 7. Still to do (ask the owner which first)
+
+- Shree by voice: reception visitor entry, announcements to everyone.
+- WhatsApp payslip, shift roster UI, overtime approval screen, document-expiry alerts, Excel login import, monthly rating, incentive/bonus, full & final settlement.
+- Owner: face match on selfie, site-wise labour cost, full daily summary, petty cash, project cost, CRM link.
+- Security: Google Drive backup, new-phone login alert. Notification settings, e-sign, PF/ESI/TDS.
+- Home-screen widget, photo crop, monthly owner report PDF.
+- See also `documentation/09_Limitations_and_Pending_Items.md`.
