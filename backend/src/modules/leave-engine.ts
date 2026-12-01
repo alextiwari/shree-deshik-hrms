@@ -185,7 +185,7 @@ export class LeaveEngine implements OnModuleInit, OnModuleDestroy {
    * Validates a request against the policy and creates it (status pending). Used by the employee app and by HR entering leave.
    * Runs inside the caller's transaction with a per-employee lock, so two taps / two devices can't create duplicates.
    */
-  async createRequest(c: Q, d: ApplyInput, actor: AuthUser, opts: { byHr?: boolean } = {}) {
+  async createRequest(c: Q, d: ApplyInput, actor: AuthUser, opts: { byHr?: boolean; dryRun?: boolean } = {}): Promise<{ request: any; type: any; preview?: any }> {
     const s = await this.settings(c);
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`leave:${d.employee_id}`]);
     const emp = (await c.query(`SELECT id, status, joining_date, exit_date, staff_category, gender, leave_eligible, first_name, employee_code FROM employees WHERE id=$1`, [d.employee_id])).rows[0];
@@ -265,11 +265,22 @@ export class LeaveEngine implements OnModuleInit, OnModuleDestroy {
       }
     }
     // ---- documents
-    if (type && !d.attachment_file_id && (type.requires_attachment || (type.attachment_after_days != null && days > Number(type.attachment_after_days))))
+    const needsDocument = !!type && (type.requires_attachment || (type.attachment_after_days != null && days > Number(type.attachment_after_days)));
+    if (needsDocument && !d.attachment_file_id && !opts.dryRun)
       throw new BadRequestException(type.requires_attachment ? `${type.name} requires a supporting document` : `${type.name} of more than ${Number(type.attachment_after_days)} day(s) needs a medical certificate / document`);
     // ---- locked payroll
     if (await this.payrollLocked(c, d.from_date, d.to_date)) throw new ConflictException('Payroll for these dates is already locked. HR must make an authorized adjustment instead.');
 
+    if (opts.dryRun) {
+      let balance_after: number | null = null;
+      if (type?.deducts_balance && days > 0) {
+        if (type.credit_mode === 'comp_off') balance_after = r2((await this.compOffBalance(c, d.employee_id, d.to_date)).usable - days);
+        else { const y = Number(d.from_date.slice(0, 4)); balance_after = r2(await this.available(c, d.employee_id, type.id, y) - await this.pendingDays(c, d.employee_id, type.id, y) - (split[String(y)] ?? 0)); }
+      }
+      const excluded = d.request_kind === 'full_day' || d.request_kind === 'wfh' ? dateRange(d.from_date, d.to_date).filter(x => cal.isOff(x)).map(x => ({ date: x, why: cal.holidays.get(x)?.name ?? 'Weekly off' })) : [];
+      return { request: null, type, preview: { days, year_split: split, working_dates: d.request_kind === 'full_day' || d.request_kind === 'wfh' ? cal.working : [d.from_date], excluded, notice_days: notice,
+        is_paid: d.request_kind === 'wfh' ? true : !!type?.is_paid, leave_type: type ? { id: type.id, code: type.code, name: type.name } : null, balance_after, is_emergency: !!d.is_emergency, needs_document: needsDocument } };
+    }
     const no = (await c.query(`SELECT 'LV-' || $1 || '-' || lpad(nextval('leave_request_no_seq')::text, 6, '0') n`, [today.slice(0, 4)])).rows[0].n;
     const r = (await c.query(`INSERT INTO leave_requests(employee_id, request_no, request_kind, leave_type_id, from_date, to_date, from_time, to_time, hours, half_day_session, days, year_split, reason, attachment_file_id, is_emergency, notice_days, created_by_user)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,

@@ -39,6 +39,26 @@ export class Approvals {
     return role ? (await c.query('SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE r.key=$1 AND u.is_active ORDER BY u.id', [role])).rows.map(r => r.id) : [];
   }
 
+  /** Who will approve, level by level (names), without creating anything — shown to the employee before sending. */
+  async previewChain(type: string, employeeId: number, c: Q) {
+    const emp = (await c.query('SELECT department_id, staff_category FROM employees WHERE id=$1', [employeeId])).rows[0];
+    const wf = (await c.query(`SELECT * FROM approval_workflows WHERE request_type=$1 AND is_active AND (scope_department_id=$2 OR scope_department_id IS NULL) AND (scope_staff_category=$3 OR scope_staff_category IS NULL)
+      ORDER BY scope_department_id NULLS LAST, scope_staff_category NULLS LAST, id LIMIT 1`, [type, emp?.department_id ?? null, emp?.staff_category ?? null])).rows[0];
+    if (!wf) return [];
+    const requesterUser = (await c.query('SELECT id FROM users WHERE employee_id=$1', [employeeId])).rows[0]?.id;
+    let steps: { approver: string; fallback?: string }[] = wf.steps; if (wf.mode === 'single') steps = steps.slice(0, 1);
+    const used = new Set<number>(); const out: { level: number; approver_kind: string; names: string[] }[] = [];
+    for (const st of steps) {
+      let kind = st.approver; let users = (await this.resolveApprovers(kind, employeeId, c)).filter(u => u !== requesterUser);
+      if (!users.length && st.fallback) { kind = st.fallback; users = (await this.resolveApprovers(kind, employeeId, c)).filter(u => u !== requesterUser); }
+      users = users.filter(u => !used.has(u)); users.forEach(u => used.add(u));
+      if (!users.length) continue;
+      const names = (await c.query(`SELECT COALESCE(e.first_name || ' ' || COALESCE(e.last_name,''), u.email) n FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id = ANY($1)`, [users])).rows.map(r => r.n.trim());
+      out.push({ level: out.length + 1, approver_kind: kind, names });
+    }
+    return out;
+  }
+
   async start(type: string, requestId: number, employeeId: number, c: Q) {
     const emp = (await c.query('SELECT department_id, staff_category FROM employees WHERE id=$1', [employeeId])).rows[0];
     // Most specific workflow wins: department + staff category → department → staff category (policy §7) → company default

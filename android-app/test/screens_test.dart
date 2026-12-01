@@ -57,6 +57,7 @@ http.Client mockServer() {
       {'leave_type_id': 2, 'name': 'Sick / Medical Leave', 'code': 'SL', 'available': 6, 'allocated': 7, 'used': 1, 'pending': 0, 'deducts_balance': true, 'credit_mode': 'annual_fixed', 'is_paid': true},
       {'leave_type_id': 3, 'name': 'Earned Leave', 'code': 'EL', 'available': 18, 'allocated': 18, 'used': 0, 'pending': 0, 'deducts_balance': true, 'credit_mode': 'el_accrual', 'is_paid': true},
       {'leave_type_id': 4, 'name': 'Compensatory Off', 'code': 'CO', 'available': 1, 'allocated': 1, 'used': 0, 'pending': 0, 'deducts_balance': true, 'credit_mode': 'comp_off', 'next_expiry': '2027-02-27', 'is_paid': true}]},
+    '/me/leave/updates': {'leave': [], 'comp_off': []},
     '/me/comp-off': [{'id': 1, 'work_date': '2026-11-29', 'day_kind': 'weekly_off', 'days': 1, 'status': 'approved', 'remaining': 1, 'expires_on': '2027-02-27', 'reason': 'Slab casting on Sunday'}],
     '/me/expenses/summary': {'submitted': 2510, 'approved': 1660, 'paid': 6320, 'payable': 850},
     '/me/expenses': [{'id': 1, 'purpose': 'Fuel – site visit', 'claim_no': 'EXP-0012', 'expense_date': '2026-11-28', 'attachments': 1, 'submitted_amount': 850, 'status': 'submitted'}, {'id': 2, 'purpose': 'Cement samples', 'claim_no': 'EXP-0009', 'expense_date': '2026-11-22', 'attachments': 2, 'submitted_amount': 1240, 'status': 'approved'}, {'id': 3, 'purpose': 'Travel – Surat', 'claim_no': 'EXP-0004', 'expense_date': '2026-11-15', 'attachments': 1, 'submitted_amount': 420, 'status': 'paid'}],

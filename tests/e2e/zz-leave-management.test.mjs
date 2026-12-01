@@ -314,3 +314,36 @@ test('all leave reports open as JSON, Excel and PDF', async () => {
   assert.ok(s && s.SL >= 1 && s.LWP >= 1, `monthly report counts approved SL and LWP: ${JSON.stringify(s)}`);
   fails(await api('sunita', 'GET', '/leave/reports/daily'), 403, 'employees cannot open company reports');
 });
+
+// ------------------------------------------------------------------ easy apply: preview + popups
+test('preview shows working days, skipped holidays, balance left and approver names – and saves nothing', async () => {
+  const before = (await sql(`SELECT count(*)::int n FROM leave_requests`))[0].n;
+  const p = ok(await api('arjun', 'POST', '/me/leave/preview', { request_kind: 'full_day', leave_type_id: types.CL, from_date: '2026-12-24', to_date: '2026-12-28' }), 'preview without reason');
+  assert.equal(p.days, 3, '24, 26, 28 – Christmas and Sunday skipped');
+  assert.deepEqual(p.excluded.map(x => x.why).sort(), ['Christmas', 'Weekly off']);
+  assert.equal(p.balance_after, 4); assert.equal(p.leave_type.code, 'CL');
+  assert.ok(p.approvers.length >= 1 && p.approvers[0].names.length, JSON.stringify(p.approvers));
+  assert.equal((await sql(`SELECT count(*)::int n FROM leave_requests`))[0].n, before, 'nothing saved');
+  fails(await api('arjun', 'POST', '/me/leave/preview', { request_kind: 'full_day', leave_type_id: types.CL, from_date: '2026-12-24', to_date: '2027-01-30' }), 400, 'same validation as submit');
+});
+
+test('employee gets each approval / rejection once (popup feed)', async () => {
+  const old = ok(await api('arjun', 'GET', '/me/leave/updates'));
+  assert.ok(old.leave.some(l => l.status === 'approved'), 'earlier HR regularisation (LWP) is also reported');
+  ok(await api('arjun', 'POST', '/me/leave/updates/seen', { leave_ids: old.leave.map(l => l.id) }));
+  const a = ok(await api('arjun', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.CL, from_date: '2026-12-24', reason: 'Christmas eve' }));
+  assert.ok(a.approvers?.length && a.approvers[0].name, 'submit response names the approver');
+  assert.equal((ok(await api('arjun', 'GET', '/me/leave/updates'))).leave.length, 0, 'nothing while pending');
+  await approveAll('leave', a.id);
+  const b = ok(await api('arjun', 'POST', '/me/leave', { request_kind: 'half_day', leave_type_id: types.SL, from_date: '2026-12-22', half_day_session: 'first_half', reason: 'Dentist' }));
+  const t = (await sql(`SELECT t.id, u.email FROM approval_tasks t JOIN users u ON u.id=t.approver_user_id WHERE request_type='leave' AND request_id=$1 AND status='pending'`, [b.id]))[0];
+  const who = Object.entries(LOGINS).find(([, e]) => e === t.email)?.[0] ?? 'admin';
+  ok(await api(who, 'POST', `/approvals/${t.id}/decide`, { decision: 'reject', comment: 'Site inspection that day' }));
+  const u = ok(await api('arjun', 'GET', '/me/leave/updates'));
+  const ap = u.leave.find(l => l.id === a.id), rj = u.leave.find(l => l.id === b.id);
+  assert.equal(ap.status, 'approved'); assert.ok(ap.decided_by);
+  assert.equal(rj.status, 'rejected'); assert.equal(rj.decision_comment, 'Site inspection that day');
+  ok(await api('arjun', 'POST', '/me/leave/updates/seen', { leave_ids: [a.id, b.id] }));
+  assert.equal(ok(await api('arjun', 'GET', '/me/leave/updates')).leave.length, 0, 'shown only once');
+  ok(await api('sunita', 'POST', '/me/leave/updates/seen', { leave_ids: [a.id] }));
+});

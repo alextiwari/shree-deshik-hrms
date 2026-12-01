@@ -69,12 +69,41 @@ export class LeaveController implements OnModuleInit {
         return { ...r, status: 'approved', workflow: { workflow: 'direct', mode: 'direct', pending_approvers: 0 } };
       }
       const wf = await this.approvals.start('leave', r.id, d.employee_id, c);
+      const approvers = (await c.query(`SELECT t.step_index + 1 level, t.approver_kind, t.status, COALESCE(e.first_name || ' ' || COALESCE(e.last_name,''), u.email) name FROM approval_tasks t JOIN users u ON u.id=t.approver_user_id
+        LEFT JOIN employees e ON e.id=u.employee_id WHERE t.request_type='leave' AND t.request_id=$1 ORDER BY t.step_index, t.id`, [r.id])).rows.map(a => ({ ...a, name: String(a.name).trim() }));
       const empUser = await this.notify.userOfEmployee(d.employee_id, c);
       if (empUser) await this.notify.send([empUser], `Leave request ${r.request_no} submitted`, `Waiting for approval. Leave is not approved until authorized – check the status in the app.`, 'leave', { type: 'leave', id: r.id }, c);
       await this.audit.log(u, byHr ? 'leave.apply_for' : 'leave.apply', 'leave_requests', r.id, null, { request_no: r.request_no, days: r.days }, c);
-      return { ...r, workflow: wf };
+      return { ...r, workflow: wf, approvers };
     });
     return res;
+  }
+  /** Check a request before sending: working days, holidays skipped, balance left, who approves. Nothing is saved. */
+  @Post('me/leave/preview') async previewApply(@Body() b: any, @User() u: AuthUser) {
+    const eid = requireEmployee(u);
+    const d = pick({ reason: '-', ...b }, APPLY_SCHEMA as any) as any;
+    return this.db.tx(async c => {
+      const { preview } = await this.engine.createRequest(c, { ...d, employee_id: eid }, u, { dryRun: true });
+      return { ...preview, approvers: await this.approvals.previewChain('leave', eid, c) };
+    });
+  }
+  /** Decisions the employee has not seen yet → app shows "Congratulations, leave approved" / "not approved" once. */
+  @Get('me/leave/updates') async updates(@User() u: AuthUser) {
+    const eid = requireEmployee(u);
+    const leave = await this.db.q(`SELECT l.id, l.request_no, l.request_kind, l.status, l.from_date, l.to_date, l.days, l.half_day_session, l.decision_comment, l.decided_at, t.name type_name, t.code,
+        (SELECT COALESCE(e.first_name || ' ' || COALESCE(e.last_name,''), us.email) FROM approval_tasks ap JOIN users us ON us.id=ap.approver_user_id LEFT JOIN employees e ON e.id=us.employee_id
+          WHERE ap.request_type='leave' AND ap.request_id=l.id AND ap.status IN ('approved','rejected') ORDER BY ap.decided_at DESC NULLS LAST LIMIT 1) decided_by,
+        (SELECT ap.comment FROM approval_tasks ap WHERE ap.request_type='leave' AND ap.request_id=l.id AND ap.status='rejected' LIMIT 1) reject_comment
+      FROM leave_requests l LEFT JOIN leave_types t ON t.id=l.leave_type_id
+      WHERE l.employee_id=$1 AND l.status IN ('approved','rejected') AND l.employee_seen_at IS NULL AND COALESCE(l.decided_at, l.created_at) > now() - interval '30 days' ORDER BY l.decided_at`, [eid]);
+    const compOff = await this.db.q(`SELECT id, work_date, days, status, expires_on, decision_comment FROM comp_off_earnings WHERE employee_id=$1 AND status IN ('approved','rejected') AND employee_seen_at IS NULL AND COALESCE(decided_at, created_at) > now() - interval '30 days' ORDER BY decided_at`, [eid]);
+    return { leave: leave.map(l => ({ ...l, decision_comment: l.reject_comment ?? l.decision_comment })), comp_off: compOff };
+  }
+  @Post('me/leave/updates/seen') async seen(@Body() b: any, @User() u: AuthUser) {
+    const eid = requireEmployee(u); const d = pick(b ?? {}, { leave_ids: 'int[]', comp_off_ids: 'int[]' });
+    if (d.leave_ids?.length) await this.db.q(`UPDATE leave_requests SET employee_seen_at=now() WHERE employee_id=$1 AND id = ANY($2) AND employee_seen_at IS NULL`, [eid, d.leave_ids]);
+    if (d.comp_off_ids?.length) await this.db.q(`UPDATE comp_off_earnings SET employee_seen_at=now() WHERE employee_id=$1 AND id = ANY($2) AND employee_seen_at IS NULL`, [eid, d.comp_off_ids]);
+    return { ok: true };
   }
   @Get('me/leave') mine(@User() u: AuthUser) {
     return this.db.q(`SELECT l.*, t.name type_name, t.code type_code, t.color FROM leave_requests l LEFT JOIN leave_types t ON t.id=l.leave_type_id WHERE l.employee_id=$1 ORDER BY l.id DESC LIMIT 500`, [requireEmployee(u)]);

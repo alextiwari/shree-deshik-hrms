@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import * as I from 'lucide-react';
 import { useApp } from '@/lib/ctx';
+import { LeaveNewsWatcher } from '@/components/Leave';
 import { get, post, fmtDT, apiBase } from '@/lib/api';
 import { Modal, ErrorBox, useToast } from './ui';
 
@@ -58,6 +59,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <button className="iconbtn" title="Log out" onClick={logout}><I.LogOut size={16} /></button>
       </header>
       <main className="content">{children}</main>
+      {me?.employee && <LeaveNewsWatcher />}
       <Shree />
     </div>
     {me.must_change_password && <ChangePassword />}

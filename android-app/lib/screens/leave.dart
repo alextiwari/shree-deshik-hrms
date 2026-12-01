@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -121,40 +122,8 @@ class _S extends State<LeaveScreen> {
   }
 
   Future<void> _apply(BuildContext c, String kind) async {
-    final bal = List.from(await Api.I.get('/me/leave/balances')); if (!c.mounted) return;
-    String rk = kind == 'emergency' ? 'full_day' : kind; bool emergency = kind == 'emergency'; int? type; DateTime from = DateTime.now(), to = DateTime.now(); String? session; double? hours; File? file; bool busy = false; final reason = TextEditingController();
-    await showModalBottomSheet(context: c, isScrollControlled: true, builder: (c) => StatefulBuilder(builder: (c, set) {
-      final perm = ['hourly', 'late_arrival', 'early_departure', 'short_break'].contains(rk);
-      final sel = bal.cast<Map?>().firstWhere((b) => b?['leave_type_id'] == type, orElse: () => null);
-      final notice = DateTime(from.year, from.month, from.day).difference(DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day)).inDays;
-      final needNotice = sel != null && n(sel['min_notice_days']) > 0 && notice < n(sel['min_notice_days']);
-      return Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 20), child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(L.t('New request'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)), const SizedBox(height: 10),
-        Wrap(spacing: 6, children: [for (final e in applyKinds) ChoiceChip(label: Text(L.t(kinds[e]!)), selected: rk == e, onSelected: (_) => set(() => rk = e))]),
-        if (!perm && rk != 'wfh') DropdownButtonFormField<int>(value: type, isExpanded: true, decoration: InputDecoration(labelText: L.t('Leave type')), items: [
-          for (final b in bal.where((b) => b['code'] != 'PERM' && (rk != 'half_day' || b['allow_half_day'] == true)))
-            DropdownMenuItem(value: b['leave_type_id'] as int, child: Text('${b['name']}${b['is_paid'] == true ? '' : ' (unpaid)'}${b['deducts_balance'] == true ? ' · ${fmtN(b['usable'] ?? b['available'])} left' : ''}', overflow: TextOverflow.ellipsis))], onChanged: (v) => set(() => type = v)),
-        ListTile(contentPadding: EdgeInsets.zero, title: Text('${L.t('Date')}: ${dmy(ymd(from))}${rk == 'full_day' || rk == 'wfh' ? ' → ${dmy(ymd(to))}' : ''}'), trailing: const Icon(Icons.date_range), onTap: () async {
-          if (rk == 'full_day' || rk == 'wfh') { final r = await showDateRangePicker(context: c, firstDate: DateTime.now().subtract(const Duration(days: 30)), lastDate: DateTime.now().add(const Duration(days: 365))); if (r != null) set(() { from = r.start; to = r.end; }); }
-          else { final d = await showDatePicker(context: c, firstDate: DateTime.now().subtract(const Duration(days: 30)), lastDate: DateTime.now().add(const Duration(days: 365)), initialDate: from); if (d != null) set(() => from = to = d); } }),
-        if (rk == 'half_day') Wrap(spacing: 6, children: [for (final s in const [('first_half', 'First half (before lunch)'), ('second_half', 'Second half (after lunch)')]) ChoiceChip(label: Text(L.t(s.$2)), selected: session == s.$1, onSelected: (v) => set(() => session = v ? s.$1 : null))]),
-        if (perm) Wrap(spacing: 6, children: [for (final h in [1.0, 2.0, 3.0]) ChoiceChip(label: Text('${h.toInt()} h'), selected: hours == h, onSelected: (_) => set(() => hours = h)), SizedBox(width: 110, child: TextField(keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Custom h', isDense: true), onChanged: (v) => hours = double.tryParse(v)))]),
-        if (sel != null && sel['allow_emergency'] == true && n(sel['min_notice_days']) > 0) SwitchListTile(contentPadding: EdgeInsets.zero, value: emergency, onChanged: (v) => set(() => emergency = v), title: Text(L.t('Emergency')), subtitle: Text(L.t('I have informed my reporting manager'), style: const TextStyle(fontSize: 12))),
-        if (needNotice && !emergency) Text('${sel?['name']}: ${L.t('apply at least')} ${fmtN(sel?['min_notice_days'])} ${L.t('day(s) in advance')}', style: const TextStyle(color: Colors.orange, fontSize: 12.5)),
-        if (rk == 'wfh') Text(L.t('WFH needs approval first. Then punch in with WFH and submit the daily work report.'), style: const TextStyle(fontSize: 12.5)),
-        const SizedBox(height: 8), TextField(controller: reason, decoration: InputDecoration(labelText: L.t('Reason'), suffixIcon: MicButton(controller: reason)), maxLines: 2),
-        TextButton.icon(onPressed: () async { final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png']); if (r?.files.single.path != null) set(() => file = File(r!.files.single.path!)); }, icon: const Icon(Icons.attach_file), label: Text(file == null ? L.t('Attach document / medical certificate') : file!.path.split('/').last)),
-        FilledButton(onPressed: busy ? null : () async {
-          if (rk == 'half_day' && session == null) { toast(c, L.t('Choose first half or second half'), error: true); return; }
-          set(() => busy = true);
-          try {
-            String? att; if (file != null) att = (await Api.I.upload('/me/files?purpose=document', file!))['id'];
-            final r = await Api.I.post('/me/leave', {'request_kind': rk, 'leave_type_id': rk == 'wfh' || perm ? null : type, 'from_date': ymd(from), 'to_date': ymd(to), 'half_day_session': session, 'hours': perm ? hours : null, 'reason': reason.text, 'attachment_file_id': att, 'is_emergency': emergency ? true : null}..removeWhere((k, v) => v == null));
-            if (c.mounted) { Navigator.pop(c); toast(c, '${r['request_no'] ?? ''} · ${r['workflow']?['pending_approvers'] ?? 0} approver(s) notified'); } setState(() => k++);
-          } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); set(() => busy = false); } }, child: Text(L.t('Submit request'))),
-        const SizedBox(height: 6), Text(L.t('Leave is not approved until authorized. Holidays and weekly offs are not counted.'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 11.5)),
-      ])));
-    }));
+    final r = await showModalBottomSheet(context: c, isScrollControlled: true, useSafeArea: true, builder: (_) => ApplySheet(kind: kind));
+    if (r is Map && c.mounted) { setState(() => k++); await LeaveNews.sent(c, r); }
   }
 }
 
@@ -182,4 +151,200 @@ class _Team extends StatelessWidget {
       ]))]);
     });
   }
+}
+
+
+/// Easy apply: choose what you need → which leave → when → reason. A live summary shows working days, holidays not counted,
+/// balance left and who will approve, before anything is sent.
+class ApplySheet extends StatefulWidget { final String kind; const ApplySheet({super.key, this.kind = 'full_day'}); @override State<ApplySheet> createState() => _ApplyState(); }
+class _ApplyState extends State<ApplySheet> {
+  List bal = []; String mode = 'leave'; String permKind = 'hourly'; int? type; late DateTime from, to; String? session; double? hours;
+  bool emergency = false; File? file; bool busy = false; final reason = TextEditingController();
+  Map? prev; String? prevErr; bool loading = false; Timer? _t; int _seq = 0;
+  static DateTime _d(DateTime x) => DateTime(x.year, x.month, x.day);
+  bool get en => L.lang.value == 'en';
+  bool get ranged => mode == 'leave' || mode == 'wfh';
+  String get rk => mode == 'leave' ? 'full_day' : mode == 'half' ? 'half_day' : mode == 'wfh' ? 'wfh' : permKind;
+  static const _typeColor = {'CL': Color(0xFF2563EB), 'SL': Color(0xFFDC2626), 'EL': Color(0xFF12A150), 'CO': Color(0xFF7C3AED), 'LWP': Color(0xFF6B7280), 'ML': Color(0xFFDB2777), 'PL': Color(0xFF0891B2)};
+
+  @override void initState() {
+    super.initState(); from = to = _d(DateTime.now());
+    final k = widget.kind;
+    if (k == 'half_day') { mode = 'half'; } else if (k == 'wfh') { mode = 'wfh'; } else if (['hourly', 'late_arrival', 'early_departure', 'short_break'].contains(k)) { mode = 'permission'; permKind = k; }
+    emergency = k == 'emergency';
+    Api.I.get('/me/leave/balances').then((b) {
+      if (!mounted) return;
+      setState(() {
+        bal = List.from(b).where((x) => x['code'] != 'PERM' && x['code'] != 'EMG').toList();
+        final cl = bal.cast<Map?>().firstWhere((x) => x?['code'] == 'CL' && n(x?['usable'] ?? x?['available']) > 0, orElse: () => null);
+        type = cl?['leave_type_id'] as int?;
+      });
+      _refresh();
+    }).catchError((_) {});
+  }
+  @override void dispose() { _t?.cancel(); reason.dispose(); super.dispose(); }
+
+  Map<String, dynamic> body() => <String, dynamic>{'request_kind': rk, 'leave_type_id': (mode == 'leave' || mode == 'half') ? type : null, 'from_date': ymd(from), 'to_date': ymd(ranged ? to : from),
+    'half_day_session': mode == 'half' ? session : null, 'hours': mode == 'permission' ? hours : null, 'is_emergency': emergency ? true : null}..removeWhere((k, v) => v == null);
+
+  void _refresh() {
+    _t?.cancel();
+    _t = Timer(const Duration(milliseconds: 350), () async {
+      if (((mode == 'leave' || mode == 'half') && type == null) || (mode == 'permission' && hours == null) || (mode == 'half' && session == null)) { if (mounted) setState(() { prev = null; prevErr = null; }); return; }
+      final my = ++_seq; if (mounted) setState(() => loading = true);
+      try { final p = Map.from(await Api.I.post('/me/leave/preview', body())); if (mounted && my == _seq) setState(() { prev = p; prevErr = null; loading = false; }); }
+      catch (e) { if (mounted && my == _seq) setState(() { prev = null; prevErr = e.toString(); loading = false; }); }
+    });
+  }
+  void _set(void Function() f) { setState(f); _refresh(); }
+  bool _same(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
+
+  Future<void> _pick() async {
+    final now = _d(DateTime.now());
+    if (ranged) { final r = await showDateRangePicker(context: context, firstDate: now.subtract(const Duration(days: 30)), lastDate: now.add(const Duration(days: 365)), initialDateRange: DateTimeRange(start: from, end: to)); if (r != null) _set(() { from = r.start; to = r.end; }); }
+    else { final d = await showDatePicker(context: context, firstDate: now.subtract(const Duration(days: 30)), lastDate: now.add(const Duration(days: 365)), initialDate: from); if (d != null) _set(() { from = to = d; }); }
+  }
+
+  Future<void> _send() async {
+    if (reason.text.trim().isEmpty) { toast(context, en ? 'Please write a short reason' : 'कृपया कारण लिखें', error: true); return; }
+    if (mode == 'half' && session == null) { toast(context, en ? 'Choose morning or afternoon' : 'सुबह या दोपहर चुनें', error: true); return; }
+    setState(() => busy = true);
+    try {
+      String? att; if (file != null) att = (await Api.I.upload('/me/files?purpose=document', file!))['id'];
+      final r = await Api.I.post('/me/leave', {...body(), 'reason': reason.text.trim(), if (att != null) 'attachment_file_id': att});
+      if (mounted) Navigator.pop(context, Map<String, dynamic>.from(r));
+    } catch (e) { if (mounted) { setState(() => busy = false); toast(context, e.toString(), error: true); } }
+  }
+
+  Widget _h(String t) => Padding(padding: const EdgeInsets.only(top: 14, bottom: 8), child: Text(t, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)));
+  Widget _tile({required bool on, required IconData icon, required String text, required VoidCallback tap}) => Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: InkWell(borderRadius: BorderRadius.circular(14), onTap: tap,
+    child: Container(padding: const EdgeInsets.symmetric(vertical: 12), decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: on ? Brand.orange.withValues(alpha: .12) : null, border: Border.all(color: on ? Brand.orange : Colors.grey.withValues(alpha: .35), width: on ? 2 : 1)),
+      child: Column(children: [Icon(icon, color: on ? Brand.orange : null), const SizedBox(height: 4), Text(text, textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: on ? Brand.orange : null))]))));
+
+  Widget _typeTile(Map b, double w) {
+    final on = type == b['leave_type_id']; final left = b['deducts_balance'] == true ? n(b['usable'] ?? b['available']) : null; final col = _typeColor[b['code']] ?? Brand.orange; final empty = left != null && left <= 0;
+    return InkWell(borderRadius: BorderRadius.circular(14), onTap: () => _set(() { type = b['leave_type_id'] as int; emergency = false; }), child: Container(width: w, padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: on ? col.withValues(alpha: .10) : null, border: Border.all(color: on ? col : Colors.grey.withValues(alpha: .35), width: on ? 2 : 1)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${b['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, color: on ? col : null)),
+        Text(left == null ? (b['is_paid'] == true ? (en ? 'Paid' : 'सवेतन') : (en ? 'Unpaid – salary cut' : 'बिना वेतन')) : '${fmtN(left)} ${en ? 'days left' : 'दिन बाकी'}', style: TextStyle(fontSize: 12, color: empty ? Colors.red : null))])));
+  }
+
+  Widget _summary() {
+    if (prevErr != null) return Card(color: Colors.red.withValues(alpha: .08), child: Padding(padding: const EdgeInsets.all(12), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [const Icon(Icons.info_outline, color: Colors.red), const SizedBox(width: 8), Expanded(child: Text(prevErr!, style: const TextStyle(fontSize: 13.5)))])));
+    if (prev == null) return loading ? const LinearProgressIndicator() : const SizedBox.shrink();
+    final p = prev!; final ex = List.from(p['excluded'] ?? []); final ap = List.from(p['approvers'] ?? []); final after = p['balance_after'];
+    final head = mode == 'wfh' ? '${List.from(p['working_dates'] ?? []).length} ${en ? 'day(s) work from home' : 'दिन घर से काम'}'
+      : mode == 'permission' ? '${fmtN(hours)} ${en ? 'hour(s)' : 'घंटे'} · ${kinds[permKind]}'
+      : '${fmtN(p['days'])} ${en ? 'day(s)' : 'दिन'} · ${p['leave_type']?['name'] ?? ''}';
+    return Card(color: Colors.green.withValues(alpha: .08), child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [const Icon(Icons.check_circle, color: Colors.green, size: 20), const SizedBox(width: 6), Expanded(child: Text(head, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))]),
+      if (ex.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('${en ? 'Not counted' : 'नहीं गिना'}: ${ex.map((x) => '${dmy(x['date'])} (${x['why']})').join(', ')}', style: const TextStyle(fontSize: 12.5))),
+      if (after != null) Text('${en ? 'Balance left after this' : 'इसके बाद बचेगी'}: ${fmtN(after)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: n(after) < 0 ? Colors.red : null)),
+      if (p['is_paid'] == false) Text(en ? 'Unpaid leave – salary for these days will be deducted' : 'बिना वेतन – इन दिनों का वेतन कटेगा', style: const TextStyle(fontSize: 12.5, color: Colors.red)),
+      if (ap.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('${en ? 'Goes for approval to' : 'मंज़ूरी के लिए'}: ${ap.map((a) => List.from(a['names'] ?? []).join(' / ')).join('  →  ')}', style: const TextStyle(fontSize: 12.5))),
+    ])));
+  }
+
+  @override Widget build(BuildContext c) {
+    final today = _d(DateTime.now()); final tomorrow = today.add(const Duration(days: 1));
+    final sel = bal.cast<Map?>().firstWhere((b) => b?['leave_type_id'] == type, orElse: () => null);
+    final notice = from.difference(today).inDays;
+    final canEmergency = sel != null && (mode == 'leave' || mode == 'half') && sel['allow_emergency'] == true && n(sel['min_notice_days']) > 0 && notice < n(sel['min_notice_days']);
+    final w = (MediaQuery.of(c).size.width - 44) / 2;
+    final reasons = en ? ['Not feeling well', 'Doctor visit', 'Family function', 'Personal work', 'Going to native place', 'Emergency at home'] : ['तबीयत ठीक नहीं', 'डॉक्टर के पास', 'पारिवारिक कार्यक्रम', 'निजी काम', 'गाँव जाना है', 'घर पर इमरजेंसी'];
+    return Padding(padding: EdgeInsets.fromLTRB(18, 0, 18, MediaQuery.of(c).viewInsets.bottom + 18), child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(en ? 'Apply for leave' : 'छुट्टी के लिए आवेदन', style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
+      _h(en ? 'What do you need?' : 'क्या चाहिए?'),
+      Row(children: [for (final m in [('leave', Icons.event_busy, en ? 'Leave' : 'छुट्टी'), ('half', Icons.timelapse, en ? 'Half day' : 'आधा दिन'), ('wfh', Icons.home_work_outlined, en ? 'Work from home' : 'घर से काम'), ('permission', Icons.schedule, en ? 'Few hours' : 'कुछ घंटे')])
+        Expanded(child: _tile(on: mode == m.$1, icon: m.$2, text: m.$3, tap: () => _set(() { mode = m.$1; if (!ranged) to = from; })))]),
+      if (mode == 'leave' || mode == 'half') ...[_h(en ? 'Which leave?' : 'कौन सी छुट्टी?'),
+        if (bal.isEmpty) const LinearProgressIndicator(),
+        Wrap(spacing: 8, runSpacing: 8, children: [for (final b in bal.where((b) => mode != 'half' || b['allow_half_day'] == true)) _typeTile(b as Map, w)])],
+      if (mode == 'permission') ...[_h(en ? 'Type & hours' : 'प्रकार और घंटे'),
+        Wrap(spacing: 6, runSpacing: 6, children: [for (final e in const ['hourly', 'late_arrival', 'early_departure']) ChoiceChip(label: Text(L.t(kinds[e]!)), selected: permKind == e, onSelected: (_) => _set(() => permKind = e)),
+          for (final h in [1.0, 2.0, 3.0]) ChoiceChip(label: Text('${h.toInt()} ${en ? 'hr' : 'घंटा'}'), selected: hours == h, onSelected: (_) => _set(() => hours = h))])],
+      _h(en ? 'When?' : 'कब?'),
+      Wrap(spacing: 8, runSpacing: 6, children: [
+        ChoiceChip(label: Text(en ? 'Today' : 'आज'), selected: _same(from, today) && _same(to, today), onSelected: (_) => _set(() { from = to = today; })),
+        ChoiceChip(label: Text(en ? 'Tomorrow' : 'कल'), selected: _same(from, tomorrow) && _same(to, tomorrow), onSelected: (_) => _set(() { from = to = tomorrow; })),
+        ActionChip(avatar: const Icon(Icons.date_range, size: 18), label: Text(ranged ? (en ? 'Choose dates' : 'तारीखें चुनें') : (en ? 'Choose date' : 'तारीख चुनें')), onPressed: _pick)]),
+      Padding(padding: const EdgeInsets.only(top: 6), child: Text('${dmy(ymd(from))}${ranged && !_same(from, to) ? '  →  ${dmy(ymd(to))}' : ''}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+      if (mode == 'half') Padding(padding: const EdgeInsets.only(top: 8), child: Row(children: [
+        Expanded(child: _tile(on: session == 'first_half', icon: Icons.wb_sunny_outlined, text: en ? 'Morning\n(before lunch)' : 'सुबह\n(लंच से पहले)', tap: () => _set(() => session = 'first_half'))),
+        Expanded(child: _tile(on: session == 'second_half', icon: Icons.wb_twilight, text: en ? 'Afternoon\n(after lunch)' : 'दोपहर\n(लंच के बाद)', tap: () => _set(() => session = 'second_half')))])),
+      _h(en ? 'Reason' : 'कारण'),
+      Wrap(spacing: 6, runSpacing: 6, children: [for (final r in reasons) ActionChip(label: Text(r, style: const TextStyle(fontSize: 12.5)), onPressed: () => setState(() => reason.text = r))]),
+      const SizedBox(height: 6),
+      TextField(controller: reason, decoration: InputDecoration(hintText: en ? 'Or type / speak your reason' : 'या कारण लिखें / बोलें', suffixIcon: MicButton(controller: reason)), maxLines: 2),
+      if (canEmergency) SwitchListTile(contentPadding: EdgeInsets.zero, value: emergency, onChanged: (v) => _set(() => emergency = v),
+        title: Text(en ? 'This is an emergency' : 'यह इमरजेंसी है', style: const TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: Text(en ? '${sel?['name']} needs ${fmtN(sel?['min_notice_days'])} day(s) notice. Turn on only for a real emergency and inform your manager.' : '${sel?['name']} के लिए ${fmtN(sel?['min_notice_days'])} दिन पहले आवेदन ज़रूरी है। असली इमरजेंसी में ही चालू करें और मैनेजर को बताएं।', style: const TextStyle(fontSize: 12))),
+      if (mode == 'wfh') Padding(padding: const EdgeInsets.only(top: 6), child: Text(en ? 'After approval, punch in with WFH and send your daily work report.' : 'मंज़ूरी के बाद WFH से पंच करें और रोज़ का काम रिपोर्ट भेजें।', style: const TextStyle(fontSize: 12.5))),
+      const SizedBox(height: 10), _summary(),
+      TextButton.icon(onPressed: () async { final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png']); if (r?.files.single.path != null) setState(() => file = File(r!.files.single.path!)); },
+        icon: Icon(Icons.attach_file, color: prev?['needs_document'] == true && file == null ? Colors.red : null),
+        label: Text(file != null ? file!.path.split('/').last : prev?['needs_document'] == true ? (en ? 'Attach medical certificate (required)' : 'मेडिकल सर्टिफिकेट लगाएं (ज़रूरी)') : (en ? 'Attach document (optional)' : 'दस्तावेज़ लगाएं (वैकल्पिक)'))),
+      SizedBox(height: 52, child: FilledButton.icon(onPressed: busy || prevErr != null ? null : _send, icon: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.send),
+        label: Text(en ? 'Send request' : 'आवेदन भेजें', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
+    ])));
+  }
+}
+
+/// Popups: "Request sent" right after applying, and "Congratulations, leave approved" (or "not approved") as soon as
+/// the decision is made — checked when the app opens, comes back to the screen, and every minute while it is open.
+class LeaveNews {
+  static bool _busy = false;
+  static bool get _en => L.lang.value == 'en';
+  static String _when(Map r) => '${dmy(r['from_date'])}${r['to_date'] != null && r['to_date'] != r['from_date'] ? ' – ${dmy(r['to_date'])}' : ''}';
+
+  static Future<void> sent(BuildContext context, Map r) async {
+    final ap = List.from(r['approvers'] ?? []); final first = ap.where((a) => a['status'] == 'pending').map((a) => '${a['name']}').toList();
+    final direct = r['status'] == 'approved';
+    await showDialog(context: context, builder: (c) => _card(c, colors: const [Color(0xFF2563EB), Color(0xFF1E3A8A)], emoji: '📨 ✅', title: _en ? 'Request sent!' : 'आवेदन भेज दिया गया!', lines: [
+      '${r['request_no'] ?? ''}',
+      '${kinds[r['request_kind']] ?? ''} · ${_when(r)}${n(r['days']) > 0 ? ' · ${fmtN(r['days'])} ${_en ? 'day(s)' : 'दिन'}' : ''}',
+      if (first.isNotEmpty) '${_en ? 'Sent for approval to' : 'मंज़ूरी के लिए भेजा गया'}: ${first.join(', ')}',
+      direct ? (_en ? 'Already approved.' : 'मंज़ूर हो चुका है।') : (_en ? 'You will see a message here as soon as it is approved.' : 'मंज़ूर होते ही आपको यहीं सूचना मिलेगी।'),
+    ], button: 'OK 👍'));
+  }
+
+  static Future<void> check(BuildContext context) async {
+    if (_busy) return; _busy = true;
+    try {
+      final u = Map<String, dynamic>.from(await Api.I.get('/me/leave/updates'));
+      final leave = List.from(u['leave'] ?? []); final co = List.from(u['comp_off'] ?? []);
+      if (leave.isEmpty && co.isEmpty) return;
+      for (final l in leave) {
+        if (!context.mounted) return;
+        final ok = l['status'] == 'approved'; final what = l['request_kind'] == 'wfh' ? (_en ? 'Work from home' : 'घर से काम') : '${l['type_name'] ?? kinds[l['request_kind']] ?? ''}';
+        await showDialog(context: context, builder: (c) => ok
+          ? _card(c, colors: const [Color(0xFF12A150), Color(0xFF065F46)], emoji: '🎉 ✅ 🎉', title: _en ? 'Congratulations!\nYour leave is approved' : 'बधाई हो!\nआपकी छुट्टी मंज़ूर हो गई', lines: [
+              '$what · ${_when(l)}${n(l['days']) > 0 ? ' · ${fmtN(l['days'])} ${_en ? 'day(s)' : 'दिन'}' : ''}',
+              '${l['request_no'] ?? ''}${l['decided_by'] != null ? ' · ${_en ? 'approved by' : 'मंज़ूर किया'} ${l['decided_by']}' : ''}',
+              _en ? 'Enjoy your time off 🙏' : 'छुट्टी का आनंद लें 🙏'], button: _en ? 'Thank you 🙏' : 'धन्यवाद 🙏')
+          : _card(c, colors: const [Color(0xFF475569), Color(0xFF1E293B)], emoji: 'ℹ️', title: _en ? 'Leave request not approved' : 'छुट्टी का आवेदन मंज़ूर नहीं हुआ', lines: [
+              '$what · ${_when(l)}', '${l['request_no'] ?? ''}',
+              if ((l['decision_comment'] ?? '').toString().isNotEmpty) '${_en ? 'Reason' : 'कारण'}: ${l['decision_comment']}',
+              _en ? 'Please talk to your manager or apply for other dates.' : 'कृपया अपने मैनेजर से बात करें या दूसरी तारीख के लिए आवेदन करें।'], button: 'OK'));
+      }
+      for (final x in co) {
+        if (!context.mounted) return;
+        final ok = x['status'] == 'approved';
+        await showDialog(context: context, builder: (c) => _card(c, colors: ok ? const [Color(0xFF7C3AED), Color(0xFF4C1D95)] : const [Color(0xFF475569), Color(0xFF1E293B)], emoji: ok ? '🎉 🗓️' : 'ℹ️',
+          title: ok ? (_en ? 'Comp-off approved!' : 'कॉम्प-ऑफ मंज़ूर!') : (_en ? 'Comp-off not approved' : 'कॉम्प-ऑफ मंज़ूर नहीं'),
+          lines: ['${_en ? 'For work on' : 'काम का दिन'} ${dmy(x['work_date'])} · ${fmtN(x['days'])} ${_en ? 'day' : 'दिन'}', if (ok && x['expires_on'] != null) '${_en ? 'Use it before' : 'इस तारीख से पहले लें'} ${dmy(x['expires_on'])}', if (!ok && x['decision_comment'] != null) '${x['decision_comment']}'], button: 'OK'));
+      }
+      await Api.I.post('/me/leave/updates/seen', {'leave_ids': [for (final l in leave) l['id']], 'comp_off_ids': [for (final x in co) x['id']]});
+    } catch (_) {} finally { _busy = false; }
+  }
+
+  static Widget _card(BuildContext c, {required List<Color> colors, required String emoji, required String title, required List<String> lines, required String button}) =>
+    Dialog(clipBehavior: Clip.antiAlias, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)), child: Container(
+      decoration: BoxDecoration(gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight)), padding: const EdgeInsets.fromLTRB(22, 26, 22, 18),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(emoji, style: const TextStyle(fontSize: 44)), const SizedBox(height: 8),
+        Text(title, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, height: 1.25)), const SizedBox(height: 10),
+        for (final t in lines.where((t) => t.trim().isNotEmpty)) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(t, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 14.5, height: 1.35))),
+        const SizedBox(height: 14), FilledButton(style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: colors.last), onPressed: () => Navigator.pop(c), child: Text(button))])));
 }

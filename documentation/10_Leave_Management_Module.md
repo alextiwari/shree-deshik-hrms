@@ -70,3 +70,11 @@ New rights: `leave.team` (managers see their team), `leave.reports` (reports). E
 ## 6. Tests
 
 `npm run test:e2e` — 47 end-to-end tests (32 existing + 15 for this module: notice rules, holiday exclusion, cross-year split, reservation, single debit/reversal, parallel duplicate submissions, approval hierarchy by category, paid vs LWP salary effect, comp-off & double wages & expiry, WFH rule, unauthorized absence, year-end lapse/credit/EL accrual/63 cap/encashment/idempotency, new-joiner pro-rating, dashboards, festival holidays, all reports in Excel & PDF).
+
+## 7. Easy apply & popups (employee)
+
+* **Apply in 4 taps:** What (Leave / Half day / WFH / Few hours) → Which leave (tiles show days left) → When (Today / Tomorrow / choose dates) → Reason (one-tap reasons or type / speak).
+* **Live summary before sending:** working days, holidays & weekly offs not counted, balance left after the request, unpaid warning, document needed, and **who will approve** (names). Rule problems (notice, balance) show here in red before sending; an *Emergency* switch appears when notice is short.
+* **"Request sent!" popup** with request number, dates and the approver's name.
+* **"Congratulations! Your leave is approved" popup** (green, 🎉) as soon as the final approval is given — also "not approved" with the reason, and comp-off approved. Shown once per employee across Android, web and iPhone; checked on app open, when coming back to the app and every minute while it is open. English / हिंदी follows the app language.
+* API: `POST me/leave/preview`, `GET me/leave/updates`, `POST me/leave/updates/seen`. Migration `015_leave_popups.sql` marks older decisions as already seen.

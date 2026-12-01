@@ -21,8 +21,8 @@ class ShellState extends State<Shell> with WidgetsBindingObserver {
   bool get owner => ['founder', 'director'].contains(role);
   Timer? _urgent; void _lang() { if (mounted) setState(() {}); }
   @override void dispose() { _urgent?.cancel(); L.lang.removeListener(_lang); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
-  @override void didChangeAppLifecycleState(AppLifecycleState st) { if (st == AppLifecycleState.paused) AppLock.paused(); if (st == AppLifecycleState.resumed && mounted) { AppLock.resumed(context); Updater.check(context); Urgent.check(context); Celebration.check(context); } }
-  @override void initState() { super.initState(); L.lang.addListener(_lang); WidgetsBinding.instance.addObserver(this); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) Future.delayed(const Duration(seconds: 2), () { if (mounted) { Updater.check(context); Urgent.check(context); } }); }); _urgent = Timer.periodic(const Duration(minutes: 1), (_) { if (mounted) Urgent.check(context); });
+  @override void didChangeAppLifecycleState(AppLifecycleState st) { if (st == AppLifecycleState.paused) AppLock.paused(); if (st == AppLifecycleState.resumed && mounted) { AppLock.resumed(context); Updater.check(context); Urgent.check(context); Celebration.check(context); LeaveNews.check(context); } }
+  @override void initState() { super.initState(); L.lang.addListener(_lang); WidgetsBinding.instance.addObserver(this); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) Future.delayed(const Duration(seconds: 2), () { if (mounted) { Updater.check(context); Urgent.check(context); LeaveNews.check(context); } }); }); _urgent = Timer.periodic(const Duration(minutes: 1), (_) { if (mounted) { Urgent.check(context); LeaveNews.check(context); } });
     Api.I.get('/auth/me').then((m) { if (mounted) setState(() { perms = List.from(m['permissions'] ?? []); role = '${m['role'] ?? ''}'; }); }).catchError((_) {}); }
   void go(int tab, [String? s]) => setState(() { i = tab; sub = s; });
   @override Widget build(BuildContext c) {

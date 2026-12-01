@@ -5,6 +5,7 @@ import * as I from 'lucide-react';
 import { AppProvider, useApp } from '@/lib/ctx';
 import { ToastProvider, useToast, Badge, useLoad, ErrorBox } from '@/components/ui';
 import { AttendanceCalendar } from '@/components/Calendar';
+import { LeaveNewsWatcher, LeaveSentPopup, LeaveSummary, QuickDates, QuickReasons, useLeavePreview } from '@/components/Leave';
 import { get, post, patch, upload, download, setToken, inr, fmtDate, fmtTime, fmtDT, hm, thisPeriod, today, fileUrl, apiBase } from '@/lib/api';
 
 type Tab = 'home' | 'attendance' | 'requests' | 'money' | 'more';
@@ -87,9 +88,10 @@ function Attendance() {
 
 function Requests({ start }: { start?: string }) {
   const toast = useToast(); const bal = useLoad<any[]>('/me/leave/balances'); const list = useLoad<any[]>('/me/leave');
-  const [f, setF] = useState<any>(start ? { request_kind: start, from_date: today() } : null); const [co, setCo] = useState<any>(null); const [err, setErr] = useState<any>(null); const [trail, setTrail] = useState<any>(null);
+  const [f, setF] = useState<any>(start ? { request_kind: start, from_date: today() } : null); const [co, setCo] = useState<any>(null); const [err, setErr] = useState<any>(null); const [trail, setTrail] = useState<any>(null); const [sent, setSent] = useState<any>(null);
+  const preview = useLeavePreview(f);
   const isPerm = f && ['hourly', 'late_arrival', 'early_departure', 'short_break'].includes(f.request_kind);
-  const submit = async () => { setErr(null); try { let attachment_file_id; if (f.file) attachment_file_id = (await upload('/me/files?purpose=document', f.file)).id; const r = await post('/me/leave', { ...f, file: undefined, custom: undefined, attachment_file_id, hours: f.hours ? Number(f.hours) : undefined }); toast(`${r.request_no ?? 'Submitted'} · ${r.workflow.pending_approvers} approver(s) notified`); setF(null); list.reload(); bal.reload(); } catch (e) { setErr(e); } };
+  const submit = async () => { setErr(null); try { let attachment_file_id; if (f.file) attachment_file_id = (await upload('/me/files?purpose=document', f.file)).id; const r = await post('/me/leave', { ...f, file: undefined, custom: undefined, attachment_file_id, hours: f.hours ? Number(f.hours) : undefined }); setSent(r); setF(null); list.reload(); bal.reload(); } catch (e) { setErr(e); } };
   return <div className="m-body" style={{ marginTop: 12 }}>
     <div className="m-card"><div className="row mb"><h2>Leave balance</h2><button className="btn sm right" onClick={() => setCo({ work_date: '' })}><I.CalendarPlus size={13} />Comp-off</button><button className="btn sm primary" onClick={() => setF({ request_kind: 'full_day', from_date: today() })}><I.Plus size={13} />Apply</button></div>
       <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 8 }}>{(bal.data ?? []).filter(b => b.deducts_balance && (b.allocated > 0 || b.available > 0 || ['CL', 'SL', 'EL', 'CO'].includes(b.code))).map(b => <div key={b.code} className="card" style={{ padding: 10, boxShadow: 'none' }}><div className="small muted">{b.name}</div><b style={{ fontSize: 20 }}>{b.available}</b><span className="small muted"> / {b.allocated}</span>{b.pending > 0 && <div className="small" style={{ color: 'var(--c-warning)' }}>{b.pending} pending</div>}</div>)}</div></div>
@@ -98,6 +100,7 @@ function Requests({ start }: { start?: string }) {
       <div style={{ flex: 1 }}><b className="small">{KIND.find(k => k[0] === l.request_kind)?.[1]}{l.type_name ? ` · ${l.type_name}` : ''}{l.is_emergency ? ' · 🚨' : ''}</b><div className="small muted">{l.request_no ? `${l.request_no} · ` : ''}{fmtDate(l.from_date)}{l.to_date !== l.from_date && ` – ${fmtDate(l.to_date)}`}{l.hours ? ` · ${l.hours} h` : l.days ? ` · ${l.days} day(s)` : ''}</div></div><Badge s={l.status} /></div>)}{!list.data?.length && <div className="small muted">No requests yet</div>}</div></div>
     {f && <Sheet title="New request" onClose={() => setF(null)}><ErrorBox e={err} />
       <div className="seg mb">{KIND.map(([k, l]) => <button key={k} className={f.request_kind === k ? 'on' : ''} onClick={() => setF({ ...f, request_kind: k })}>{l}</button>)}</div>
+      <QuickDates f={f} setF={setF} />
       <div className="form" style={{ gridTemplateColumns: '1fr 1fr' }}>
         {!isPerm && f.request_kind !== 'wfh' && <div className="fld full"><label>Leave type</label><select value={f.leave_type_id ?? ''} onChange={e => setF({ ...f, leave_type_id: Number(e.target.value) || undefined })}><option value="">{f.request_kind === 'emergency' ? 'Emergency Leave (default)' : 'Select…'}</option>{(bal.data ?? []).filter(b => b.code !== 'PERM' && (f.request_kind !== 'half_day' || b.allow_half_day)).map(b => <option key={b.leave_type_id} value={b.leave_type_id}>{b.name} {b.is_paid ? '(paid)' : '(unpaid)'} · {b.allocated ? `${b.available} left` : 'no balance limit'}</option>)}</select></div>}
         <div className={`fld ${f.request_kind === 'full_day' || f.request_kind === 'wfh' ? '' : 'full'}`}><label>{f.request_kind === 'full_day' || f.request_kind === 'wfh' ? 'From' : 'Date'}</label><input type="date" value={f.from_date} onChange={e => setF({ ...f, from_date: e.target.value })} /></div>
@@ -109,10 +112,12 @@ function Requests({ start }: { start?: string }) {
           return t && t.min_notice_days > 0 ? <div className="fld full">{t.allow_emergency && <label className="check"><input type="checkbox" checked={!!f.is_emergency} onChange={e => setF({ ...f, is_emergency: e.target.checked })} /> Emergency (I have informed my reporting manager)</label>}
             {notice < t.min_notice_days && !f.is_emergency && <div className="small" style={{ color: 'var(--c-warning)' }}>{t.name} should be applied {t.min_notice_days} day(s) in advance.</div>}</div> : null; })()}
         {f.request_kind === 'wfh' && <div className="small muted full">WFH needs approval first; then punch in with WFH and submit the daily work report.</div>}
-        <div className="fld full"><label>Reason</label><textarea value={f.reason ?? ''} onChange={e => setF({ ...f, reason: e.target.value })} /></div>
+        <div className="fld full"><label>Reason</label><QuickReasons f={f} setF={setF} /><textarea value={f.reason ?? ''} onChange={e => setF({ ...f, reason: e.target.value })} /></div>
+        <div className="full"><LeaveSummary {...preview} /></div>
         <div className="fld full"><label>Attachment (optional)</label><input type="file" accept="image/*,application/pdf" onChange={e => setF({ ...f, file: e.target.files?.[0] })} /></div></div>
       <div className="note mt small">Your request goes to the approvers configured by HR (e.g. reporting manager → HR). You’ll get a notification with the decision.</div>
       <button className="m-punch mt" onClick={submit}>Submit request</button></Sheet>}
+    {sent && <LeaveSentPopup r={sent} onClose={() => setSent(null)} />}
     {co && <Sheet title="Claim comp-off" onClose={() => setCo(null)}><ErrorBox e={err} />
       <div className="small muted mb">For approved work on your weekly off or a holiday (attendance must be punched that day).</div>
       <div className="form" style={{ gridTemplateColumns: '1fr 1fr' }}><div className="fld"><label>Day worked</label><input type="date" max={today()} value={co.work_date} onChange={e => setCo({ ...co, work_date: e.target.value })} /></div>
@@ -215,4 +220,5 @@ function App() {
     <nav className="m-nav">{nav.map(([t, Ico, l]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => go(t)}><Ico size={20} />{l}</button>)}</nav>
   </div>;
 }
-export default function Page() { return <AppProvider audience="employee"><ToastProvider><div className="mobile-stage"><App /></div></ToastProvider></AppProvider>; }
+export default function Page() { return <AppProvider audience="employee"><ToastProvider><div className="mobile-stage"><App /><MobileLeaveNews /></div></ToastProvider></AppProvider>; }
+function MobileLeaveNews() { const { me } = useApp(); return me?.employee ? <LeaveNewsWatcher /> : null; }

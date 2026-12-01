@@ -3,7 +3,7 @@ import { useState } from 'react';
 import * as I from 'lucide-react';
 import { AdminPage } from '@/components/AdminPage';
 import { Badge, Modal, PageHead, Stat, Tabs, useLoad, useToast } from '@/components/ui';
-import { ApplyLeave, BalanceCards, CompOffClaim, ENTRY_LABEL, RequestRow } from '@/components/Leave';
+import { ApplyLeave, BalanceCards, CompOffClaim, ENTRY_LABEL, LeaveNewsWatcher, LeaveSentPopup, RequestRow } from '@/components/Leave';
 import { get, post, fmtDate, fmtDT, today } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
 
@@ -14,7 +14,7 @@ function MyLeave() {
   const list = useLoad<any[]>(me?.employee ? '/me/leave' : null); const co = useLoad<any[]>(me?.employee ? '/me/comp-off' : null);
   const [tab, setTab] = useState('requests'); const [year, setYear] = useState(Number(today().slice(0, 4)));
   const ledger = useLoad<any[]>(tab === 'ledger' ? `/me/leave/ledger?year=${year}` : null, [tab, year]);
-  const [apply, setApply] = useState(false); const [claim, setClaim] = useState(false); const [trail, setTrail] = useState<any>(null);
+  const [apply, setApply] = useState(false); const [sent, setSent] = useState<any>(null); const [claim, setClaim] = useState(false); const [trail, setTrail] = useState<any>(null);
   const reload = () => { d.reload(); list.reload(); co.reload(); };
   if (!me?.employee) return <div className="card empty">This login is not linked to an employee profile.</div>;
   const x = d.data;
@@ -45,7 +45,8 @@ function MyLeave() {
     {tab === 'ledger' && <div className="card"><div className="card-h"><h3>Every credit and deduction</h3><select className="right" value={year} onChange={e => setYear(Number(e.target.value))}>{[0, 1, 2].map(i => Number(today().slice(0, 4)) - i).map(y => <option key={y}>{y}</option>)}</select></div>
       <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Leave</th><th>Date</th><th>Entry</th><th className="num">Days</th><th className="num">Balance</th><th>Details</th></tr></thead>
         <tbody>{(ledger.data ?? []).map(r => <tr key={r.id}><td><b>{r.code}</b></td><td>{fmtDT(r.created_at)}</td><td>{ENTRY_LABEL[r.entry_type] ?? r.entry_type}</td><td className="num" style={{ color: r.days < 0 ? 'var(--c-danger)' : 'var(--c-success)' }}>{r.days > 0 ? '+' : ''}{r.days}</td><td className="num"><b>{r.running_balance}</b></td><td className="small muted">{r.note}</td></tr>)}</tbody></table></div></div>}
-    {apply && <ApplyLeave balances={x?.balances} onClose={() => setApply(false)} onDone={() => { setApply(false); reload(); }} />}
+    {apply && <ApplyLeave balances={x?.balances} onClose={() => setApply(false)} onDone={r => { setApply(false); setSent(r); reload(); }} />}
+    {sent && <LeaveSentPopup r={sent} onClose={() => setSent(null)} />}
     {claim && <CompOffClaim onClose={() => setClaim(false)} onDone={() => { setClaim(false); reload(); }} />}
     {trail && <Modal title={`${trail.l.request_no} – approval status`} onClose={() => setTrail(null)}>
       <p className="small muted">{trail.l.reason}</p>
