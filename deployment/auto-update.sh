@@ -36,7 +36,8 @@ if [ "$OLD" != "$NEW" ] || [ "${1:-}" = "--force" ]; then
   else ok=0; fi
   if [ $ok = 1 ]; then
     say "Server updated OK"
-    printf '{"commit":"%s","updated_at":"%s"}' "$(git -C $APP rev-parse --short HEAD)" "$(date -Iseconds)" > /tmp/server-version.json
+    RUNNO=$(curl -4 -fsS --connect-timeout 15 "https://api.github.com/repos/$REPO/actions/runs?head_sha=$(git -C $APP rev-parse HEAD)&per_page=1" 2>/dev/null | sed -n 's/.*"run_number": *\([0-9]*\).*/\1/p' | head -1)
+    printf '{"commit":"%s","updated_at":"%s","build":%s}' "$(git -C $APP rev-parse --short HEAD)" "$(date -Iseconds)" "${RUNNO:-null}" > /tmp/server-version.json
     dc cp /tmp/server-version.json api:/data/storage/server-version.json >/dev/null 2>&1
   else
     say "Health check FAILED – rolling back to ${OLD:0:7}"

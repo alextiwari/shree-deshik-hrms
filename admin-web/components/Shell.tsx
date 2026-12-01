@@ -29,6 +29,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const [notes, setNotes] = useState<any[]>([]); const [open, setOpen] = useState(false); const [pending, setPending] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
   useEffect(() => { startTranslator(); }, []);
+  const [ver, setVer] = useState<string | null>(null);
+  useEffect(() => { get('/public/server-version').then(v => setVer(v?.version ?? (v?.commit ? v.commit : null))).catch(() => {}); }, []);
   useEffect(() => { try { setCollapsed(localStorage.getItem('sdi.menu') === 'mini'); } catch {} }, []);
   useEffect(() => { if (loading) return; if (!me) { router.replace('/login/'); return; } if (path === '/' && ['founder', 'director'].includes(me.role) && !sessionStorage.getItem('sdi.owner')) { sessionStorage.setItem('sdi.owner', '1'); router.replace('/owner/'); return; } if (!can('visitors.manage', 'meetings.request', 'employees.read', 'attendance.read', 'payroll.run', 'expenses.read_all', 'assets.manage', 'branding.manage', 'roles.manage', 'leave.manage', 'approvals.act')) router.replace('/m/'); }, [me, loading]);
   useEffect(() => { if (!me) return; const f = () => { get('/me/notifications').then(setNotes).catch(() => {}); get('/approvals/inbox').then(x => setPending(x.length)).catch(() => {}); }; f(); const t = setInterval(f, 30000); return () => clearInterval(t); }, [me, path]);
@@ -41,6 +43,7 @@ export function Shell({ children }: { children: ReactNode }) {
         return <div key={g}><div className="nav-group">{g}</div>{vis.map(i => { const Ico = i.icon; const act = i.href === '/' ? path === '/' : path.startsWith(i.href) && !ALL_HREFS.some(h => h.length > i.href.length && h.startsWith(i.href) && path.startsWith(h));
           return <Link key={i.href} href={i.href} title={i.label} className={act ? 'active' : ''}><Ico size={16} /><span className="lbl">{i.label}</span>{i.href === '/approvals/' && pending > 0 && <span className="count">{pending}</span>}</Link>; })}</div>; })}
         <div className="nav-group">Employee</div><Link href="/m/" title="Employee App (preview)"><I.Smartphone size={16} /><span className="lbl">Employee App (preview)</span></Link>
+        {ver && <div className="nav-group lbl" style={{ textTransform: 'none', opacity: .7, marginTop: 14 }}>Website {/^\d/.test(ver) ? `v${ver}` : ver}</div>}
       </nav>
     </aside>
     <div className="main">

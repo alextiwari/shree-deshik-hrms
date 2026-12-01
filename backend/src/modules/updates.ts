@@ -26,8 +26,26 @@ export class UpdatesController {
       min_build: Number(s.min_build ?? 0), mandatory: s.force_latest === true || Number(s.min_build ?? 0) > 0 };
   }
 
-  @Perm('settings.manage') @Get('updates/status') status() {
-    return { server: this.read('server-version.json'), app: this.read('public/app-version.json'), last_run: this.read('update-log.json'), update_requested: fs.existsSync(path.join(config.storageDir, '.update-now')) };
+  /** Website / server version in the same form as the phone app ("1.1.42"): the build number of the GitHub build made from the running commit. */
+  private static builds = new Map<string, number | null>();
+  private async serverVersion() {
+    const v = this.read('server-version.json'); if (!v?.commit) return v;
+    if (v.build) return { ...v, version: v.version ?? `1.1.${v.build}` };
+    let n = UpdatesController.builds.get(v.commit);
+    if (n === undefined) {
+      const repo = process.env.UPDATE_REPO || 'alextiwari/shree-deshik-hrms';
+      const get = async (u: string) => { const r = await fetch(`https://api.github.com/repos/${repo}/${u}`, { headers: { 'User-Agent': 'sdi-hrms', Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(6000) }); if (!r.ok) throw new Error(String(r.status)); return r.json() as any; };
+      try { const c = await get(`commits/${v.commit}`); const runs = await get(`actions/runs?head_sha=${c.sha}&per_page=5`); n = runs.workflow_runs?.map((x: any) => x.run_number).sort((a: number, b: number) => b - a)[0] ?? null; }
+      catch { n = null; }
+      if (n != null) UpdatesController.builds.set(v.commit, n);   // failures are retried next time
+    }
+    return n ? { ...v, build: n, version: `1.1.${n}` } : v;
+  }
+  @Public() @Get('public/server-version') async publicServer() { const v = await this.serverVersion(); return { version: v?.version ?? null, build: v?.build ?? null, commit: v?.commit ?? null, updated_at: v?.updated_at ?? null }; }
+
+  @Perm('settings.manage') @Get('updates/status') async status() {
+    const server = await this.serverVersion(); const app = this.read('public/app-version.json');
+    return { server, app, same: !!(server?.build && app?.build && Number(server.build) === Number(app.build)), last_run: this.read('update-log.json'), update_requested: fs.existsSync(path.join(config.storageDir, '.update-now')) };
   }
 
   /** "Update now" (Super Admin): the host script picks this up within ~5 minutes. */
