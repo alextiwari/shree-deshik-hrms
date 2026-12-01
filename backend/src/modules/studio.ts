@@ -10,7 +10,7 @@ import { Files } from '../core/files';
 import { Live } from '../core/notify';
 import { AuthUser, Perm, Public, User, can, requireEmployee } from '../core/auth';
 import { idParam, pick } from '../core/validate';
-import { AUDIO_EVENTS, buildCacheManifest, generateToneWav, wavDurationSec } from '@sdi/audio-studio';
+import { AUDIO_EVENTS, buildCacheManifest, wavDurationSec } from '@sdi/audio-studio';
 import { planReminders, resolveClip } from '@sdi/notification-engine';
 import { validatePalette, toCssVars, SHREE_DESHIK_LIGHT, SHREE_DESHIK_DARK } from '@sdi/theme-builder';
 import { Calc, istDate } from './calc';
@@ -22,15 +22,30 @@ export class StudioController implements OnModuleInit {
   /** Fresh installs had no sounds at all (they came only with demo data), so nothing played. Create the built-in tones once. */
   async onModuleInit() {
     try {
-      const has = await this.db.one(`SELECT 1 FROM audio_assignments WHERE scope='company' LIMIT 1`); if (has) return;
-      const tones: [string, string, number[]][] = [['good_morning', 'Morning chime', [523, 659, 784]], ['good_afternoon', 'Afternoon chime', [587, 740, 880]], ['attendance_success', 'Punch-in success', [784, 1047]], ['checkout_thanks', 'Check-out thank you', [880, 698, 587]], ['attendance_reminder', 'Attendance reminder', [660, 660, 880]], ['late_alert', 'Late alert', [440, 330, 440, 330]], ['duty_ending', 'Duty ending', [698, 587, 523]], ['custom_ringtone', 'Classic ring', [880, 0, 880, 0, 880]]];
-      fs.mkdirSync(path.join(config.storageDir, 'builtin'), { recursive: true });
-      for (const [ev, title, f] of tones) {
-        if (!AUDIO_EVENTS.includes(ev as any)) continue;
-        const buf = Buffer.from(generateToneWav(f, 200)); const name = `builtin/${crypto.randomUUID()}.wav`; fs.writeFileSync(path.join(config.storageDir, name), buf);
-        const fid = (await this.db.one(`INSERT INTO files(original_name, stored_name, mime_type, size_bytes, sha256, purpose) VALUES ($1,$2,'audio/wav',$3,$4,'audio') RETURNING id`, [`${title}.wav`, name, buf.length, crypto.createHash('sha256').update(buf).digest('hex')])).id;
-        const clip = (await this.db.one(`INSERT INTO audio_clips(file_id, title, category, source, license_note, duration_sec) VALUES ($1,$2,$3,'company_recording','Built-in tone',$4) RETURNING id`, [fid, title, ev, f.length * 0.2])).id;
-        await this.db.q(`INSERT INTO audio_assignments(event_key, clip_id, scope) VALUES ($1,$2,'company')`, [ev, clip]);
+      const dir = path.join(__dirname, '../../assets/tones');
+      const titles: Record<string, string> = { good_morning: 'Morning bells', good_afternoon: 'Afternoon marimba', attendance_success: 'Punch-in ta-da', checkout_thanks: 'Check-out harp', attendance_reminder: 'Reminder xylophone',
+        late_alert: 'Late beeps', missing_attendance: 'Missing attendance buzz', break_alert: 'Break wood blocks', duty_ending: 'Duty ending chime', custom_ringtone: 'Classic ring', announcement: 'Ding-dong' };
+      const saveTone = async (ev: string) => {
+        const f = path.join(dir, `${ev}.wav`); if (!fs.existsSync(f)) return null;
+        const buf = fs.readFileSync(f); fs.mkdirSync(path.join(config.storageDir, 'builtin'), { recursive: true });
+        const name = `builtin/${crypto.randomUUID()}.wav`; fs.writeFileSync(path.join(config.storageDir, name), buf);
+        const fid = (await this.db.one(`INSERT INTO files(original_name, stored_name, mime_type, size_bytes, sha256, purpose) VALUES ($1,$2,'audio/wav',$3,$4,'audio') RETURNING id`, [`${titles[ev]}.wav`, name, buf.length, crypto.createHash('sha256').update(buf).digest('hex')])).id;
+        return { fid, dur: wavDurationSec(new Uint8Array(buf)) };
+      };
+      // v2: every event gets its own, clearly different tone (v1 tones were near-identical short beeps)
+      const done = await this.db.one(`SELECT 1 FROM system_settings WHERE key='builtin_tones_v2'`);
+      if (!done) {
+        for (const ev of Object.keys(titles)) {
+          if (!AUDIO_EVENTS.includes(ev as any)) continue;
+          const t = await saveTone(ev); if (!t) continue;
+          const old = await this.db.one(`SELECT c.id FROM audio_clips c WHERE c.category=$1 AND c.license_note='Built-in tone' ORDER BY c.id LIMIT 1`, [ev]);
+          let clip = old?.id;
+          if (clip) await this.db.q(`UPDATE audio_clips SET file_id=$2, title=$3, duration_sec=$4 WHERE id=$1`, [clip, t.fid, titles[ev], t.dur]);
+          else clip = (await this.db.one(`INSERT INTO audio_clips(file_id, title, category, source, license_note, duration_sec) VALUES ($1,$2,$3,'company_recording','Built-in tone',$4) RETURNING id`, [t.fid, titles[ev], ev, t.dur])).id;
+          // events still on "system default" (no company sound) get the new built-in one; company-uploaded choices are kept
+          await this.db.q(`INSERT INTO audio_assignments(event_key, clip_id, scope) SELECT $1,$2,'company' WHERE NOT EXISTS (SELECT 1 FROM audio_assignments WHERE event_key=$1 AND scope='company')`, [ev, clip]);
+        }
+        await this.db.q(`INSERT INTO system_settings(key, value) VALUES ('builtin_tones_v2', '{"done": true}') ON CONFLICT (key) DO NOTHING`);
       }
     } catch (e) { console.warn('built-in sounds not created:', (e as Error).message); }
   }

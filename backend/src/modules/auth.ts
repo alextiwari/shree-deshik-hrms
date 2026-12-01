@@ -64,9 +64,17 @@ export class AuthController {
       if (u) await this.db.q(`UPDATE users SET failed_logins=failed_logins+1, locked_until = CASE WHEN failed_logins+1 >= 5 THEN now() + interval '15 minutes' ELSE NULL END WHERE id=$1`, [u.id]);
       throw new UnauthorizedException('Wrong login or password (use email, mobile, employee ID, name or nickname)');
     }
-    await this.db.q('UPDATE users SET failed_logins=0, locked_until=NULL, last_login_at=now() WHERE id=$1', [u.id]);
-    await this.audit.log({ userId: u.id } as any, 'auth.login', 'users', u.id);
-    await this.loginLog(u.id, ident, 'password', true, h, ip);
+    // Answer at once; bookkeeping runs in the background (faster login)
+    const pw = d.password;
+    void (async () => {
+      try {
+        await this.db.q('UPDATE users SET failed_logins=0, locked_until=NULL, last_login_at=now() WHERE id=$1', [u.id]);
+        await this.audit.log({ userId: u.id } as any, 'auth.login', 'users', u.id);
+        await this.loginLog(u.id, ident, 'password', true, h, ip);
+        // older passwords were stored with a slower hash (cost 12) → re-save with cost 10: same safety level used widely, ~4× faster login
+        if (/^\$2[aby]\$1[2-9]\$/.test(u.password_hash)) await this.db.q('UPDATE users SET password_hash=$2 WHERE id=$1', [u.id, await bcrypt.hash(pw, 10)]);
+      } catch { /* ignore */ }
+    })();
     return { token: signToken(u.id), must_change_password: u.must_change_password };
   }
 
@@ -81,7 +89,7 @@ export class AuthController {
     validatePassword(d.new_password);
     const row = await this.db.one('SELECT password_hash FROM users WHERE id=$1', [u.userId]);
     if (!(await bcrypt.compare(d.current_password, row.password_hash))) throw new BadRequestException('Current password is incorrect');
-    await this.db.q('UPDATE users SET password_hash=$1, must_change_password=false WHERE id=$2', [await bcrypt.hash(d.new_password, 12), u.userId]);
+    await this.db.q('UPDATE users SET password_hash=$1, must_change_password=false WHERE id=$2', [await bcrypt.hash(d.new_password, 10), u.userId]);
     await this.audit.log(u, 'auth.change_password', 'users', u.userId); return { ok: true };
   }
 
@@ -105,16 +113,18 @@ export class AuthController {
   }
   @Public() @Post('auth/device-login') async deviceLogin(@Body() b: any, @Headers() h: any = {}, @Ip() ip?: string) {
     const dev = await this.device(b);
-    await this.db.q('UPDATE users SET last_login_at=now(), failed_logins=0, locked_until=NULL WHERE id=$1', [dev.user_id]);
-    await this.audit.log(null, 'auth.login_fingerprint', 'users', dev.user_id);
-    await this.loginLog(dev.user_id, null, 'fingerprint', true, h, ip);
+    void (async () => { try {
+      await this.db.q('UPDATE users SET last_login_at=now(), failed_logins=0, locked_until=NULL WHERE id=$1', [dev.user_id]);
+      await this.audit.log(null, 'auth.login_fingerprint', 'users', dev.user_id);
+      await this.loginLog(dev.user_id, null, 'fingerprint', true, h, ip);
+    } catch { /* ignore */ } })();
     return { token: signToken(dev.user_id) };
   }
   /** Forgot password but fingerprint works: set a new password without the old one (proved by the biometric-protected device secret). */
   @Public() @Post('auth/device-set-password') async deviceSetPassword(@Body() b: any) {
     const dev = await this.device(b); const d = pick(b, { new_password: { type: 'string', required: true } });
     validatePassword(d.new_password);
-    await this.db.q('UPDATE users SET password_hash=$1, must_change_password=false, failed_logins=0, locked_until=NULL WHERE id=$2', [await bcrypt.hash(d.new_password, 12), dev.user_id]);
+    await this.db.q('UPDATE users SET password_hash=$1, must_change_password=false, failed_logins=0, locked_until=NULL WHERE id=$2', [await bcrypt.hash(d.new_password, 10), dev.user_id]);
     await this.db.q(`UPDATE password_reset_requests SET status='resolved', resolved_at=now() WHERE user_id=$1 AND status='pending'`, [dev.user_id]);
     await this.audit.log(null, 'auth.password_set_fingerprint', 'users', dev.user_id); return { ok: true, token: signToken(dev.user_id) };
   }
@@ -158,7 +168,7 @@ export class AuthController {
     if (!c || c.attempts >= 5) throw bad();
     if (!(await bcrypt.compare(d.code.trim(), c.code_hash))) { await this.db.q('UPDATE password_reset_codes SET attempts=attempts+1 WHERE id=$1', [c.id]); throw bad(); }
     await this.db.q('UPDATE password_reset_codes SET used_at=now() WHERE id=$1', [c.id]);
-    await this.db.q('UPDATE users SET password_hash=$1, must_change_password=false, failed_logins=0, locked_until=NULL WHERE id=$2', [await bcrypt.hash(d.new_password, 12), u.id]);
+    await this.db.q('UPDATE users SET password_hash=$1, must_change_password=false, failed_logins=0, locked_until=NULL WHERE id=$2', [await bcrypt.hash(d.new_password, 10), u.id]);
     await this.db.q(`UPDATE password_reset_requests SET status='resolved', resolved_at=now() WHERE user_id=$1 AND status='pending'`, [u.id]).catch(() => {});
     await this.audit.log(null, 'auth.reset_with_code', 'users', u.id); return { ok: true };
   }

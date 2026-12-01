@@ -33,6 +33,7 @@ export class Calc {
     const leaves = (await c.query(`SELECT * FROM leave_requests WHERE employee_id=$1 AND status='approved' AND from_date <= $3 AND to_date >= $2`, [employeeId, from, to])).rows;
     const dates: string[] = []; for (let d = new Date(from + 'T00:00:00Z'); d <= new Date(to + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) dates.push(d.toISOString().slice(0, 10));
     let configError: string | null = null; const todayIst = istDate();
+    const otNeedsReason = (await c.query(`SELECT value->>'overtime_needs_reason' v FROM system_settings WHERE key='punch_out_reminder'`)).rows[0]?.v !== 'false';
     const days: (DayResult & { attendance_id?: number; punch_in_at?: string; punch_out_at?: string; in_within_geofence?: boolean | null; duty_type?: string })[] = [];
     for (const date of dates) {
       const p = punches.get(date);
@@ -53,6 +54,8 @@ export class Calc {
         continue;
       }
       let r = evaluateDay({ date, policy: att.rules as AttendancePolicyRules, employee: info, shift, punch: p ? { punch_in_at: p.punch_in_at ? new Date(p.punch_in_at) : null, punch_out_at: p.punch_out_at ? new Date(p.punch_out_at) : null, gap_minutes: deductGap ? p.gap_minutes ?? 0 : 0 } : null, isHoliday, isWeeklyOff, leave, permissions: perms });
+      // Overtime counts only when the employee gave a reason for staying after shift end (or HR approved it)
+      if (otNeedsReason && p && !p.ot_reason && r.overtime_minutes > 0) r = { ...r, overtime_minutes: 0, notes: [...r.notes, 'Overtime not counted – no reason given'] };
       if (wfh && (r.status === 'absent')) r = { ...r, status: 'present', credited_minutes: r.required_minutes, notes: [...r.notes, 'Approved work from home'] };
       // Future dates are not "absent" yet
       if (date > todayIst && !p && r.status === 'absent') r = { ...r, status: 'upcoming' as any, notes: [...r.notes, 'Upcoming day'] };

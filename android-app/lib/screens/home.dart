@@ -14,6 +14,7 @@ import 'tasks.dart';
 import 'sitework.dart';
 import '../core/lang.dart';
 import '../core/offline.dart';
+import '../core/greet.dart';
 
 class HomeScreen extends StatefulWidget { final void Function(int, [String?]) go; const HomeScreen({super.key, required this.go}); @override State<HomeScreen> createState() => _S(); }
 class _S extends State<HomeScreen> with WidgetsBindingObserver {
@@ -41,6 +42,8 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
       if (today?['gps']?['session_active'] == true && !Tracker.I.running) Tracker.I.start();
       await _syncAlarms();
       Reminders.syncToday();
+      Api.I.get('/me/attendance/schedule?days=7').then((sc) => Reminders.scheduleAttendance(List.from(sc['days'] ?? []), (sc['pre_shift_reminder_minutes'] ?? 10) as int,
+        punchedInToday: today?['attendance']?['punch_in_at'] != null)).catchError((_) {});
     } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
   }
 
@@ -71,14 +74,26 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _onAlarmAction() {
     final a = Reminders.pendingAction.value; if (a == null || !mounted) return; Reminders.pendingAction.value = null;
-    if (a == 'still_working') { _declare('still_working'); } else { _shiftOverSheet(); }
+    if (a == 'open_punch_in') { if (!punchedIn) punch(); return; }
+    if (a == 'still_working') { _overtimeSheet(); } else { _shiftOverSheet(); }
   }
   Future<void> _declare(String action, [String? reason]) async {
-    try { final r = await Api.I.post('/me/attendance/punch-out-reminder', {'action': action, if (reason != null) 'reason': reason});
+    try { final r = await Api.I.post('/me/attendance/punch-out-reminder', {'action': action, if (reason != null && reason.isNotEmpty) 'reason': reason});
       final mins = (r['next_reminder_minutes'] ?? 60) as int; await Reminders.schedulePunchOutAlarms(DateTime.now().add(Duration(minutes: mins)), everyMinutes: mins);
-      if (mounted) toast(context, action == 'still_working' ? 'OK – we will remind you again in ${mins ~/ 60 > 0 ? '${mins ~/ 60} hour' : '$mins min'}' : 'Reason saved ✓');
+      if (mounted && reason == null) toast(context, '${L.t('OK – फिर याद दिलाएँगे')} ${mins ~/ 60 > 0 ? '${mins ~/ 60} h' : '$mins min'}');
       load();
     } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
+  }
+  /// "Still working" after shift end: overtime counts only with a reason; without one Shree asks to punch out.
+  Future<void> _overtimeSheet() async {
+    if (!punchedIn) return;
+    final r = await askReason(context, title: L.t('Why are you doing overtime?'), hint: L.t('e.g. slab casting at site till 9 PM'), icon: Icons.timelapse,
+      chips: const ['Site par kaam chal raha hai', 'Client meeting', 'Urgent report', 'Material delivery', 'Boss ne roka hai'], required: false,
+      note: L.t('कारण देने पर ही overtime गिना जाएगा।'));
+    if (r == null || r.isEmpty) {
+      await _declare('still_working');
+      if (mounted) toast(context, L.t('Overtime नहीं गिना जाएगा। काम ख़त्म हो तो punch out करें।'), error: true);
+    } else { await _declare('still_working', r); if (mounted) toast(context, L.t('Overtime का कारण save हुआ – overtime गिना जाएगा ✓')); }
   }
   Future<void> _shiftOverSheet() async {
     if (!punchedIn) return;
@@ -92,7 +107,7 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
       TextField(controller: reason, maxLines: 2, decoration: InputDecoration(labelText: L.t('Reason for staying late (optional)'), suffixIcon: MicButton(controller: reason), hintText: L.t('e.g. slab casting at site till 9 PM'))), const SizedBox(height: 8),
       TextButton.icon(onPressed: () => Navigator.pop(c, 'reason'), icon: const Icon(Icons.edit_note), label: Text(L.t('Save reason')))])));
     if (choice == 'out') { await punch(reason: reason.text.trim().isEmpty ? null : reason.text.trim()); }
-    else if (choice == 'still') { await _declare('still_working'); if (reason.text.trim().isNotEmpty) await _declare('reason', reason.text.trim()); }
+    else if (choice == 'still') { if (reason.text.trim().isNotEmpty) { await _declare('still_working', reason.text.trim()); if (mounted) toast(context, L.t('Overtime का कारण save हुआ – overtime गिना जाएगा ✓')); } else { await _overtimeSheet(); } }
     else if (choice == 'reason' && reason.text.trim().isNotEmpty) { await _declare('reason', reason.text.trim()); }
   }
 
@@ -102,8 +117,29 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
     catch (_) { try { await player.play(AssetSource('sounds/$ev.wav')); } catch (_) {} } }
 
   /// Selfie → accurate GPS → punch. Works from anywhere; the place, accuracy and distance from site are recorded.
-  Future<void> punch({String? reason}) async {
+  int _nowMin() { final n = DateTime.now(); return n.hour * 60 + n.minute; }
+  int _hm(String t) { final p = t.split(':'); return int.parse(p[0]) * 60 + int.parse(p[1]); }
+  Future<void> punch({String? reason, String? lateReason, String? earlyReason}) async {
     if (busy) return; final goingIn = !punchedIn;
+    final plan = today?['plan']; final rules = today?['rules'] ?? {};
+    // Late beyond grace → reason first (only the first punch-in of the day)
+    if (goingIn && lateReason == null && plan?['working'] == true && plan?['start'] != null && today?['attendance']?['punch_in_at'] == null && rules['late_reason_required'] != false) {
+      final late = _nowMin() - _hm(plan['start']) ; final grace = (plan['grace'] ?? 0) as int;
+      if (late > grace) {
+        lateReason = await askReason(context, title: '${L.t('आप late हैं')} – $late ${L.t('मिनट')}', hint: L.t('Late आने का कारण लिखें'), icon: Icons.schedule,
+          chips: const ['Traffic', 'Bike / gaadi kharab', 'Site visit se aaya', 'Doctor', 'Ghar ka zaroori kaam', 'Baarish'], note: '${L.t('Office समय')} ${_t(plan['start'])}${grace > 0 ? ' (+$grace min)' : ''}');
+        if (lateReason == null) return;
+      }
+    }
+    // Leaving before shift end → reason first
+    if (!goingIn && earlyReason == null && plan?['working'] == true && plan?['end'] != null && rules['early_reason_required'] != false && _hm(plan['end']) > _hm(plan['start'] ?? '00:00')) {
+      final early = _hm(plan['end']) - _nowMin();
+      if (early > 0) {
+        earlyReason = await askReason(context, title: L.t('समय से पहले जा रहे हैं'), hint: L.t('जल्दी जाने का कारण लिखें'), icon: Icons.logout,
+          chips: const ['Tabiyat theek nahi', 'Site visit', 'Bank / office kaam', 'Ghar par emergency', 'Boss se permission li hai'], note: '${L.t('Shift ख़त्म')} ${_t(plan['end'])} · $early ${L.t('मिनट पहले')}');
+        if (earlyReason == null) return;
+      }
+    }
     if (!goingIn && reason == null && shiftOver) {
       final mins = DateTime.now().difference(shiftEnd!).inMinutes; final ask = (today?['reminder']?['ask_reason_after_minutes'] ?? 30) as int;
       if (mins >= ask && ((today?['declarations'] as List?) ?? []).where((d) => d['action'] == 'reason').isEmpty) {
@@ -117,26 +153,33 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
     setState(() { busy = true; busyText = today?['selfie_mode'] == 'off' ? 'Getting location…' : 'Opening camera…'; });
     try {
       String? selfieId; final mode = (today?['selfie_mode'] ?? (today?['selfie_required'] == true ? 'required' : 'optional')) as String;
-      final x = mode == 'off' ? null : await ImagePicker().pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, imageQuality: 60, maxWidth: 900);
+      // GPS starts now, while the camera is open → no waiting after the selfie
+      final posF = Tracker.accurate(goodEnoughM: ((today?['reminder']?['min_accuracy_m'] ?? 50) as num).toDouble().clamp(10, 100) * .6, onProgress: (a) { if (mounted && busy) setState(() => busyText = 'Location accuracy ±${a.round()} m…'); });
+      final x = mode == 'off' ? null : await ImagePicker().pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, imageQuality: 55, maxWidth: 800);
       if (x == null && mode == 'required') throw ApiException(0, 'Selfie is required to punch ${goingIn ? 'in' : 'out'}');
       final consent = today?['gps']?['consent'] == true;
-      if (!consent) { await Api.I.post('/me/gps-consent', {'granted': true}); }
+      final consentF = consent ? Future.value(null) : Api.I.post('/me/gps-consent', {'granted': true});
+      // selfie upload runs at the same time as the GPS fix
+      final upF = x == null ? Future<String?>.value(null) : Api.I.upload('/me/selfie', File(x.path)).then<String?>((v) => v['id'] as String?);
       setState(() => busyText = 'Getting exact location…');
-      final pos = await Tracker.accurate(goodEnoughM: ((today?['reminder']?['min_accuracy_m'] ?? 50) as num).toDouble().clamp(10, 100) * .6, onProgress: (a) { if (mounted) setState(() => busyText = 'Location accuracy ±${a.round()} m…'); });
+      final pos = await posF; await consentF;
       if (Tracker.mockDetected) { try { await Api.I.post('/me/security/mock-location', {'action': goingIn ? 'punch in' : 'punch out'}); } catch (_) {}
         throw ApiException(0, L.t('Fake GPS / location-changer app मिला। उसे बंद (uninstall) करके फिर punch करें। Admin को सूचना भेज दी गई है।')); }
-      selfiePath = x?.path; pendingBody = { if (pos != null) ...{'latitude': pos.latitude, 'longitude': pos.longitude, 'accuracy_m': pos.accuracy}, if (reason != null) 'reason': reason, if (goingIn) 'duty_type': 'site' };
-      if (x != null) { setState(() => busyText = 'Uploading selfie…'); selfieId = (await Api.I.upload('/me/selfie', File(x.path)))['id']; }
+      selfiePath = x?.path; pendingBody = { if (pos != null) ...{'latitude': pos.latitude, 'longitude': pos.longitude, 'accuracy_m': pos.accuracy}, if (reason != null) 'reason': reason, if (goingIn) 'duty_type': 'site', if (lateReason != null) 'late_reason': lateReason, if (earlyReason != null) 'early_reason': earlyReason };
+      if (x != null) { setState(() => busyText = 'Uploading selfie…'); selfieId = await upF; }
       setState(() => busyText = goingIn ? 'Punching in…' : 'Punching out…');
-      final body = <String, dynamic>{ if (pos != null) ...{'latitude': pos.latitude, 'longitude': pos.longitude, 'accuracy_m': pos.accuracy}, if (selfieId != null) 'selfie_file_id': selfieId, if (reason != null) 'reason': reason };
+      final body = <String, dynamic>{ if (pos != null) ...{'latitude': pos.latitude, 'longitude': pos.longitude, 'accuracy_m': pos.accuracy}, if (selfieId != null) 'selfie_file_id': selfieId, if (reason != null) 'reason': reason,
+        if (lateReason != null) 'late_reason': lateReason, if (earlyReason != null) 'early_reason': earlyReason };
       if (goingIn) {
         final r = await Api.I.post('/me/attendance/punch-in', {...body, 'duty_type': 'site'});
-        await play(r['sound_event']); Future.delayed(const Duration(milliseconds: 1400), () => play('attendance_success'));
+        play(r['sound_event']); Reminders.cancelTodayAttendance();
+        if (mounted && (r['session_seq'] ?? 1) == 1) Greeter.show(context, inn: true, name: _fullName, lateMinutes: (r['late_minutes'] ?? 0) as int);
         if (r['tracking'] == 'started') await Tracker.I.start();
         final g = r['geofence']; final again = (r['session_seq'] ?? 1) > 1;
         if (mounted) toast(context, '${again ? 'Punched in again' : 'Punched in'} ${hhmm(r['session_in_at'] ?? r['punch_in_at'])}${g == null ? '' : g['within'] == true ? ' · inside site ✓' : ' · ${_dist(g['distance_m'])} from site'}${pos == null ? ' · location off' : ' · ±${pos.accuracy.round()} m'}');
       } else {
-        final r = await Api.I.post('/me/attendance/punch-out', body); await Tracker.I.stop(); await Reminders.cancelPunchOutAlarms(); await play('checkout_thanks');
+        final r = await Api.I.post('/me/attendance/punch-out', body); Tracker.I.stop(); Reminders.cancelPunchOutAlarms(); play('checkout_thanks');
+        if (mounted) Greeter.show(context, inn: false, name: _fullName, workedMinutes: (r['worked_minutes'] ?? 0) as int);
         if (mounted) toast(context, 'Punched out ✓ · worked ${hm((r['worked_minutes'] ?? 0) as int)} · you can punch in again today if needed');
       }
       await load();
@@ -144,9 +187,18 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
       if (e is! ApiException && pendingBody != null) {   // no network → keep the punch on the phone, send later
         await OfflinePunch.save(goingIn ? 'in' : 'out', pendingBody, selfiePath);
         if (mounted) toast(context, 'Internet नहीं है – punch phone में save किया (${hhmm(DateTime.now().toIso8601String())})। Net आते ही अपने-आप भेज देंगे ✓');
+      } else if (e is ApiException && e.toString().contains('LATE_REASON_REQUIRED') && mounted) {
+        setState(() { busy = false; busyText = ''; });
+        final r = await askReason(context, title: L.t('आप late हैं'), hint: L.t('Late आने का कारण लिखें'), icon: Icons.schedule, chips: const ['Traffic', 'Bike / gaadi kharab', 'Site visit se aaya', 'Doctor', 'Ghar ka zaroori kaam']);
+        if (r != null) { await punch(reason: reason, lateReason: r); } return;
+      } else if (e is ApiException && e.toString().contains('EARLY_REASON_REQUIRED') && mounted) {
+        setState(() { busy = false; busyText = ''; });
+        final r = await askReason(context, title: L.t('समय से पहले जा रहे हैं'), hint: L.t('जल्दी जाने का कारण लिखें'), icon: Icons.logout, chips: const ['Tabiyat theek nahi', 'Site visit', 'Bank / office kaam', 'Ghar par emergency']);
+        if (r != null) { await punch(reason: reason, earlyReason: r); } return;
       } else if (mounted) { toast(context, e.toString(), error: true); }
     } finally { if (mounted) setState(() { busy = false; busyText = ''; }); }
   }
+  String get _fullName { final e = me?['employee']; return '${e?['first_name'] ?? Session.I.name ?? ''} ${e?['last_name'] ?? ''}'.trim(); }
   String _dist(dynamic m) { final d = (m as num?)?.toInt() ?? 0; return d > 999 ? '${(d / 1000).toStringAsFixed(1)} km' : '$d m'; }
 
   @override Widget build(BuildContext c) {

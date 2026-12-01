@@ -1,13 +1,13 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { post } from '@/lib/api';
-import { getLang } from '@/lib/i18n';
+import { patch, post } from '@/lib/api';
+import { getLang, setLang } from '@/lib/i18n';
 
 /** "Shree" voice assistant on the website: type or speak (mic), she answers by role and can also speak the answer. */
-type Msg = { me: boolean; text: string; action?: any };
-const EX = { hi: ['आज कितने लोग आए?', 'Ayodhya पर कौन है?', 'मेरे task बताओ', 'आज की meetings', 'Sanjan पर cement कितना है?', 'आज का ख़र्च'],
-  en: ['How many present today?', 'Who is at Ayodhya?', 'My tasks', "Today's meetings", 'Cement stock at Sanjan', 'Expense today'] };
+type Msg = { me: boolean; text: string; action?: any; confirm?: any; done?: string };
+const EX = { hi: ['कल से 2 दिन की छुट्टी चाहिए', 'आज 1 घंटा late आऊँगा', 'आज किसका birthday है?', 'English में बात करो', 'आज कितने लोग आए?', 'Ayodhya पर कौन है?', 'मेरे task बताओ', 'आज की meetings', 'Sanjan पर cement कितना है?', 'आज का ख़र्च'],
+  en: ['Leave from tomorrow for 2 days', 'I will be 1 hour late today', 'Whose birthday is today?', 'Hindi mein baat karo', 'How many present today?', 'Who is at Ayodhya?', 'My tasks', "Today's meetings", 'Cement stock at Sanjan', 'Expense today'] };
 
 export default function Shree() {
   const lang = typeof window === 'undefined' ? 'en' : getLang(); const en = lang === 'en';
@@ -22,19 +22,39 @@ export default function Shree() {
 
   function say(t: string) {
     if (!speak || typeof speechSynthesis === 'undefined') return;
-    speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t.replace(/[✓✅❌⏳👤👍🙏⛔🎂🎉]/g, ''));
+    speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t.replace(/[✓✅❌⏳👤👍🙏⛔🎂🎉📝📅💬📊🚫💰📦🏗️⚠️*]/gu, ''));
     u.lang = en ? 'en-IN' : 'hi-IN'; u.rate = 1; u.pitch = 1.05;
     const v = speechSynthesis.getVoices().filter(x => x.lang.toLowerCase().startsWith(en ? 'en' : 'hi'));
     const pick = v.find(x => /female|swara|heera|kalpana|zira|neerja|google/i.test(x.name)) ?? v[0]; if (pick) u.voice = pick;
     speechSynthesis.speak(u);
   }
   function act(a: any) {
-    if (!a) return; const pages: Record<string, string> = { tasks: '/tasks/', approvals: '/approvals/', meetings: '/meetings/' };
+    if (!a) return; const pages: Record<string, string> = { tasks: '/tasks/', approvals: '/approvals/', meetings: '/meetings/', leave: '/leave/my/', expenses: '/expenses/', payslip: '/payslips/', gps: '/gps/', settings: '/settings/', profile: '/m/', insurance: '/employees/' };
     if (a.type === 'open' && pages[a.page]) router.push(pages[a.page]); else if (a.type === 'task') router.push('/tasks/'); else if (a.type === 'meeting') router.push('/meetings/'); else if (a.type === 'go') router.push('/attendance/');
   }
+  const YES = /^(haan|ha|haa|han|hanji|haanji|ji haan|yes|yeah|ok|okay|theek hai|thik hai|bhej do|bhejo|send|send it|kar do|karo|confirm|हाँ|हां|हा|जी हाँ|ठीक है|भेज दो|भेजो|कर दो)[\s!.।]*$/i;
+  const NO = /^(nahi|nahin|na|no|cancel|rehne do|mat bhejo|ruko|नहीं|ना|रहने दो|मत भेजो|रुको)[\s!.।]*$/i;
+  const pendingIdx = () => { for (let i = msgs.length - 1; i >= 0; i--) { if (msgs[i].me) continue; return msgs[i].confirm && !msgs[i].done ? i : -1; } return -1; };
+  async function confirm(i: number) {
+    const c = msgs[i].confirm; setMsgs(m => m.map((x, j) => j === i ? { ...x, done: 'sending' } : x)); setBusy(true);
+    try {
+      const r = await (c.method === 'PATCH' ? patch(c.path, c.body) : post(c.path, c.body)); const no = r?.request_no ?? r?.req_no;
+      const txt = `${c.success}${no ? ` (${no})` : ''}`;
+      setMsgs(m => [...m.map((x, j) => j === i ? { ...x, done: 'ok' } : x), { me: false, text: txt, action: c.open ? { type: 'open', page: c.open } : undefined }]); say(txt);
+    } catch (e: any) { setMsgs(m => [...m.map((x, j) => j === i ? { ...x, done: undefined } : x), { me: false, text: `⚠️ ${e.message}`, action: c.open ? { type: 'open', page: c.open } : undefined }]); }
+    finally { setBusy(false); }
+  }
   async function send(q: string) {
-    q = q.trim(); if (!q || busy) return; setText(''); setMsgs(m => [...m, { me: true, text: q }]); setBusy(true);
-    try { const r = await post('/assistant/ask', { text: q, lang }); setMsgs(m => [...m, { me: false, text: r.reply, action: r.action }]); say(r.reply); }
+    q = q.trim(); if (!q || busy) return; setText('');
+    const pi = pendingIdx();
+    if (pi >= 0 && YES.test(q)) { setMsgs(m => [...m, { me: true, text: q }]); await confirm(pi); return; }
+    if (pi >= 0 && NO.test(q)) { const t = en ? 'OK, not sent.' : 'ठीक है, नहीं भेजा।'; setMsgs(m => [...m.map((x, j) => j === pi ? { ...x, done: 'cancel' } : x), { me: true, text: q }, { me: false, text: t }]); say(t); return; }
+    setMsgs(m => [...m, { me: true, text: q }]); setBusy(true);
+    try {
+      const r = await post('/assistant/ask', { text: q, lang });
+      if (r.action?.type === 'set_lang') { setMsgs(m => [...m, { me: false, text: r.reply }]); say(r.reply); setTimeout(() => setLang(r.action.lang === 'en' ? 'en' : 'hi'), 1800); return; }
+      setMsgs(m => [...m, { me: false, text: r.reply, action: r.action, confirm: r.confirm }]); say(r.reply);
+    }
     catch (e: any) { setMsgs(m => [...m, { me: false, text: (en ? 'Sorry, no reply from the server: ' : 'माफ़ कीजिए, server से जवाब नहीं मिला: ') + e.message }]); }
     finally { setBusy(false); }
   }
@@ -57,6 +77,10 @@ export default function Shree() {
         <button className="shree-ic" title={en ? 'Speak answers' : 'जवाब बोलकर सुनाएँ'} onClick={() => { setSpeak(!speak); if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); }}>{speak ? '🔊' : '🔇'}</button></div>
       <div className="shree-body" ref={box}>
         {msgs.map((m, i) => <div key={i} className={`shree-msg ${m.me ? 'me' : ''}`}><div>{m.text}</div>
+          {m.confirm && !m.done && <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}><button className="btn sm primary" onClick={() => confirm(i)}>✓ {en ? 'Yes, send' : 'हाँ, भेज दो'}</button>
+            {m.confirm.open && <button className="btn sm" onClick={() => act({ type: 'open', page: m.confirm.open })}>✏️ {en ? 'Change' : 'बदलो'}</button>}
+            <button className="btn sm" onClick={() => setMsgs(x => [...x.map((y, j) => j === i ? { ...y, done: 'cancel' } : y), { me: false, text: en ? 'OK, not sent.' : 'ठीक है, नहीं भेजा।' }])}>{en ? 'Cancel' : 'रहने दो'}</button></div>}
+          {m.done === 'ok' && <div className="small mt" style={{ color: '#16834A', fontWeight: 700 }}>✓ {en ? 'Sent' : 'भेज दिया'}</div>}
           {m.action && !m.me && <button className="btn sm mt" onClick={() => act(m.action)}>{en ? 'Open' : 'खोलें'} →</button>}</div>)}
         {busy && <div className="shree-msg"><i>{en ? 'Shree is thinking…' : 'Shree सोच रही है…'}</i></div>}
         {msgs.length <= 1 && <div className="shree-ex">{EX[en ? 'en' : 'hi'].map(e => <button key={e} onClick={() => send(e)}>{e}</button>)}</div>}

@@ -8,7 +8,7 @@ import { Calc, istDate } from './calc';
 import { dailyRegister } from './attendance';
 
 /** (40) Tell the employee's reporting manager (and site supervisor) about late arrival / punch outside site / not punched out. */
-export async function managerAlert(db: Db, notify: Notify, eid: number, kind: 'late' | 'outside_site' | 'not_punched_out', title: string, body: string) {
+export async function managerAlert(db: Db, notify: Notify, eid: number, kind: 'late' | 'outside_site' | 'not_punched_out' | 'early_out', title: string, body: string) {
   try {
     const cfg = (await db.one(`SELECT value FROM system_settings WHERE key='manager_alerts'`))?.value ?? {};
     if (cfg[kind] === false) return;

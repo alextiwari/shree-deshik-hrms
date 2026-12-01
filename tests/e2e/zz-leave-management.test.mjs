@@ -49,6 +49,7 @@ before(async () => {
   }
   for (const e of await sql(`SELECT id, lower(first_name) n FROM employees`)) ids[e.n] = e.id;
   types = Object.fromEntries((await sql(`SELECT code, id FROM leave_types`)).map(r => [r.code, r.id]));
+  await sql(`UPDATE system_settings SET value = value || '{"late_reason_required": false, "early_reason_required": false}'::jsonb WHERE key='punch_out_reminder'`);
 });
 after(async () => { await db.end(); });
 

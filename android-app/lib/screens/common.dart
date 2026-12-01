@@ -164,3 +164,24 @@ class _VoiceState extends State<_VoiceSheet> {
     ]));
   }
 }
+
+/// Asks for a reason (late punch-in, early punch-out, overtime): quick choices, typing or voice.
+/// Returns the reason, '' when [required] is false and the user skipped, or null when cancelled.
+Future<String?> askReason(BuildContext context, {required String title, required String hint, IconData icon = Icons.edit_note, List<String> chips = const [], String? note, bool required = true}) {
+  final c = TextEditingController();
+  return showModalBottomSheet<String>(context: context, isScrollControlled: true, isDismissible: true, builder: (s) => StatefulBuilder(builder: (s, set) => Padding(
+    padding: EdgeInsets.fromLTRB(20, 4, 20, MediaQuery.of(s).viewInsets.bottom + 22), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Center(child: IconBox(icon, Brand.orange, size: 58)), const SizedBox(height: 10),
+      Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+      if (note != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(note, textAlign: TextAlign.center, style: TextStyle(color: Theme.of(s).colorScheme.onSurfaceVariant))),
+      const SizedBox(height: 12),
+      Wrap(spacing: 6, runSpacing: 6, children: [for (final ch in chips) ActionChip(label: Text(ch), onPressed: () => set(() => c.text = ch))]),
+      const SizedBox(height: 10),
+      TextField(controller: c, autofocus: chips.isEmpty, maxLines: 2, onChanged: (_) => set(() {}), decoration: InputDecoration(labelText: L.t('कारण / Reason'), hintText: hint, suffixIcon: MicButton(controller: c))),
+      const SizedBox(height: 14),
+      Row(children: [
+        Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(s, required ? null : ''), child: Text(required ? L.t('Cancel') : L.t('Skip')))), const SizedBox(width: 10),
+        Expanded(flex: 2, child: FilledButton(onPressed: c.text.trim().isEmpty ? null : () => Navigator.pop(s, c.text.trim()), child: Text(L.t('Save & continue')))),
+      ]),
+    ]))));
+}

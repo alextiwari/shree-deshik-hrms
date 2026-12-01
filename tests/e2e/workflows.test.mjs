@@ -36,7 +36,13 @@ before(async () => {
   }
   const emps = ok(await api('admin', 'GET', '/employees'));
   for (const e of emps) ids[e.first_name.toLowerCase()] = e.id;
+  // these tests punch at any time of day → the late / early "reason first" rules are tested separately (last test)
+  await punchRules(false);
 });
+async function punchRules(on) {
+  const cur = ok(await api('admin', 'GET', '/settings')).find(s => s.key === 'punch_out_reminder').value;
+  ok(await api('admin', 'PATCH', '/settings/punch_out_reminder', { value: { ...cur, late_reason_required: on, early_reason_required: on } }));
+}
 
 // ---------------------------------------------------------------- Auth & security
 test('login / authentication', async () => {
@@ -710,4 +716,51 @@ test('family & insurance: Excel import with preview, policy PDF matched, self ed
   assert.equal((await api('acc', 'GET', '/settings/mail')).status, 403);
   const ms = ok(await api('admin', 'PUT', '/settings/mail', { user: 'noreply@example.com', pass: 'secret-123' })); assert.equal(ms.has_pass, true); assert.equal(ms.pass, undefined);
   ok(await api('admin', 'PUT', '/settings/mail', { user: '' }));
+});
+
+test('late punch-in and early punch-out need a reason; shift schedule for phone alarms; Shree fills leave by voice (confirm first), cancels it, switches language, tells birthdays', async () => {
+  // someone who has not punched in today
+  let who = null;
+  for (const k of ['mohit', 'anjali', 'ravi']) { const d = ok(await api(k, 'GET', '/me/attendance/today')); if (!d.attendance?.punch_in_at) { who = k; break; } }
+  assert.ok(who, 'a test user without attendance today');
+  const emp = ok(await api('admin', 'GET', `/employees/${ids[who]}`));
+  const sh = ok(await api('admin', 'POST', '/m/shifts', { name: `Reason test ${Date.now()}`, shift_type: 'general', start_time: '00:01', end_time: '23:59', break_minutes: 0, grace_minutes: 0 }));
+  ok(await api('admin', 'PATCH', `/employees/${ids[who]}`, { shift_id: sh.id, weekly_off_days: [] }));
+  await punchRules(true);
+  try {
+    const sc = ok(await api(who, 'GET', '/me/attendance/schedule?days=3'));
+    assert.equal(sc.days.length, 3); assert.equal(sc.days[0].working, true); assert.equal(sc.days[0].start.slice(0, 5), '00:01'); assert.equal(sc.pre_shift_reminder_minutes, 10);
+    const td = ok(await api(who, 'GET', '/me/attendance/today')); assert.equal(td.plan.working, true); assert.equal(td.rules.late_reason_required, true);
+    const late = await api(who, 'POST', '/me/attendance/punch-in', { latitude: 20.37, longitude: 72.9, accuracy_m: 10 });
+    assert.equal(late.status, 400); assert.equal(late.body.code, 'LATE_REASON_REQUIRED'); assert.match(late.body.message, /LATE_REASON_REQUIRED/);
+    ok(await api(who, 'POST', '/me/attendance/punch-in', { latitude: 20.37, longitude: 72.9, accuracy_m: 10, late_reason: 'Traffic jam at highway' }));
+    assert.equal(ok(await api(who, 'GET', '/me/attendance/today')).attendance.late_reason, 'Traffic jam at highway');
+    const early = await api(who, 'POST', '/me/attendance/punch-out', { latitude: 20.37, longitude: 72.9, accuracy_m: 10 });
+    assert.equal(early.status, 400); assert.equal(early.body.code, 'EARLY_REASON_REQUIRED');
+    ok(await api(who, 'POST', '/me/attendance/punch-out', { latitude: 20.37, longitude: 72.9, accuracy_m: 10, early_reason: 'Doctor appointment' }));
+    assert.equal(ok(await api(who, 'GET', '/me/attendance/today')).attendance.early_reason, 'Doctor appointment');
+    // overtime counts only with a reason
+    assert.equal(ok(await api(who, 'POST', '/me/attendance/punch-out-reminder', { action: 'still_working' })).overtime_counted, false);
+    assert.equal(ok(await api(who, 'POST', '/me/attendance/punch-out-reminder', { action: 'still_working', reason: 'Slab casting' })).overtime_counted, true);
+  } finally {
+    await punchRules(false);
+    ok(await api('admin', 'PATCH', `/employees/${ids[who]}`, { shift_id: emp.shift_id ?? null, weekly_off_days: emp.weekly_off_days ?? [0] }));
+  }
+  // Shree: leave by voice → summary + confirm (nothing is sent before "yes")
+  const before = ok(await api(who, 'GET', '/me/leave')).length;
+  const a = ok(await api(who, 'POST', '/assistant/ask', { text: 'Shree mujhe leave lena hai, main 5 tarikh se 2 din ke liye Ujjain ghumne ja raha hoon', lang: 'hi' }));
+  assert.equal(a.intent, 'leave.apply'); assert.equal(ok(await api(who, 'GET', '/me/leave')).length, before, 'not sent before confirm');
+  if (a.confirm) {
+    assert.equal(a.confirm.path, '/me/leave'); assert.equal(a.confirm.body.request_kind, 'full_day'); assert.match(a.confirm.body.reason, /Ujjain/i);
+    const d1 = new Date(a.confirm.body.from_date + 'T00:00:00Z'), d2 = new Date(a.confirm.body.to_date + 'T00:00:00Z'); assert.equal(d1.getUTCDate(), 5); assert.equal((d2 - d1) / 86400000, 1);
+    const sent = ok(await api(who, a.confirm.method, a.confirm.path, a.confirm.body)); assert.ok(sent.id || sent.request_no);
+    const c = ok(await api(who, 'POST', '/assistant/ask', { text: 'meri 5 tarikh wali leave cancel karo', lang: 'hi' }));
+    assert.equal(c.intent, 'leave.cancel'); assert.match(c.confirm.path, /^\/me\/leave\/\d+\/cancel$/); ok(await api(who, 'POST', c.confirm.path, c.confirm.body));
+  } else { assert.match(a.reply, /⚠️/); }
+  const w = ok(await api(who, 'POST', '/assistant/ask', { text: 'kal ghar se kaam karunga', lang: 'hi' })); assert.equal(w.intent, 'leave.apply');
+  if (w.confirm) assert.equal(w.confirm.body.request_kind, 'wfh');
+  const en = ok(await api(who, 'POST', '/assistant/ask', { text: 'Shree english mein baat karo' })); assert.deepEqual(en.action, { type: 'set_lang', lang: 'en' }); assert.match(en.reply, /English/);
+  const hi = ok(await api(who, 'POST', '/assistant/ask', { text: 'hindi mein bolo' })); assert.equal(hi.action.lang, 'hi');
+  const bd = ok(await api(who, 'POST', '/assistant/ask', { text: 'aaj kisi ka birth day hai', lang: 'hi' })); assert.equal(bd.intent, 'birthday');
+  const ex = ok(await api(who, 'POST', '/assistant/ask', { text: '500 rupaye petrol ka kharcha daalo', lang: 'hi' })); assert.equal(ex.intent, 'expense'); assert.equal(ex.confirm.body.submitted_amount, 500);
 });

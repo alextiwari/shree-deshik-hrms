@@ -99,9 +99,31 @@ export class AttendanceController implements OnModuleInit {
     return Number((await c.query(`SELECT COALESCE(sum(extract(epoch FROM out_at - in_at)/60),0)::int m FROM attendance_sessions WHERE attendance_id=$1 AND out_at IS NOT NULL`, [attendanceId])).rows[0].m);
   }
 
+  /** Today's (or any date's) working plan for the employee: shift times, grace, and whether it is a working day. */
+  async workPlan(eid: number, date: string) {
+    const { row, shift } = await this.calc.employee(eid);
+    if (!shift) return { date, working: false, why: 'no_shift' as string, start: null as string | null, end: null as string | null, grace: 0 };
+    const wd = new Date(date + 'T00:00:00Z').getUTCDay();
+    if ((row.weekly_off_days as number[] ?? []).includes(wd)) return { date, working: false, why: 'weekly_off', start: shift.start_time, end: shift.end_time, grace: shift.grace_minutes ?? 0 };
+    const hol = await this.db.one(`SELECT name FROM holidays WHERE holiday_date=$1 AND (scope='company' OR (scope='department' AND department_id=$2) OR (scope='site' AND site_id=$3) OR (scope='employee' AND employee_id=$4)) LIMIT 1`, [date, row.department_id, row.site_id, eid]);
+    if (hol) return { date, working: false, why: 'holiday', start: shift.start_time, end: shift.end_time, grace: shift.grace_minutes ?? 0 };
+    const lv = await this.db.one(`SELECT request_kind FROM leave_requests WHERE employee_id=$1 AND status IN ('approved','pending') AND $2::date BETWEEN from_date AND to_date AND request_kind IN ('full_day','emergency') AND half_day_session IS NULL AND COALESCE(hours,0)=0 LIMIT 1`, [eid, date]).catch(() => null);
+    if (lv) return { date, working: false, why: 'leave', start: shift.start_time, end: shift.end_time, grace: shift.grace_minutes ?? 0 };
+    return { date, working: true, why: null as any, start: shift.start_time, end: shift.end_time, grace: shift.grace_minutes ?? 0 };
+  }
+  /** Next days' shift times so the phone can ring 10 minutes before, at shift start, and at shift end (no network needed later). */
+  @Get('me/attendance/schedule') async schedule(@Query('days') days: string, @User() u: AuthUser) {
+    const eid = requireEmployee(u); const n = Math.min(14, Math.max(1, Number(days) || 7)); const rem = await this.settings('punch_out_reminder');
+    const out: any[] = []; const t0 = Date.parse(istDate() + 'T00:00:00Z');
+    for (let i = 0; i < n; i++) out.push(await this.workPlan(eid, new Date(t0 + i * 86400000).toISOString().slice(0, 10)));
+    return { days: out, pre_shift_reminder_minutes: rem.pre_shift_reminder_minutes ?? 10, late_reason_required: rem.late_reason_required !== false, early_reason_required: rem.early_reason_required !== false, overtime_needs_reason: rem.overtime_needs_reason !== false };
+  }
+  private minsNowIst() { const t = new Date(Date.now() + 330 * 60000); return t.getUTCHours() * 60 + t.getUTCMinutes(); }
+  private hm(t: string) { const [h, m] = t.split(':').map(Number); return h * 60 + m; }
+
   @Post('me/attendance/punch-in') async punchIn(@Body() b: any, @User() u: AuthUser, @Headers() h: any = {}) {
     const eid = requireEmployee(u);
-    const d = pick(b, { latitude: 'number', longitude: 'number', accuracy_m: { type: 'number', min: 0 }, selfie_file_id: 'uuid', duty_type: { type: 'string', enum: ['office', 'site', 'field', 'wfh'] }, device_info: 'string', offline_at: 'string' });
+    const d = pick(b, { latitude: 'number', longitude: 'number', accuracy_m: { type: 'number', min: 0 }, selfie_file_id: 'uuid', duty_type: { type: 'string', enum: ['office', 'site', 'field', 'wfh'] }, device_info: 'string', offline_at: 'string', late_reason: { type: 'text', maxLen: 500 } });
     const offlineAt = this.offlineTime(d.offline_at);
     const emp = await this.db.one('SELECT e.*, e.gps_consent_at IS NOT NULL AND e.gps_consent_revoked_at IS NULL consent FROM employees e WHERE id=$1', [eid]);
     if (!['active', 'on_notice', 'onboarding'].includes(emp.status)) throw new ForbiddenException('Your employment status does not allow attendance marking');
@@ -109,6 +131,13 @@ export class AttendanceController implements OnModuleInit {
     const gps = await this.settings('gps'); const rem = await this.settings('punch_out_reminder');
     if ((await this.selfieMode(eid)) === 'required' && !d.selfie_file_id) throw new BadRequestException('Selfie is required to punch in');
     const now = new Date(); const workDate = istDate(now);
+    // Late beyond the grace time → the employee must say why before punching in (first punch of the day only)
+    let lateMins = 0;
+    if (!offlineAt && rem.late_reason_required !== false && !(await this.db.one('SELECT 1 FROM attendance WHERE employee_id=$1 AND work_date=$2 AND punch_in_at IS NOT NULL', [eid, workDate]))) {
+      const plan = await this.workPlan(eid, workDate);
+      if (plan.working && plan.start && this.hm(plan.end!) > this.hm(plan.start)) { lateMins = this.minsNowIst() - this.hm(plan.start) - (plan.grace ?? 0); }
+      if (lateMins > 0 && !(d.late_reason ?? '').trim()) throw new BadRequestException({ message: `LATE_REASON_REQUIRED: आप ${lateMins + (plan.grace ?? 0)} मिनट late हैं – कृपया कारण लिखें / You are late – please give the reason`, code: 'LATE_REASON_REQUIRED', late_minutes: lateMins + (plan.grace ?? 0) });
+    }
     // Leave policy §9: WFH is not a leave – it needs prior approval and is recorded separately
     if (d.duty_type === 'wfh') {
       const lp = (await this.db.one(`SELECT value FROM system_settings WHERE key='leave_policy'`))?.value ?? {};
@@ -140,6 +169,7 @@ export class AttendanceController implements OnModuleInit {
       await c.query(`INSERT INTO attendance_sessions(attendance_id, employee_id, seq, in_at, in_lat, in_lng, in_accuracy_m, in_within_geofence, in_site_id, in_distance_m, in_selfie_file_id) VALUES ($1,$2,$3,now(),$4,$5,$6,$7,$8,$9,$10)`,
         [a.id, eid, seq, d.latitude ?? null, d.longitude ?? null, d.accuracy_m ?? null, geo?.within ?? null, siteId, geo?.distance_m ?? null, d.selfie_file_id ?? null]);
       const day = await this.recompute(a.id, c);
+      if (seq === 1 && d.late_reason) await c.query('UPDATE attendance SET late_reason=$2 WHERE id=$1', [a.id, d.late_reason.trim()]);
       let session = null;
       if (emp.consent) {
         session = (await c.query(`INSERT INTO gps_sessions(employee_id, attendance_id) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING id`, [eid, a.id])).rows[0] ?? null;
@@ -162,7 +192,7 @@ export class AttendanceController implements OnModuleInit {
         await this.notify.send([u.userId], lang === 'en' ? `⚠️ Late warning – ${res.late_minutes} min late` : `⚠️ Late warning – ${res.late_minutes} मिनट late`,
           lang === 'en' ? `Your office time is ${t}${g}. This month you were late ${lateMonth.n} time(s). Please come on time.` : `आपका office समय ${t}${g} है। इस महीने आप ${lateMonth.n} बार late आए। कृपया समय पर आएँ।`, 'late_warning');
       }
-      if (res.late_minutes > 0) await managerAlert(this.db, this.notify, eid, 'late', `⏰ ${emp.first_name} ${res.late_minutes} मिनट late आया`, `Punch in ${new Date(res.punch_in_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`);
+      if (res.late_minutes > 0) await managerAlert(this.db, this.notify, eid, 'late', `⏰ ${emp.first_name} ${res.late_minutes} मिनट late आया`, `Punch in ${new Date(res.punch_in_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}${d.late_reason ? ` · कारण: ${d.late_reason}` : ''}`);
       if (res.geofence && res.geofence.within === false && d.duty_type !== 'field' && d.duty_type !== 'wfh') await managerAlert(this.db, this.notify, eid, 'outside_site', `📍 ${emp.first_name} ने site से बाहर punch किया`, `${Math.round(res.geofence.distance_m ?? 0)} m दूर`);
     }
     return res;
@@ -170,7 +200,14 @@ export class AttendanceController implements OnModuleInit {
 
   @Post('me/attendance/punch-out') async punchOut(@Body() b: any, @User() u: AuthUser, @Headers() h: any = {}) {
     const eid = requireEmployee(u);
-    const d = pick(b, { latitude: 'number', longitude: 'number', accuracy_m: { type: 'number', min: 0 }, selfie_file_id: 'uuid', reason: 'text', offline_at: 'string' });
+    const d = pick(b, { latitude: 'number', longitude: 'number', accuracy_m: { type: 'number', min: 0 }, selfie_file_id: 'uuid', reason: 'text', early_reason: { type: 'text', maxLen: 500 }, offline_at: 'string' });
+    { // Leaving before shift end → reason first
+      const rem = await this.settings('punch_out_reminder'); const plan = await this.workPlan(eid, istDate());
+      if (!d.offline_at && rem.early_reason_required !== false && plan.working && plan.end && this.hm(plan.end) > this.hm(plan.start!)) {
+        const early = this.hm(plan.end) - this.minsNowIst();
+        if (early > 0 && !(d.early_reason ?? '').trim()) throw new BadRequestException({ message: `EARLY_REASON_REQUIRED: shift ${plan.end.slice(0, 5)} बजे ख़त्म होती है – जल्दी जाने का कारण लिखें / Shift ends at ${plan.end.slice(0, 5)} – please give the reason for leaving early`, code: 'EARLY_REASON_REQUIRED', early_minutes: early });
+      }
+    }
     const emp = await this.db.one('SELECT e.*, e.gps_consent_at IS NOT NULL AND e.gps_consent_revoked_at IS NULL consent FROM employees e WHERE id=$1', [eid]);
     await checkPunchDevice(this.db, this.notify, emp, h);
     if ((await this.selfieMode(eid)) === 'required' && !d.selfie_file_id) throw new BadRequestException('Selfie is required to punch out');
@@ -186,6 +223,8 @@ export class AttendanceController implements OnModuleInit {
       await c.query(`UPDATE attendance_sessions SET out_at=now(), out_lat=$2, out_lng=$3, out_accuracy_m=$4, out_within_geofence=$5, out_distance_m=$6, out_selfie_file_id=$7 WHERE employee_id=$1 AND out_at IS NULL`,
         [eid, lat, lng, acc, geo?.within ?? null, geo?.distance_m ?? null, d.selfie_file_id ?? null]);
       if (d.reason) await c.query(`INSERT INTO punch_out_declarations(employee_id, attendance_id, action, reason) VALUES ($1,$2,'reason',$3)`, [eid, a.id, d.reason]);
+      if (d.early_reason) await c.query('UPDATE attendance SET early_reason=$2 WHERE id=$1', [a.id, d.early_reason.trim()]);
+      if (d.reason && !a.ot_reason && Date.now() > 0) await c.query('UPDATE attendance SET ot_reason=COALESCE(ot_reason,$2), ot_reason_at=COALESCE(ot_reason_at, now()) WHERE id=$1', [a.id, d.reason]);
       const day = await this.recompute(a.id, c);
       const sess = (await c.query(`UPDATE gps_sessions SET status='ended', ended_at=now() WHERE employee_id=$1 AND status='active' RETURNING id`, [eid])).rows;
       await c.query(`INSERT INTO attendance_history(attendance_id, changed_by, change_type, after, reason) VALUES ($1,$2,'punch_out',$3,$4)`, [a.id, u.userId, JSON.stringify({ at: row.punch_out_at, geo, lat, lng, accuracy_m: acc }), d.reason ?? null]);
@@ -193,6 +232,7 @@ export class AttendanceController implements OnModuleInit {
       return { attendance_id: a.id, punch_out_at: row.punch_out_at, worked_minutes: day.worked_minutes, day_status: day.status, overtime_minutes: day.overtime_minutes, geofence: geo, tracking: sess.length ? 'stopped' : 'none', sound_event: 'checkout_thanks', can_punch_in_again: true };
     });
     if (offlineAt && out?.attendance_id) await this.applyOffline(out.attendance_id, null, 'out', offlineAt, u.userId);
+    if (d.early_reason) await managerAlert(this.db, this.notify, eid, 'early_out', `🚪 ${emp.first_name} जल्दी गया (punch out)`, `कारण: ${d.early_reason}`).catch(() => {});
     return out;
   }
 
@@ -202,10 +242,12 @@ export class AttendanceController implements OnModuleInit {
     const d = pick(b, { action: { type: 'string', required: true, enum: ['still_working', 'reason', 'forgot'] }, reason: 'text' });
     if (d.action === 'reason' && !d.reason) throw new BadRequestException('Please write the reason');
     const a = await this.db.one(`SELECT id FROM attendance WHERE employee_id=$1 AND work_date >= $2::date - 1 ORDER BY work_date DESC LIMIT 1`, [eid, istDate()]);
+    // A reason for staying after shift end = overtime is counted (rule: overtime only with a reason)
+    if (a && d.reason && (d.action === 'reason' || d.action === 'still_working')) { await this.db.q('UPDATE attendance SET ot_reason=$2, ot_reason_at=now() WHERE id=$1', [a.id, d.reason]); await this.recompute(a.id); }
     const r = (await this.db.q(`INSERT INTO punch_out_declarations(employee_id, attendance_id, action, reason) VALUES ($1,$2,$3,$4) RETURNING *`, [eid, a?.id ?? null, d.action, d.reason ?? null]))[0];
     this.live.emit('dashboard', 'attendance', { employee_id: eid, type: 'declaration' });
     const rem = await this.settings('punch_out_reminder');
-    return { ...r, next_reminder_minutes: rem.repeat_every_minutes ?? 60 };
+    return { ...r, next_reminder_minutes: rem.repeat_every_minutes ?? 60, overtime_counted: !!d.reason || rem.overtime_needs_reason === false };
   }
 
   @Get('me/attendance/today') async today(@User() u: AuthUser) {
@@ -213,7 +255,7 @@ export class AttendanceController implements OnModuleInit {
     // the open record may belong to yesterday (overnight shift)
     const a = await this.db.one(`SELECT * FROM attendance WHERE employee_id=$1 AND (work_date=$2 OR (work_date=$2::date - 1 AND punch_in_at IS NOT NULL AND punch_out_at IS NULL)) ORDER BY work_date DESC LIMIT 1`, [eid, date]);
     const s = await this.db.one(`SELECT gs.*, (SELECT max(recorded_at) FROM gps_points p WHERE p.session_id=gs.id) last_point_at, (SELECT accuracy_m FROM gps_points p WHERE p.session_id=gs.id ORDER BY recorded_at DESC LIMIT 1) last_accuracy FROM gps_sessions gs WHERE employee_id=$1 AND status='active'`, [eid]);
-    const e = await this.db.one(`SELECT gps_consent_at IS NOT NULL AND gps_consent_revoked_at IS NULL consent, sh.name shift, sh.start_time, sh.end_time, si.name site_name FROM employees e LEFT JOIN shifts sh ON sh.id=e.shift_id LEFT JOIN sites si ON si.id=e.site_id WHERE e.id=$1`, [eid]);
+    const e = await this.db.one(`SELECT gps_consent_at IS NOT NULL AND gps_consent_revoked_at IS NULL consent, sh.name shift, sh.start_time, sh.end_time, sh.grace_minutes, si.name site_name FROM employees e LEFT JOIN shifts sh ON sh.id=e.shift_id LEFT JOIN sites si ON si.id=e.site_id WHERE e.id=$1`, [eid]);
     const sessions = a ? await this.db.q(`SELECT id, seq, in_at, out_at, in_accuracy_m, out_accuracy_m, in_within_geofence, out_within_geofence, in_distance_m, out_distance_m FROM attendance_sessions WHERE attendance_id=$1 ORDER BY seq`, [a.id]) : [];
     const open = sessions.find((x: any) => !x.out_at) ?? null;
     const closed = a ? await this.closedMinutes(a.id, this.db.pool) : 0;
@@ -222,7 +264,8 @@ export class AttendanceController implements OnModuleInit {
     return { date, attendance: a, sessions, open_session: open, worked_closed_minutes: closed, punched_in: !!open, declarations: decl,
       reminder: { enabled: rem.enabled !== false, repeat_every_minutes: rem.repeat_every_minutes ?? 60, ask_reason_after_minutes: rem.ask_reason_after_minutes ?? 30, min_accuracy_m: rem.min_accuracy_m ?? 50 },
       selfie_required: selfieMode === 'required', selfie_mode: selfieMode, allow_gallery_photo: photo.allow_gallery !== false, site: e.site_name,
-      gps: { consent: e.consent, session_active: !!s, last_update: s?.last_point_at ?? null, accuracy_m: s?.last_accuracy ?? null, freshness: s ? freshness(s.last_point_at ? new Date(s.last_point_at) : null) : 'unavailable' }, shift: { name: e.shift, start: e.start_time, end: e.end_time } };
+      gps: { consent: e.consent, session_active: !!s, last_update: s?.last_point_at ?? null, accuracy_m: s?.last_accuracy ?? null, freshness: s ? freshness(s.last_point_at ? new Date(s.last_point_at) : null) : 'unavailable' }, shift: { name: e.shift, start: e.start_time, end: e.end_time, grace: e.grace_minutes ?? 0 }, plan: await this.workPlan(eid, date).catch(() => null),
+      rules: { late_reason_required: rem.late_reason_required !== false, early_reason_required: rem.early_reason_required !== false, overtime_needs_reason: rem.overtime_needs_reason !== false, pre_shift_reminder_minutes: rem.pre_shift_reminder_minutes ?? 10 } };
   }
 
   @Get('me/attendance') async mine(@Query('period') period: string, @User() u: AuthUser) { const eid = requireEmployee(u); const r = await this.calc.periodDays(eid, periodParam(period)); return this.summarize(r); }

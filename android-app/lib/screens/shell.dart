@@ -27,7 +27,7 @@ class ShellState extends State<Shell> with WidgetsBindingObserver {
   void go(int tab, [String? s]) => setState(() { i = tab; sub = s; });
   @override Widget build(BuildContext c) {
     final pages = [owner ? OwnerHome(go: go) : HomeScreen(go: go), AttendanceScreen(start: i == 1 ? sub : null), LeaveScreen(start: i == 2 ? sub : null, perms: perms), MoneyScreen(start: i == 3 ? sub : null), MoreScreen(start: i == 4 ? sub : null), if (showAdmin) AdminScreen(perms: perms)];
-    return Scaffold(floatingActionButton: (i == 0 || i == 5) ? ShreeButton(goTab: (t) => go(t)) : null, body: IndexedStack(index: i.clamp(0, pages.length - 1), children: pages),
+    return Scaffold(floatingActionButton: (i == 0 || i == 5) ? ShreeButton(goTab: go) : null, body: IndexedStack(index: i.clamp(0, pages.length - 1), children: pages),
       bottomNavigationBar: NavigationBar(selectedIndex: i.clamp(0, pages.length - 1), onDestinationSelected: (x) => go(x), labelBehavior: NavigationDestinationLabelBehavior.alwaysShow, destinations: [
         NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: L.t('Home')),
         NavigationDestination(icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month), label: L.t('Attendance')),

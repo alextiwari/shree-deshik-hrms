@@ -7,13 +7,16 @@ import { pick } from '../core/validate';
 import { Calc, istDate } from './calc';
 import { TasksController } from './tasks';
 import { FrontDeskController } from './frontdesk';
+import { Approvals } from '../core/approvals';
+import { LeaveEngine } from './leave-engine';
+import { shreeActions } from './shree-actions';
 
 /**
  * (90) Voice assistant "Shree" — understands short Hindi / Hinglish / English questions and commands.
  * Every answer is computed with the asking person's own rights: if they cannot see something in the app,
  * Shree does not tell it either. Every question is logged (Super Admin can see the log).
  */
-type Ans = { reply: string; intent: string; action?: any; items?: any[] };
+type Ans = { reply: string; intent: string; action?: any; items?: any[]; confirm?: any };
 const NO_HI = 'माफ़ कीजिए, यह जानकारी आपके access में नहीं है।'; const NO_EN = 'Sorry, this information is not in your access.';
 const has = (t: string, ...w: string[]) => w.some(x => t.includes(x));
 const istTime = (d: any) => new Date(d).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
@@ -22,7 +25,7 @@ const HI_NUM: Record<string, number> = { 'एक': 1, 'दो': 2, 'तीन': 
 @Controller()
 export class AssistantController {
   private tasks: TasksController; private desk: FrontDeskController;
-  constructor(private db: Db, private audit: Audit, private notify: Notify, private calc: Calc) {
+  constructor(private db: Db, private audit: Audit, private notify: Notify, private calc: Calc, private engine: LeaveEngine, private approvals: Approvals) {
     this.tasks = new TasksController(db, audit, notify); this.desk = new FrontDeskController(db, audit, notify, calc);
   }
 
@@ -84,6 +87,9 @@ export class AssistantController {
 
   private async answer(text: string, u: AuthUser, en = false): Promise<Ans> {
     const t = text.toLowerCase(); const today = istDate(); const T = (h: string, e: string) => en ? e : h; const NO = en ? NO_EN : NO_HI; const NOPROF = T('आपका employee profile नहीं जुड़ा है।', 'Your employee profile is not linked.');
+    // ---------- work commands with a confirm step (leave, WFH, permission, approvals, expense, advance, material, language, screens)
+    const act = await shreeActions({ db: this.db, engine: this.engine, approvals: this.approvals, u, text, en });
+    if (act) return act;
     // ---------- commands first
     if (has(t, 'task दो', 'task do', 'काम दो', 'task de', 'assign', 'give a task', 'give task', 'टास्क दो', 'task देना', 'ko task')) {
       const p = await this.findPerson(text, u); if (!p) return { intent: 'task.create', reply: T('किसको task देना है? नाम साफ़ बोलिए, जैसे "Vansh को task दो कि कल तक cement भेजे"।', 'Whom should I give the task? Say the name clearly, e.g. "Assign Vansh a task that cement is sent by tomorrow".') };

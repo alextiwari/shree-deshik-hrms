@@ -15,13 +15,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(statusBarColor: Colors.transparent));
   await Api.I.load();
-  await Session.I.load();
-  await Brand.loadMode();
-  await L.load();
-  await AppLock.load();
-  await Perms.load();
+  // load everything else together (faster start)
+  await Future.wait([Session.I.load(), Brand.loadMode(), L.load(), AppLock.load(), Perms.load(), Reminders.init()]);
   Brand.load();
-  await Reminders.init();
   Timer.periodic(const Duration(minutes: 5), (_) => Brand.refreshMode()); // time-based dark mode
   runApp(const SdiApp());
 }
