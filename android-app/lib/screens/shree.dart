@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import '../core/api.dart';
 import '../core/theme.dart';
@@ -9,13 +10,19 @@ import 'owner.dart';
 import 'admin.dart';
 import 'mydetails.dart';
 import '../core/lang.dart';
+import '../core/voice.dart';
 
 /// (90) Voice assistant "Shree": press the button, speak (Hindi / English), Shree answers in voice and text —
 /// always with the asking person's own rights.
 final _stt = SpeechToText(); bool _ready = false; final _tts = FlutterTts(); bool _ttsReady = false;
+// speech_to_text keeps the callbacks of its first initialize(): route them to whoever is listening now (the chat or "Hello Shree").
+void Function(String)? _statusSink; void Function()? _errorSink;
+Future<bool> _sttInit() async { if (!_ready) _ready = await _stt.initialize(onStatus: (s) => _statusSink?.call(s), onError: (_) => _errorSink?.call()); return _ready; }
+bool _chatOpen = false;
 
-Future<void> openShree(BuildContext context, {void Function(int, [String?])? goTab}) => showModalBottomSheet(context: context, isScrollControlled: true, useSafeArea: true,
-  builder: (_) => FractionallySizedBox(heightFactor: .86, child: ShreeChat(goTab: goTab)));
+Future<void> openShree(BuildContext context, {void Function(int, [String?])? goTab, bool autoListen = false}) async { if (_chatOpen) return; _chatOpen = true; HelloShree.hold();
+  try { await showModalBottomSheet(context: context, isScrollControlled: true, useSafeArea: true,
+    builder: (_) => FractionallySizedBox(heightFactor: .86, child: ShreeChat(goTab: goTab, autoListen: autoListen))); } finally { _chatOpen = false; HelloShree.resume(); } }
 
 class ShreeButton extends StatelessWidget {
   final void Function(int, [String?])? goTab; const ShreeButton({super.key, this.goTab});
@@ -23,22 +30,69 @@ class ShreeButton extends StatelessWidget {
     icon: const Icon(Icons.graphic_eq), label: const Text('Shree', style: TextStyle(fontWeight: FontWeight.w800)));
 }
 
-class ShreeChat extends StatefulWidget { final void Function(int, [String?])? goTab; const ShreeChat({super.key, this.goTab}); @override State<ShreeChat> createState() => _ShreeState(); }
+/// "Hello Shree": while the app is open and this is switched on, Shree listens for "Hello Shree" / "हेलो श्री" and then for the question.
+/// Off by default (uses the mic and some battery). Turned on / off by long-pressing the श्री button or in Me → Shree's voice.
+class HelloShree {
+  static final on = ValueNotifier<bool>(false); static final hearing = ValueNotifier<bool>(false);
+  static BuildContext? _ctx; static void Function(int, [String?])? _goTab; static bool _held = false, _bg = false, _loaded = false;
+  static const _store = FlutterSecureStorage();
+  static final _wake = RegExp(r'(hello|helo|hallo|hey|hi|हेलो|हैलो|हलो|हाय)\s*(shree|shri|sri|shiri|shree ji|श्री|शरी|श्रि)', caseSensitive: false);
+  static Future<void> init(BuildContext ctx, void Function(int, [String?])? goTab) async { _ctx = ctx; _goTab = goTab; if (!_loaded) { _loaded = true; on.value = await _store.read(key: 'hello_shree') == '1'; } if (on.value) _loop(); }
+  static Future<void> toggle() async { on.value = !on.value; await _store.write(key: 'hello_shree', value: on.value ? '1' : '0'); if (on.value) { _held = false; _loop(); } else { hearing.value = false; try { await _stt.stop(); } catch (_) {} } }
+  static void hold() { _held = true; hearing.value = false; }
+  static void resume() { _held = false; if (on.value) Future.delayed(const Duration(milliseconds: 600), _loop); }
+  static void background(bool bg) { _bg = bg; if (bg) { hearing.value = false; try { _stt.stop(); } catch (_) {} } else if (on.value && !_held) Future.delayed(const Duration(milliseconds: 600), _loop); }
+  static Future<void> _loop() async {
+    if (!on.value || _held || _bg || _chatOpen || _stt.isListening) return;
+    _statusSink = (s) { if (s == 'done' || s == 'notListening') { hearing.value = false; if (on.value && !_held && !_bg && !_chatOpen) Future.delayed(const Duration(milliseconds: 400), _loop); } };
+    _errorSink = () { hearing.value = false; if (on.value && !_held && !_bg) Future.delayed(const Duration(seconds: 2), _loop); };
+    if (!await _sttInit()) { on.value = false; return; }
+    try { hearing.value = true;
+      await _stt.listen(onResult: (r) { final w = r.recognizedWords; if (_wake.hasMatch(w)) { _stt.stop(); hearing.value = false; final ctx = _ctx; if (ctx != null && ctx.mounted) openShree(ctx, goTab: _goTab, autoListen: true); } },
+        localeId: L.lang.value == 'en' ? 'en_IN' : 'hi_IN', listenFor: const Duration(seconds: 50), pauseFor: const Duration(seconds: 12),
+        listenOptions: SpeechListenOptions(partialResults: true, listenMode: ListenMode.dictation, cancelOnError: false));
+    } catch (_) { hearing.value = false; }
+  }
+}
+
+/// The floating श्री button: drag it anywhere (it sticks to the nearest side), tap to talk, long-press to switch "Hello Shree" on / off.
+class ShreeBubble extends StatefulWidget { final void Function(int, [String?])? goTab; const ShreeBubble({super.key, this.goTab}); @override State<ShreeBubble> createState() => _BubbleState(); }
+class _BubbleState extends State<ShreeBubble> with SingleTickerProviderStateMixin {
+  static const _store = FlutterSecureStorage(); Offset? pos; late final AnimationController pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat(reverse: true);
+  @override void initState() { super.initState(); _store.read(key: 'shree_pos').then((v) { if (v != null && mounted) { final p = v.split(','); setState(() => pos = Offset(double.tryParse(p[0]) ?? 0, double.tryParse(p[1]) ?? 0)); } });
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) HelloShree.init(context, widget.goTab); }); }
+  @override void dispose() { pulse.dispose(); super.dispose(); }
+  @override Widget build(BuildContext c) => LayoutBuilder(builder: (c, box) {
+    const s = 62.0; final w = box.maxWidth, h = box.maxHeight; final p = pos ?? Offset(w - s - 14, h - s - 96);
+    final x = p.dx.clamp(6.0, w - s - 6), y = p.dy.clamp(40.0, h - s - 84);
+    return Stack(children: [Positioned(left: x, top: y, child: GestureDetector(
+      onPanUpdate: (d) => setState(() => pos = Offset(x + d.delta.dx, y + d.delta.dy)),
+      onPanEnd: (_) { final nx = x + s / 2 < w / 2 ? 8.0 : w - s - 8; setState(() => pos = Offset(nx, y)); _store.write(key: 'shree_pos', value: '$nx,$y'); },
+      onTap: () => openShree(c, goTab: widget.goTab),
+      onLongPress: () async { await HelloShree.toggle(); if (c.mounted) toast(c, HelloShree.on.value ? L.t('"Hello Shree" चालू – अब "Hello Shree" बोलिए') : L.t('"Hello Shree" बंद')); },
+      child: ValueListenableBuilder<bool>(valueListenable: HelloShree.on, builder: (_, on, __) => ValueListenableBuilder<bool>(valueListenable: HelloShree.hearing, builder: (_, hear, __) => AnimatedBuilder(animation: pulse, builder: (_, __) {
+        final k = hear ? pulse.value : 0.0;
+        return Container(width: s, height: s, decoration: BoxDecoration(shape: BoxShape.circle, gradient: const RadialGradient(center: Alignment(-.35, -.4), colors: [Color(0xFFFFB36B), Color(0xFFE06A37), Color(0xFF9A3B12)], stops: [0, .5, 1]),
+            border: Border.all(color: Colors.white70, width: 2), boxShadow: [BoxShadow(color: const Color(0xFFE06A37).withValues(alpha: .45), blurRadius: 14 + 10 * k, spreadRadius: 1 + 6 * k)]),
+          child: Stack(alignment: Alignment.center, children: [const Text('श्री', style: TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w900, height: 1.1)),
+            if (on) Positioned(right: 4, top: 4, child: Container(width: 12, height: 12, decoration: BoxDecoration(color: hear ? const Color(0xFF2FBF71) : Colors.blueGrey, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2))))])); })))))]);
+  });
+}
+
+class ShreeChat extends StatefulWidget { final void Function(int, [String?])? goTab; final bool autoListen; const ShreeChat({super.key, this.goTab, this.autoListen = false}); @override State<ShreeChat> createState() => _ShreeState(); }
 class _ShreeState extends State<ShreeChat> {
   final List<Map<String, dynamic>> msgs = []; final input = TextEditingController(); final scroll = ScrollController();
   bool listening = false, thinking = false, speak = true; String partial = '';
   static const examplesEn = ['Leave from tomorrow for 2 days', 'I will be 1 hour late today', 'Whose birthday is today?', 'Hindi mein baat karo', 'How many present today?', 'Who is at Ayodhya?', 'My tasks', 'My leave balance', "Today's meetings", 'Cement stock at Sanjan'];
   static const examples = ['कल से 2 दिन की छुट्टी चाहिए', 'आज 1 घंटा late आऊँगा', 'मेरी छुट्टी कितनी बची है?', 'आज किसका birthday है?', 'मेरे task बताओ', 'English में बात करो'];
 
-  @override void initState() { super.initState(); _initTts(); msgs.add({'me': false, 'text': L.t('नमस्ते! मैं Shree हूँ 🙏 Mic दबाकर बोलिए या लिखिए।')}); }
+  @override void initState() { super.initState(); _initTts(); msgs.add({'me': false, 'text': L.t(widget.autoListen ? 'जी, बोलिए… 🎧' : 'नमस्ते! मैं Shree हूँ 🙏 Mic दबाकर बोलिए या लिखिए।')});
+    if (widget.autoListen) Future.delayed(const Duration(milliseconds: 350), () async { if (!mounted) return; await _initTts(); try { await _tts.awaitSpeakCompletion(true); await _tts.speak(L.lang.value == 'en' ? 'Yes, please tell me.' : 'जी, बोलिए'); await _tts.awaitSpeakCompletion(false); } catch (_) {} if (mounted) listen(); }); }
   @override void dispose() { _stt.cancel(); _tts.stop(); super.dispose(); }
   String? _ttsLang;
   Future<void> _initTts() async {
     final l = L.lang.value; if (_ttsReady && _ttsLang == l) return;
-    final loc = l == 'en' ? 'en-IN' : l == 'gu' ? 'gu-IN' : 'hi-IN';
-    try { await _tts.setLanguage(loc); await _tts.setSpeechRate(0.48); await _tts.setPitch(1.08);
-      final voices = await _tts.getVoices; if (voices is List) { final f = voices.cast<dynamic>().firstWhere((v) => '${v['locale']}'.startsWith(loc.substring(0, 2)) && '${v['name']}'.toLowerCase().contains('female'), orElse: () => null); if (f != null) await _tts.setVoice({'name': '${f['name']}', 'locale': '${f['locale']}'}); }
-      _ttsReady = true; _ttsLang = l; } catch (_) {}
+    try { await ShreeVoice.apply(_tts); _ttsReady = true; _ttsLang = l; } catch (_) {}
   }
   void _down() => WidgetsBinding.instance.addPostFrameCallback((_) { if (scroll.hasClients) scroll.animateTo(scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 250), curve: Curves.easeOut); });
 
@@ -46,7 +100,10 @@ class _ShreeState extends State<ShreeChat> {
     if (listening) { await _stt.stop(); return; }
     await _tts.stop();
     try {
-      if (!_ready) _ready = await _stt.initialize(onStatus: (s) { if (s == 'done' || s == 'notListening') { if (mounted && listening) { setState(() => listening = false); if (partial.trim().isNotEmpty) { final q = partial; partial = ''; send(q); } } } }, onError: (_) { if (mounted) setState(() => listening = false); });
+      HelloShree.hold(); await _stt.stop();
+      _statusSink = (s) { if (s == 'done' || s == 'notListening') { if (mounted && listening) { setState(() => listening = false); if (partial.trim().isNotEmpty) { final q = partial; partial = ''; send(q); } } } };
+      _errorSink = () { if (mounted) setState(() => listening = false); };
+      await _sttInit();
       if (!_ready) { if (mounted) toast(context, L.t('Microphone की permission दें'), error: true); return; }
       setState(() { listening = true; partial = ''; });
       await _stt.listen(onResult: (r) { if (mounted) setState(() => partial = r.recognizedWords); }, localeId: L.lang.value == 'en' ? 'en_IN' : 'hi_IN', listenFor: const Duration(seconds: 20), pauseFor: const Duration(seconds: 3),

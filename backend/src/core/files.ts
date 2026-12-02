@@ -7,14 +7,14 @@ import { config } from './config';
 import { AuthUser, can } from './auth';
 import { sniffAudio } from '@sdi/audio-studio';
 
-export type Purpose = 'receipt' | 'selfie' | 'audio' | 'logo' | 'favicon' | 'document' | 'payslip' | 'task' | 'asset_invoice' | 'resume' | 'photo' | 'material' | 'crm';
+export type Purpose = 'receipt' | 'selfie' | 'audio' | 'logo' | 'favicon' | 'document' | 'payslip' | 'task' | 'asset_invoice' | 'resume' | 'photo' | 'material' | 'crm' | 'project';
 const IMG = ['image/jpeg', 'image/png', 'image/webp'];
 const ALLOWED: Record<Purpose, string[]> = {
   receipt: [...IMG, 'application/pdf'], selfie: IMG, photo: IMG, audio: ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/webm'],
   logo: IMG, favicon: ['image/png', 'image/x-icon'], document: [...IMG, 'application/pdf'], payslip: ['application/pdf'],
-  task: [...IMG, 'application/pdf'], asset_invoice: [...IMG, 'application/pdf'], resume: ['application/pdf'], material: [...IMG, 'application/pdf'], crm: [...IMG, 'application/pdf'],
+  task: [...IMG, 'application/pdf'], asset_invoice: [...IMG, 'application/pdf'], resume: ['application/pdf'], material: [...IMG, 'application/pdf'], crm: [...IMG, 'application/pdf'], project: [...IMG, 'application/pdf'],
 };
-const MAX: Partial<Record<Purpose, number>> = { audio: 5 << 20, logo: 2 << 20, favicon: 512 << 10, selfie: 3 << 20 };
+const MAX: Partial<Record<Purpose, number>> = { project: 40 << 20, audio: 5 << 20, logo: 2 << 20, favicon: 512 << 10, selfie: 3 << 20 };
 
 export function sniff(buf: Buffer): string | null {
   if (buf.length < 12) return null;
@@ -65,6 +65,8 @@ export class Files {
       const permByPurpose: Record<string, string[]> = {
         receipt: ['expenses.read_all'], selfie: ['attendance.manage', 'attendance.read'], audio: ['audio.manage'], document: ['hr.lifecycle', 'employees.write'],
         payslip: ['payroll.run', 'payroll.lock'], task: ['tasks.manage'], asset_invoice: ['assets.manage'], resume: ['hr.lifecycle'], photo: ['employees.read'], material: ['materials.read'], crm: ['crm.bookings', 'crm.receipts', 'crm.inventory.manage', 'crm.leads.all'],
+        // project logo, cover photo, layout plan and brochure: marketing material for everyone who sells or buys
+        project: ['crm.inventory', 'crm.inventory.manage', 'crm.leads.own', 'crm.leads.all', 'partner.portal', 'customer.portal'],
       };
       let ok = own || (permByPurpose[f.purpose] ?? []).some(p => can(user, p));
       if (!ok && f.purpose === 'audio') ok = !!(await this.db.one(`SELECT 1 FROM audio_clips WHERE file_id=$1 AND status='active' AND (owner_employee_id IS NULL OR owner_employee_id=$2)`, [id, user.employeeId]));

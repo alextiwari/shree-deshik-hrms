@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'lang.dart';
+import 'voice.dart';
 
 /// Shree greets the employee by name after punch in / punch out — words and voice follow the app language and the time of day.
 class Greeter {
@@ -34,8 +35,7 @@ class Greeter {
     final t = text(inn: inn, name: name, lateMinutes: lateMinutes, workedMinutes: workedMinutes);
     Timer(speakAfter, () async {
       try {
-        final lang = L.lang.value; await _tts.setLanguage(lang == 'en' ? 'en-IN' : lang == 'gu' ? 'gu-IN' : 'hi-IN');
-        await _tts.setSpeechRate(0.47); await _tts.setPitch(1.06); await _tts.speak(t.speak);
+        await ShreeVoice.apply(_tts); await _tts.speak(t.speak);
       } catch (_) {}
     });
     if (!context.mounted) return;

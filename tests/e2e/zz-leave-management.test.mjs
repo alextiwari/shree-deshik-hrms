@@ -13,6 +13,9 @@ const db = new pg.Client({ connectionString: process.env.DATABASE_URL || 'postgr
 const T = {}; const ids = {}; let types = {};
 const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const addDays = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+// first date on/after `from` that is a working day for this employee (not a weekly off, not a holiday) – keeps the tests independent of today's date
+async function workDay(eid, from) { const e = (await sql('SELECT weekly_off_days FROM employees WHERE id=$1', [eid]))[0]; const offs = (e?.weekly_off_days ?? [0]).map(Number);
+  const hol = new Set((await sql('SELECT holiday_date::text d FROM holidays')).map(r => r.d)); let d = from; for (let i = 0; i < 30 && (offs.includes(new Date(d + 'T00:00:00Z').getUTCDay()) || hol.has(d)); i++) d = addDays(d, 1); return d; }
 const nextWeekday = (from, wd) => { let d = from; while (new Date(d + 'T00:00:00Z').getUTCDay() !== wd) d = addDays(d, 1); return d; };
 
 async function api(who, method, path, body, raw = false) {
@@ -100,7 +103,7 @@ test('pending requests reserve balance; cross-year leave is charged to each year
 
 test('approval debits the balance exactly once; cancellation reverses exactly once', async () => {
   const before = await ledgerSum(ids.sunita, 'SL', 2026);
-  const r = ok(await api('sunita', 'POST', '/me/leave', { request_kind: 'half_day', leave_type_id: types.SL, from_date: addDays(today, 3), half_day_session: 'second_half', reason: 'Doctor' }));
+  const r = ok(await api('sunita', 'POST', '/me/leave', { request_kind: 'half_day', leave_type_id: types.SL, from_date: await workDay(ids.sunita, addDays(today, 3)), half_day_session: 'second_half', reason: 'Doctor' }));
   assert.equal(r.days, 0.5);
   assert.equal(await ledgerSum(ids.sunita, 'SL', 2026), before, 'nothing deducted while pending');
   await approveAll('leave', r.id);
@@ -126,13 +129,13 @@ test('parallel duplicate submissions create exactly one request', async () => {
 // ------------------------------------------------------------------ approval hierarchy (policy §7)
 test('approval chain follows staff category: labour → site supervisor → project manager; senior management → management → director', async () => {
   const ramesh = ids.ramesh; // site labour at Ayodhya Villa, supervisor Ravi, project manager Vikram
-  const l = ok(await api('hr', 'POST', '/leave-requests', { employee_id: ramesh, request_kind: 'full_day', leave_type_id: types.CL, from_date: addDays(today, 20), reason: 'Village function' }));
+  const l = ok(await api('hr', 'POST', '/leave-requests', { employee_id: ramesh, request_kind: 'full_day', leave_type_id: types.CL, from_date: await workDay(ramesh, addDays(today, 20)), reason: 'Village function' }));
   const trail = ok(await api('hr', 'GET', `/leave-requests/${l.id}/trail`));
   assert.deepEqual(trail.map(t => t.approver_kind), ['site_supervisor', 'project_manager']);
   assert.equal(trail[0].approver_email, 'ravi@shreedeshik.demo'); assert.equal(trail[1].approver_email, 'pm@shreedeshik.demo');
   assert.equal(trail[0].status, 'pending'); assert.equal(trail[1].status, 'waiting');
   const pmDash = ok(await api('pm', 'GET', '/leave/team/dashboard')); assert.ok(pmDash.team.some(t => t.id === ramesh), 'project manager sees project staff');
-  const md = ok(await api('hr', 'POST', '/leave-requests', { employee_id: ids.rajesh, request_kind: 'full_day', leave_type_id: types.CL, from_date: addDays(today, 22), reason: 'Board meeting travel' }));
+  const md = ok(await api('hr', 'POST', '/leave-requests', { employee_id: ids.rajesh, request_kind: 'full_day', leave_type_id: types.CL, from_date: await workDay(ids.rajesh, addDays(today, 22)), reason: 'Board meeting travel' }));
   const t2 = ok(await api('hr', 'GET', `/leave-requests/${md.id}/trail`)); assert.ok(t2.length >= 1 && ['management', 'director', 'super_admin', 'hr'].includes(t2[0].approver_kind), JSON.stringify(t2));
   assert.ok(!t2.some(t => t.approver_email === 'admin@shreedeshik.demo'), 'nobody approves own leave');
 });

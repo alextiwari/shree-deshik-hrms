@@ -2,6 +2,8 @@ import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'shree.dart';
+import '../core/voice.dart';
 import 'package:image_picker/image_picker.dart';
 import '../core/api.dart';
 import '../core/location.dart';
@@ -91,6 +93,8 @@ class _S extends State<MoreScreen> {
         const SizedBox(height: 12),
         Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: [
           item(Icons.dark_mode_outlined, L.t('Dark mode'), onTap: _theme, trailing: Text(const {'dark': 'Dark', 'light': 'Light', 'time': 'By time'}[Brand.modeKey] ?? 'Auto', style: TextStyle(color: muted))),
+          item(Icons.record_voice_over_outlined, L.t("Shree's voice"), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const VoicePicker()))),
+          ValueListenableBuilder<bool>(valueListenable: HelloShree.on, builder: (_, on, __) => item(Icons.hearing_outlined, L.t('Hello Shree (listen for my voice)'), trailing: Switch(value: on, activeColor: Brand.orange, onChanged: (_) => HelloShree.toggle()))),
           item(Icons.verified_user_outlined, L.t('Permissions'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PermissionsPage()))),
           item(Icons.translate, L.t('Language'), onTap: _language, trailing: Text(L.names[L.lang.value] ?? '', style: TextStyle(color: muted))),
           item(Icons.format_size, L.t('Text size'), onTap: _textSize, trailing: Text(Brand.textScale.value >= 1.3 ? 'Extra large' : Brand.textScale.value > 1.0 ? 'Large' : 'Normal', style: TextStyle(color: muted))),

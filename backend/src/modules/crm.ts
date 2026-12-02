@@ -138,6 +138,14 @@ export function fbFields(fd: { name: string; values: string[] }[]) {
   return { name: get('full_name', 'name'), phone: get('phone') ?? '', email: get('email'), city: get('city'), interest: other ? other.slice(0, 200) : null };
 }
 
+/** The extra customer details from the full New Lead form – only known keys, plain short text. */
+export function leadDetails(x: any): Record<string, any> {
+  const KEYS = ['whatsapp', 'alt_phone', 'company', 'income', 'anniversary', 'property_type', 'config', 'size_sqft', 'budget_max', 'purpose', 'possession', 'loan', 'facing', 'family', 'campaign', 'referred_by', 'interest_level', 'priority', 'consent', 'next_followup_at', 'remark', 'location_pref'];
+  const o: Record<string, any> = {};
+  for (const k of KEYS) { const v = x?.[k]; if (v == null || v === '') continue; if (typeof v === 'boolean') o[k] = v; else if (typeof v === 'number' && Number.isFinite(v)) o[k] = v; else if (typeof v === 'string') o[k] = v.trim().slice(0, 300); }
+  return o;
+}
+
 @Controller()
 export class CrmController {
   constructor(private db: Db, private audit: Audit, private notify: Notify, private core: CrmCore) {}
@@ -220,11 +228,13 @@ export class CrmController {
   @Perm('crm.leads.own', 'crm.leads.all') @Post('crm/leads') async create(@Body() b: any, @User() u: AuthUser) {
     const d = pick(b, { name: { type: 'string', required: true, maxLen: 120 }, phone: { type: 'string', required: true }, email: 'email', city: 'string', address: 'text', profession: 'string', dob: 'date', project_id: 'int',
       source: { type: 'string', enum: SOURCES }, budget: { type: 'money', min: 0 }, interest: 'string', owner_user_id: 'int', partner_id: 'int', note: 'text' });
+    const details = b.details && typeof b.details === 'object' ? leadDetails(b.details) : {};
     if (phone10(d.phone).length !== 10) throw new BadRequestException('Mobile number must have 10 digits');
     const dup = await this.checkPhone(d.phone); if (dup.exists) throw new ConflictException(`This mobile is already lead #${dup.lead.id} – ${dup.lead.name} (${dup.lead.owner_name ?? 'not assigned'})`);
     const owner = this.all(u) ? (d.owner_user_id ?? await this.core.nextOwner()) : u.userId;
     const r = await this.core.capture({ ...(d as any), phone: d.phone, source: d.source ?? 'Walk-in', owner_user_id: owner, created_by: u.userId });
-    await this.db.q('UPDATE crm_leads SET address=$2, profession=$3, dob=$4 WHERE id=$1', [r.lead.id, d.address ?? null, d.profession ?? null, d.dob ?? null]);
+    await this.db.q('UPDATE crm_leads SET address=$2, profession=$3, dob=$4, details=$5::jsonb WHERE id=$1', [r.lead.id, d.address ?? null, d.profession ?? null, d.dob ?? null, JSON.stringify(details)]);
+    if (details.next_followup_at && !isNaN(Date.parse(details.next_followup_at))) await this.db.q('UPDATE crm_leads SET next_followup_at=$2 WHERE id=$1', [r.lead.id, details.next_followup_at]);
     await this.audit.log(u, 'crm.lead.create', 'crm_lead', r.lead.id, { source: d.source });
     return r.lead;
   }
@@ -243,12 +253,13 @@ export class CrmController {
     const l = await this.lead(u, idParam(id));
     const d = pick(b, { name: { type: 'string', maxLen: 120 }, email: 'email', city: 'string', address: 'text', profession: 'string', dob: 'date', project_id: 'int', source: { type: 'string', enum: SOURCES }, budget: { type: 'money', min: 0 }, interest: 'string',
       status: { type: 'string', enum: LEAD_STATUSES }, lost_reason: 'text', owner_user_id: 'int', partner_id: 'int', phone: 'string' }, true);
+    if (b.details && typeof b.details === 'object') d.details = JSON.stringify({ ...(l.details ?? {}), ...leadDetails(b.details) });
     if (d.owner_user_id !== undefined && !this.all(u)) throw new ForbiddenException('Only a sales manager can re-assign leads');
     if (d.status === 'booked') throw new BadRequestException('A lead becomes "booked" when a booking is made');
     if (d.phone !== undefined) { if (phone10(d.phone).length !== 10) throw new BadRequestException('Mobile number must have 10 digits'); const dup = await this.db.one('SELECT id FROM crm_leads WHERE phone10=$1 AND id<>$2', [phone10(d.phone), l.id]); if (dup) throw new ConflictException(`This mobile is already lead #${dup.id}`); d.phone = phone10(d.phone); }
     const keys = Object.keys(d); if (!keys.length) return l;
     return this.db.tx(async c => {
-      await c.query(`UPDATE crm_leads SET ${keys.map((k, i) => `"${k}"=$${i + 2}`).join(',')}, updated_at=now(), last_activity_at=now() WHERE id=$1`, [l.id, ...keys.map(k => d[k])]);
+      await c.query(`UPDATE crm_leads SET ${keys.map((k, i) => `"${k}"=$${i + 2}${k === 'details' ? '::jsonb' : ''}`).join(',')}, updated_at=now(), last_activity_at=now() WHERE id=$1`, [l.id, ...keys.map(k => d[k])]);
       if (d.status && d.status !== l.status) await this.act(c, l.id, 'status', `Status → ${d.status.replace(/_/g, ' ')}${d.lost_reason ? ' (' + d.lost_reason + ')' : ''}`, u);
       if (d.owner_user_id !== undefined && d.owner_user_id !== l.owner_user_id) {
         await this.act(c, l.id, 'assign', 'Lead re-assigned', u, { from: l.owner_user_id, to: d.owner_user_id });

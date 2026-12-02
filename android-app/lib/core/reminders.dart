@@ -97,8 +97,8 @@ class Reminders {
   // ---------- Every event has its own sound (tones ship inside the app: res/raw/tone_<event>.wav) ----------
   static const _toneEvents = {'good_morning', 'good_afternoon', 'attendance_success', 'checkout_thanks', 'attendance_reminder', 'late_alert', 'missing_attendance', 'break_alert', 'duty_ending', 'custom_ringtone', 'announcement'};
   static AndroidNotificationDetails tone(String key, String name, {Importance imp = Importance.high}) => _toneEvents.contains(key)
-    ? AndroidNotificationDetails('sdi_${key}_v3', name, importance: imp, priority: Priority.high, sound: RawResourceAndroidNotificationSound('tone_$key'), playSound: true)
-    : AndroidNotificationDetails('reminders_$key', name, importance: imp, priority: Priority.high);
+    ? AndroidNotificationDetails('sdi_${key}_v4', name, importance: imp, priority: Priority.high, sound: RawResourceAndroidNotificationSound('tone_$key'), playSound: true, enableVibration: true, vibrationPattern: Int64List.fromList([0, 350, 200, 350]))
+    : AndroidNotificationDetails('reminders_${key}_v2', name, importance: imp, priority: Priority.high, enableVibration: true, vibrationPattern: Int64List.fromList([0, 350, 200, 350]));
 
   // ---------- Attendance alarms: 10 min before shift start (reminder) and at shift start (rings until punch-in or dismiss) ----------
   static const inBase = 8000; // even ids = "time is near" reminder, odd ids = ringing alarm; 2 per day, up to 14 days

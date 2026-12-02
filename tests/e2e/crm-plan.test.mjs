@@ -1,0 +1,60 @@
+// Project profile + clickable site plan + full lead details.
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+
+const API = process.env.API_URL || 'http://localhost:4000/api';
+const PW = process.env.DEMO_PASSWORD;
+const T = {};
+async function api(who, method, path, body) {
+  const headers = {}; if (who) headers.Authorization = `Bearer ${T[who]}`;
+  let payload; if (body instanceof FormData) payload = body; else if (body !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
+  const r = await fetch(API + path, { method, headers, body: payload }); const txt = await r.text(); let json; try { json = JSON.parse(txt); } catch { json = txt; }
+  return { status: r.status, body: json };
+}
+const ok = (r, msg) => { assert.ok(r.status >= 200 && r.status < 300, `${msg ?? ''} → HTTP ${r.status}: ${JSON.stringify(r.body).slice(0, 400)}`); return r.body; };
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+const S = {};
+
+before(async () => {
+  assert.ok(PW, 'DEMO_PASSWORD env var required');
+  for (const [k, email] of Object.entries({ admin: 'admin@shreedeshik.demo', ravi: 'ravi@shreedeshik.demo' })) T[k] = ok(await api(null, 'POST', '/auth/login', { email, password: PW })).token;
+  const ps = ok(await api('admin', 'GET', '/crm/all-projects')); S.p = ps[ps.length - 1].id;
+});
+
+test('site plan: units with shapes, amenities, logo; status untouched; sales sees it, buyer names hidden from those without rights', async () => {
+  const r = ok(await api('admin', 'PUT', `/crm/projects/${S.p}/plan/units`, { units: [
+    { label: 'RH-1', category: 'Row house', config: '4BHK Villa', shape: [10, 20, 60, 120] },
+    { label: 'RH-2', category: 'Row house', config: '4BHK Villa', shape: [60, 20, 110, 120], carpet_sqft: 1450.5 },
+    { label: 'S-1', category: 'Shop', floor: 0, carpet_sqft: 290, saleable_sqft: 580 }] }));
+  assert.deepEqual(r, { added: 3, updated: 0 });
+  assert.equal((await api('admin', 'PUT', `/crm/projects/${S.p}/plan/units`, { units: [{ label: 'X' }, { label: 'x' }] })).status, 400, 'duplicate label caught');
+  assert.equal((await api('admin', 'PUT', `/crm/projects/${S.p}/plan/units`, { units: [{ label: 'Y', shape: [1, 2] }] })).status, 400, 'bad shape caught');
+  assert.equal((await api('admin', 'PUT', `/crm/projects/${S.p}/plan/units`, { units: [{ label: 'Z', category: 'Castle' }] })).status, 400, 'unknown category caught');
+  const pl = ok(await api('admin', 'GET', `/crm/projects/${S.p}/plan`)); const u1 = pl.units.find(u => u.label === 'RH-1');
+  ok(await api('admin', 'PATCH', `/crm/units/${u1.id}`, { status: 'hold' }));
+  assert.deepEqual(ok(await api('admin', 'PUT', `/crm/projects/${S.p}/plan/units`, { units: [{ label: 'rh-1', shape: [12, 20, 60, 120] }] })), { added: 0, updated: 1 }, 'label matches without case');
+  const pl2 = ok(await api('admin', 'GET', `/crm/projects/${S.p}/plan`)); const u = pl2.units.find(x => x.label === 'RH-1');
+  assert.equal(u.status, 'hold', 'saving the plan never changes the status'); assert.deepEqual(u.shape, [12, 20, 60, 120]);
+  assert.equal(pl2.units.find(x => x.label === 'S-1').saleable_sqft, 580);
+  ok(await api('admin', 'PUT', `/crm/projects/${S.p}/plan`, { sale_info: { address: 'Survey 348, Vapi', developer: 'Aanant Aawas Reality', amenities: ['Club house', 'Gym'], '<bad key>': 1 }, site_plan: { kind: 'layout', aspect: 0.6, amenities: [{ name: 'Pool', icon: '🏊', box: [1, 2, 3, 4] }] } }));
+  const f = new FormData(); f.append('kind', 'logo'); f.append('file', new Blob([PNG], { type: 'image/png' }), 'logo.png');
+  const up = ok(await api('admin', 'POST', `/crm/projects/${S.p}/files`, f)); assert.ok(up.file_id);
+  const f2 = new FormData(); f2.append('kind', 'castle'); f2.append('file', new Blob([PNG], { type: 'image/png' }), 'x.png');
+  assert.equal((await api('admin', 'POST', `/crm/projects/${S.p}/files`, f2)).status, 400);
+  const rv = await api('ravi', 'GET', `/crm/projects/${S.p}/plan`);
+  if (rv.status === 200) { assert.equal(rv.body.project.sale_info.developer, 'Aanant Aawas Reality'); assert.ok(!('<bad key>' in rv.body.project.sale_info)); assert.equal(rv.body.project.logo_file_id, up.file_id); }
+  else assert.equal(rv.status, 403, 'someone without sales rights cannot open it');
+  assert.equal((await api('ravi', 'PUT', `/crm/projects/${S.p}/plan`, { sale_info: {} })).status, 403, 'only inventory managers change the plan');
+  const lf = await fetch(`${API}/files/${up.file_id}`, { headers: { Authorization: `Bearer ${T.admin}` } }); assert.equal(lf.status, 200, 'logo opens for sales');
+});
+
+test('full New Lead form keeps the extra details and the follow-up time', async () => {
+  const phone = String(7000000000 + Math.floor(Math.random() * 99999999));
+  const at = new Date(Date.now() + 2 * 86400e3).toISOString();
+  const L = ok(await api('admin', 'POST', '/crm/leads', { name: 'Hetal Shah', phone, project_id: S.p, source: 'Facebook', budget: 4500000, details: { whatsapp: phone, config: '3 BHK', budget_max: 6000000, purpose: 'Own use', loan: 'Yes', campaign: 'Diwali offer', interest_level: 'Hot', consent: true, next_followup_at: at, junk: 'x' } }));
+  const one = ok(await api('admin', 'GET', `/crm/leads/${L.id}`));
+  assert.equal(one.details.config, '3 BHK'); assert.equal(one.details.consent, true); assert.equal(one.details.junk, undefined, 'unknown keys dropped');
+  assert.equal(new Date(one.next_followup_at).toISOString(), at);
+  ok(await api('admin', 'PATCH', `/crm/leads/${L.id}`, { details: { loan: 'No' } }));
+  const two = ok(await api('admin', 'GET', `/crm/leads/${L.id}`)); assert.equal(two.details.loan, 'No'); assert.equal(two.details.config, '3 BHK', 'other details kept');
+});

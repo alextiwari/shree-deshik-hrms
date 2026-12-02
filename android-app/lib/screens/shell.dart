@@ -25,7 +25,8 @@ class ShellState extends State<Shell> with WidgetsBindingObserver {
   bool get showCrm => perms.contains('*') || ['crm.leads.own', 'crm.leads.all', 'crm.telecall'].any(perms.contains);
   Timer? _urgent; void _lang() { if (mounted) setState(() {}); }
   @override void dispose() { _urgent?.cancel(); L.lang.removeListener(_lang); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
-  @override void didChangeAppLifecycleState(AppLifecycleState st) { if (st == AppLifecycleState.paused) AppLock.paused(); if (st == AppLifecycleState.resumed && mounted) { AppLock.resumed(context); Updater.check(context); Urgent.check(context); Celebration.check(context); LeaveNews.check(context); } }
+  @override void didChangeAppLifecycleState(AppLifecycleState st) { if (st == AppLifecycleState.paused) { AppLock.paused(); HelloShree.background(true); } if (st == AppLifecycleState.resumed) HelloShree.background(false);
+    if (st == AppLifecycleState.resumed && mounted) { AppLock.resumed(context); Updater.check(context); Urgent.check(context); Celebration.check(context); LeaveNews.check(context); } }
   @override void initState() { super.initState(); L.lang.addListener(_lang); WidgetsBinding.instance.addObserver(this); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) Future.delayed(const Duration(seconds: 2), () { if (mounted) { Updater.check(context); Urgent.check(context); LeaveNews.check(context); } }); }); _urgent = Timer.periodic(const Duration(minutes: 1), (_) { if (mounted) { Urgent.check(context); LeaveNews.check(context); } });
     Api.I.get('/auth/me').then((m) { if (mounted) setState(() { perms = List.from(m['permissions'] ?? []); role = '${m['role'] ?? ''}'; meReady = true; }); }).catchError((_) { if (mounted) setState(() => meReady = true); }); }
   void go(int tab, [String? s]) => setState(() { i = tab; sub = s; });
@@ -35,7 +36,7 @@ class ShellState extends State<Shell> with WidgetsBindingObserver {
     if (role == 'customer') return const CustomerApp();
     if (!meReady) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     final pages = [owner ? OwnerHome(go: go) : HomeScreen(go: go), AttendanceScreen(start: i == 1 ? sub : null), LeaveScreen(start: i == 2 ? sub : null, perms: perms), MoneyScreen(start: i == 3 ? sub : null), MoreScreen(start: i == 4 ? sub : null), if (showAdmin) AdminScreen(perms: perms), if (showCrm) CrmScreen(perms: perms)];
-    return Scaffold(floatingActionButton: (i == 0 || (i == 5 && showAdmin)) ? ShreeButton(goTab: go) : null, body: IndexedStack(index: i.clamp(0, pages.length - 1), children: pages),
+    return Scaffold(body: Stack(children: [IndexedStack(index: i.clamp(0, pages.length - 1), children: pages), ShreeBubble(goTab: go)]),
       bottomNavigationBar: NavigationBar(selectedIndex: i.clamp(0, pages.length - 1), onDestinationSelected: (x) => go(x), labelBehavior: NavigationDestinationLabelBehavior.alwaysShow, destinations: [
         NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: L.t('Home')),
         NavigationDestination(icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month), label: L.t('Attendance')),

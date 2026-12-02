@@ -45,6 +45,7 @@ function Login() {
   };
   return <div className="auth">
     <div className="auth-art">
+      <div className="art-photo" aria-hidden="true" />
       <div className="aurora"><i /><i /><i /><i /></div>
       <div className="ring" aria-hidden="true">
         <svg viewBox="0 0 300 300"><defs><path id="ringPath" d="M150,150 m-120,0 a120,120 0 1,1 240,0 a120,120 0 1,1 -240,0" /></defs>
@@ -57,11 +58,8 @@ function Login() {
       <div className="hero">
         <div className="welcome rise" style={{ ['--d' as any]: '.15s' }}>Welcome to</div>
         <div className="hero-title rise" style={{ ['--d' as any]: '.3s' }}><em>Smart</em>HRMS</div>
-        <div className="lines">
-          <div className="rise l1" style={{ ['--d' as any]: '.5s' }}>Smart Attendance</div>
-          <div className="rise l2" style={{ ['--d' as any]: '.65s' }}>Fair Payroll</div>
-          <div className="rise l3" style={{ ['--d' as any]: '.8s' }}>Strong Teams</div>
-        </div>
+        <div className="sub-line rise" style={{ ['--d' as any]: '.42s' }}>HR · Sales CRM · Accounts · Construction — one login</div>
+        <div className="rot rise" style={{ ['--d' as any]: '.55s' }}><div>{['Smart Attendance', 'Fair Payroll', 'Connected Sales', 'Live Construction', 'Smart Attendance'].map((t, i) => <span key={i} className={'r' + (i % 4)}>{t}</span>)}</div></div>
         <div className="sweep" />
         <div className="chips rise" style={{ ['--d' as any]: '1s' }}>{VALUES.map(v => <span key={v}>{v.toUpperCase()}</span>)}</div>
       </div>
@@ -84,7 +82,7 @@ function Login() {
         {(desktop || offline) && <button type="button" className="btn ghost sm" style={{ alignSelf: 'center' }} onClick={() => setShowServer(s => !s)}><Server size={13} />Server connection</button>}
         {(desktop || offline) && showServer && <div className="fld"><label>Server URL</label><input value={server} placeholder="https://sdihrms.com" onChange={e => setServer(e.target.value)} /><div className="hint">{offline ? 'Server not reachable – check the address. ' : ''}Current: {apiBase()}</div>
           <button type="button" className="btn sm mt" onClick={() => { server ? localStorage.setItem('sdi.server', server) : localStorage.removeItem('sdi.server'); location.reload(); }}>Save &amp; reconnect</button></div>}
-        <p className="legal">For authorised {company} staff only. Activity is recorded for security.</p>
+        <p className="legal">For authorised {company} staff, channel partners and buyers. Activity is recorded for security.</p>
       </form>
     </div>
   </div>;

@@ -56,9 +56,21 @@ class _CrmHome extends State<CrmScreen> {
   @override Widget build(BuildContext c) => Scaffold(
     floatingActionButton: FloatingActionButton(heroTag: 'crm_add', backgroundColor: Brand.orange, tooltip: L.t('Add New Site Visit'), onPressed: () async { await open(c, const VisitFormPage()); refresh(); }, child: const Icon(Icons.add, color: Colors.white)),
     body: Column(children: [
-      PageTitle(L.t('Sales CRM'), sub: L.t('Leads, site visits, follow-ups, inventory'), action: IconButton(tooltip: L.t('Search'), icon: const Icon(Icons.search), onPressed: () async { await open(c, const LeadsPage(tab: '')); refresh(); })),
+      Container(width: double.infinity, padding: EdgeInsets.fromLTRB(18, MediaQuery.of(c).padding.top + 14, 8, 18), decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF0C1730), Color(0xFF1D2D55), Color(0xFFC9632E)]), borderRadius: BorderRadius.vertical(bottom: Radius.circular(24))),
+        child: Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(L.t('Sales CRM'), style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900, letterSpacing: -.3)),
+          Text(L.t('Leads, site visits, follow-ups, inventory'), style: const TextStyle(color: Colors.white70, fontSize: 12.5)), const SizedBox(height: 6), Container(width: 34, height: 3, decoration: BoxDecoration(color: Brand.orange, borderRadius: BorderRadius.circular(3)))])),
+          IconButton(tooltip: L.t('Search'), color: Colors.white, icon: const Icon(Icons.search), onPressed: () async { await open(c, const LeadsPage(tab: '')); refresh(); })])),
       Expanded(child: Loader<Map>(key: ValueKey(k), load: () async => Map.from(await Api.I.get('/crm/dashboard')), builder: (c, d, reload) => ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 90), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (has('crm.telecall')) Padding(padding: const EdgeInsets.only(top: 6), child: FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Brand.orange, padding: const EdgeInsets.symmetric(vertical: 14)), onPressed: () async { await open(c, const TelecallPage()); refresh(); }, icon: const Icon(Icons.headset_mic), label: Text(L.t('Start calling')))),
+        const SizedBox(height: 10),
+        Row(children: [for (final x in [[Icons.auto_awesome, const Color(0xFFE06A37), d['leads']['fresh'], 'Fresh Leads', const LeadsPage(tab: '', status: 'new')], [Icons.chat_outlined, const Color(0xFF2F6FD0), d['leads']['followups_today'], 'Follow-up', const LeadsPage(tab: 'today')], [Icons.location_on_outlined, const Color(0xFF22B06B), d['visits']['today'], 'Site Visit', const VisitsPage(tab: 'today')], [Icons.verified_outlined, const Color(0xFF8E44AD), d['bookings']?['bookings'] ?? 0, 'Bookings', has('crm.bookings') || has('crm.receipts') ? const BookingsPage() : const InventoryPage()]])
+          Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: InkWell(borderRadius: BorderRadius.circular(16), onTap: () async { await open(c, x[4] as Widget); refresh(); }, child: Container(padding: const EdgeInsets.fromLTRB(10, 10, 8, 10), decoration: BoxDecoration(color: (x[1] as Color).withValues(alpha: .10), borderRadius: BorderRadius.circular(16), border: Border.all(color: (x[1] as Color).withValues(alpha: .25))),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Container(width: 28, height: 28, decoration: BoxDecoration(color: x[1] as Color, borderRadius: BorderRadius.circular(9)), child: Icon(x[0] as IconData, size: 16, color: Colors.white)), const SizedBox(height: 6),
+              Text('${x[2] ?? 0}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, height: 1.1)), Text(L.t(x[3] as String), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600))])))))]),
+        const SizedBox(height: 10),
+        Card(margin: EdgeInsets.zero, child: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+          for (final q in [[Icons.person_add_alt_1, const Color(0xFFE06A37), 'Add Lead', const NewLeadPage()], [Icons.location_on, const Color(0xFF2F6FD0), 'Site Visit', const VisitFormPage()], [Icons.event_available, const Color(0xFF8E44AD), 'Follow-up', const LeadsPage(tab: 'today')], [Icons.apartment, const Color(0xFFC9781C), 'Projects', const InventoryPage()]])
+            InkWell(onTap: () async { await open(c, q[3] as Widget); refresh(); }, child: Column(children: [Container(width: 42, height: 42, decoration: BoxDecoration(color: q[1] as Color, shape: BoxShape.circle, boxShadow: [BoxShadow(color: (q[1] as Color).withValues(alpha: .35), blurRadius: 8, offset: const Offset(0, 3))]), child: Icon(q[0] as IconData, color: Colors.white, size: 21)), const SizedBox(height: 4), Text(L.t(q[2] as String), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600))]))]))),
         head("Today's Agenda", 'Get, set, action!', Icons.wb_sunny_outlined),
         row(c, Icons.location_on_outlined, Brand.blue, 'Site Visit', d['visits']['today'], const VisitsPage(tab: 'today')),
         row(c, Icons.chat_outlined, Brand.ok, 'Follow-up', d['leads']['followups_today'], const LeadsPage(tab: 'today')),
@@ -179,6 +191,9 @@ class _LeadS extends State<LeadPage> {
 class NewLeadPage extends StatefulWidget { const NewLeadPage({super.key}); @override State<NewLeadPage> createState() => _NewLeadS(); }
 class _NewLeadS extends State<NewLeadPage> {
   final name = TextEditingController(), phone = TextEditingController(), note = TextEditingController(); String? source = 'Walk-in'; int? project; int? budget; String? interest; Set<String> errs = {}; String? dup; bool busy = false;
+  final wa = TextEditingController(), alt = TextEditingController(), email = TextEditingController(), city = TextEditingController(), company = TextEditingController(), bmax = TextEditingController(), campaign = TextEditingController();
+  String? config, purpose, loan, level = 'Warm', possession; bool consent = true; DateTime? next;
+  Widget _chips(String label, List<String> opts, String? v, void Function(String?) on) => Padding(padding: const EdgeInsets.only(top: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(L.t(label), style: const TextStyle(fontWeight: FontWeight.w600)), Wrap(spacing: 6, children: [for (final x in opts) ChoiceChip(label: Text(L.t(x)), selected: v == x, onSelected: (_) => on(v == x ? null : x))])]));
   @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('New lead'))), body: FutureBuilder<Map>(future: CrmMeta.get(), builder: (c, s) { if (!s.hasData) return const Center(child: CircularProgressIndicator()); final m = s.data!;
     return ListView(padding: const EdgeInsets.all(16), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       TextField(controller: name, decoration: InputDecoration(labelText: '${L.t('Full Name')} *', errorText: errs.contains('name') ? L.t('Required') : null)), const SizedBox(height: 10),
@@ -189,11 +204,30 @@ class _NewLeadS extends State<NewLeadPage> {
       const SizedBox(height: 12), Text(L.t('Budget Upto'), style: const TextStyle(fontWeight: FontWeight.w600)), Wrap(spacing: 6, children: [for (final e in _budgets.entries) ChoiceChip(label: Text(e.value), selected: budget == e.key, onSelected: (_) => setState(() => budget = budget == e.key ? null : e.key))]),
       const SizedBox(height: 8), Text(L.t('Interested In'), style: const TextStyle(fontWeight: FontWeight.w600)), Wrap(spacing: 6, children: [for (final x in _interest) ChoiceChip(label: Text(x), selected: interest == x, onSelected: (_) => setState(() => interest = interest == x ? null : x))]),
       const SizedBox(height: 10), TextField(controller: note, maxLines: 2, decoration: InputDecoration(labelText: L.t('Remark'), suffixIcon: MicButton(controller: note))),
+      const SizedBox(height: 8),
+      Card(margin: EdgeInsets.zero, child: ExpansionTile(title: Text(L.t('More details'), style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text(L.t('Customer details'), style: const TextStyle(fontSize: 12)), childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12), children: [
+        TextField(controller: wa, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: L.t('WhatsApp number'), errorText: errs.contains('wa') ? L.t('10 digit mobile number') : null)),
+        TextField(controller: alt, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: L.t('Alternate mobile'), errorText: errs.contains('alt') ? L.t('10 digit mobile number') : null)),
+        TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: InputDecoration(labelText: L.t('Email'), errorText: errs.contains('email') ? L.t('Required') : null)),
+        TextField(controller: city, decoration: InputDecoration(labelText: L.t('City'))),
+        TextField(controller: company, decoration: InputDecoration(labelText: L.t('Company / business'))),
+        _chips('Configuration', ['1 BHK', '2 BHK', '3 BHK', '4 BHK / villa', 'Plot', 'Shop', 'Shed'], config, (x) => setState(() => config = x)),
+        TextField(controller: bmax, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('Budget up to (lakh)'))),
+        _chips('Purpose', ['Own use', 'Investment', 'Both'], purpose, (x) => setState(() => purpose = x)),
+        _chips('Possession needed', ['Ready', '6 months', '1 year', 'Any time'], possession, (x) => setState(() => possession = x)),
+        _chips('Home loan needed?', ['Yes', 'No', 'Not sure'], loan, (x) => setState(() => loan = x)),
+        _chips('Interest level', ['Hot', 'Warm', 'Cold'], level, (x) => setState(() => level = x)),
+        TextField(controller: campaign, decoration: InputDecoration(labelText: L.t('Campaign'))),
+        ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.event), title: Text(L.t('Next Followup Date')), subtitle: Text(next == null ? '—' : dts(next!.toIso8601String())), onTap: () async { final d = await pickDateTime(c, initial: next ?? DateTime.now().add(const Duration(days: 1))); if (d != null) setState(() => next = d); }),
+        CheckboxListTile(contentPadding: EdgeInsets.zero, value: consent, onChanged: (v) => setState(() => consent = v ?? false), title: Text(L.t('Customer agreed to get WhatsApp / SMS updates'), style: const TextStyle(fontSize: 13))),
+      ])),
       const SizedBox(height: 18),
       FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE5332A), padding: const EdgeInsets.symmetric(vertical: 14)), onPressed: busy || dup != null ? null : () async {
-        final e = <String>{}; if (name.text.trim().isEmpty) e.add('name'); if (phone.text.replaceAll(RegExp(r'\D'), '').length < 10) e.add('phone'); setState(() => errs = e); if (e.isNotEmpty) return;
+        final e = <String>{}; if (name.text.trim().isEmpty) e.add('name'); if (phone.text.replaceAll(RegExp(r'\D'), '').length < 10) e.add('phone'); for (final x in {'wa': wa, 'alt': alt}.entries) { final d = x.value.text.replaceAll(RegExp(r'\D'), ''); if (d.isNotEmpty && d.length != 10) e.add(x.key); } if (email.text.trim().isNotEmpty && !RegExp(r'^\S+@\S+\.\S+$').hasMatch(email.text.trim())) e.add('email'); setState(() => errs = e); if (e.isNotEmpty) { toast(c, L.t('Please fill the fields marked in red'), error: true); return; }
         setState(() => busy = true);
-        try { final r = await Api.I.post('/crm/leads', {'name': name.text.trim(), 'phone': phone.text.trim(), 'source': source, if (project != null) 'project_id': project, if (budget != null) 'budget': budget, if (interest != null) 'interest': interest, if (note.text.trim().isNotEmpty) 'note': note.text.trim()});
+        try { final r = await Api.I.post('/crm/leads', {'name': name.text.trim(), 'phone': phone.text.trim(), 'source': source, if (project != null) 'project_id': project, if (budget != null) 'budget': budget, if (interest != null) 'interest': interest, if (note.text.trim().isNotEmpty) 'note': note.text.trim(), if (email.text.trim().isNotEmpty) 'email': email.text.trim(), if (city.text.trim().isNotEmpty) 'city': city.text.trim(),
+            'details': {if (wa.text.trim().isNotEmpty) 'whatsapp': wa.text.trim(), if (alt.text.trim().isNotEmpty) 'alt_phone': alt.text.trim(), if (company.text.trim().isNotEmpty) 'company': company.text.trim(), if (config != null) 'config': config, if (bmax.text.trim().isNotEmpty) 'budget_max': (double.tryParse(bmax.text.trim()) ?? 0) * 100000,
+              if (purpose != null) 'purpose': purpose, if (possession != null) 'possession': possession, if (loan != null) 'loan': loan, if (level != null) 'interest_level': level, if (campaign.text.trim().isNotEmpty) 'campaign': campaign.text.trim(), if (next != null) 'next_followup_at': next!.toUtc().toIso8601String(), 'consent': consent, if (note.text.trim().isNotEmpty) 'remark': note.text.trim()}});
           if (c.mounted) { toast(c, '${L.t('Lead added')} #${r['id']}'); Navigator.pop(c, true); } } catch (x) { if (c.mounted) toast(c, x.toString(), error: true); }
         if (mounted) setState(() => busy = false); }, child: Text(L.t('Submit'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
     ]))]); }));
@@ -323,7 +357,7 @@ class _UnitsS extends State<UnitsPage> {
   }
   @override Widget build(BuildContext c) {
     final p = ps.firstWhere((x) => x['id'] == pid, orElse: () => ps.isEmpty ? {} : ps.first) as Map;
-    return Scaffold(appBar: AppBar(title: Text(widget.type.isEmpty ? '${p['name'] ?? ''}' : L.t('${_ptypes[widget.type]?[0] ?? ''}'))),
+    return Scaffold(appBar: AppBar(title: Text(widget.type.isEmpty ? '${p['name'] ?? ''}' : L.t('${_ptypes[widget.type]?[0] ?? ''}')), actions: [if (pid != null) TextButton.icon(onPressed: () async { await Navigator.push(c, MaterialPageRoute(builder: (_) => SitePlanPage(project: p, onUnit: (cc, u) => unitSheet(cc, u, p)))); if (mounted) setState(() => k++); }, icon: const Icon(Icons.map_outlined), label: Text(L.t('Site plan')))]),
       body: pid == null ? Center(child: Text(L.t('Not Found'))) : Column(children: [
         SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(10, 8, 10, 0), child: Row(children: [for (final e in {'': 'All', 'available': 'Available', 'hold': 'Hold', 'booked': 'Booked', 'sold': 'Sold'}.entries) Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(label: Text('${L.t(e.value)}${e.key.isEmpty ? '' : ' ${p[e.key] ?? ''}'}'), selected: st == e.key, onSelected: (_) => setState(() => st = e.key)))])),
         Padding(padding: const EdgeInsets.fromLTRB(10, 6, 10, 4), child: Row(children: [
@@ -413,5 +447,36 @@ class _TeleS extends State<TelecallPage> {
       ]))); }),
       Section(L.t('Next in queue')), for (final l in q.skip(1).take(8)) Card(child: ListTile(title: Text('${l['name']}'), subtitle: Text('${l['project'] ?? '—'} · ${stl('${l['status']}')}'), trailing: SizedBox(width: 40, child: scoreChip(l['score']))))],
     ]))]);
+  }));
+}
+
+
+/// Site plan on the phone: the real layout image with every unit coloured by status (pinch to zoom, tap a unit), or the building view floor by floor.
+class SitePlanPage extends StatefulWidget { final Map project; final Future<void> Function(BuildContext, Map) onUnit; const SitePlanPage({super.key, required this.project, required this.onUnit}); @override State<SitePlanPage> createState() => _SitePlanS(); }
+class _SitePlanS extends State<SitePlanPage> {
+  int k = 0;
+  static Color col(String s) => switch (s) { 'available' => const Color(0xFF22B06B), 'hold' => const Color(0xFFF0A32F), 'booked' => const Color(0xFFE0453A), 'sold' => const Color(0xFF8E44AD), _ => const Color(0xFF98A1B3) };
+  Future<void> _tap(BuildContext c, Map u) async { await widget.onUnit(c, u); if (mounted) setState(() => k++); }
+  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text('${widget.project['name']} · ${L.t('Site plan')}')), body: Loader<Map>(key: ValueKey(k), load: () async => Map.from(await Api.I.get('/crm/projects/${widget.project['id']}/plan')), builder: (c, d, reload) {
+    final p = Map.from(d['project'] ?? {}); final units = List<Map>.from((d['units'] ?? []).map((x) => Map.from(x))); final plan = Map.from(p['site_plan'] ?? {});
+    final shaped = units.where((u) => u['shape'] is List && (u['shape'] as List).length == 4).toList(); final aspect = (plan['aspect'] as num?)?.toDouble() ?? .6;
+    final counts = <String, int>{}; for (final u in units) { counts['${u['status']}'] = (counts['${u['status']}'] ?? 0) + 1; }
+    final legend = Wrap(spacing: 6, runSpacing: 6, children: [for (final e in counts.entries) Chip(visualDensity: VisualDensity.compact, avatar: CircleAvatar(backgroundColor: col(e.key), radius: 6), label: Text('${L.t(e.key[0].toUpperCase() + e.key.substring(1))} ${e.value}'))]);
+    if (shaped.isNotEmpty && p['plan_file_id'] != null) {
+      return ListView(padding: const EdgeInsets.all(10), children: [legend, const SizedBox(height: 8),
+        ClipRRect(borderRadius: BorderRadius.circular(12), child: InteractiveViewer(maxScale: 6, child: LayoutBuilder(builder: (c, box) { final w = box.maxWidth, h = w * aspect, sc = w / 1000;
+          return GestureDetector(onTapUp: (t) { final x = t.localPosition.dx / sc, y = t.localPosition.dy / sc; for (final u in shaped) { final b = (u['shape'] as List).map((v) => (v as num).toDouble()).toList(); if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]) { _tap(c, u); return; } } },
+            child: SizedBox(width: w, height: h, child: Stack(children: [Positioned.fill(child: Image.network(Api.I.fileUrl('${p['plan_file_id']}'), fit: BoxFit.fill, errorBuilder: (_, __, ___) => Container(color: const Color(0xFFEEF2F7)))),
+              for (final u in shaped) Builder(builder: (_) { final b = (u['shape'] as List).map((v) => (v as num).toDouble() * sc).toList(); return Positioned(left: b[0], top: b[1], width: b[2] - b[0], height: b[3] - b[1], child: IgnorePointer(child: Container(decoration: BoxDecoration(color: col('${u['status']}').withValues(alpha: .45), border: Border.all(color: col('${u['status']}'), width: 1), borderRadius: BorderRadius.circular(2))))); })]))); }))),
+        const SizedBox(height: 8), Text(L.t('Pinch to zoom · tap a unit'), textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Theme.of(c).colorScheme.onSurfaceVariant))]);
+    }
+    final floors = units.map((u) => (u['floor'] as num?)?.toInt() ?? 0).toSet().toList()..sort((a, b) => b.compareTo(a));
+    if (units.isEmpty) return Center(child: Text(L.t('No site plan yet')));
+    return ListView(padding: const EdgeInsets.all(10), children: [legend, const SizedBox(height: 8), Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF1D2D55), Color(0xFFE48A4C)]), borderRadius: BorderRadius.circular(14)),
+      child: Column(children: [for (final f in floors) Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Row(children: [
+        SizedBox(width: 44, child: Text(f == 0 ? 'G' : '$f', style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700))),
+        for (final u in units.where((u) => ((u['floor'] as num?)?.toInt() ?? 0) == f)) Expanded(child: Padding(padding: const EdgeInsets.all(2), child: InkWell(onTap: () => _tap(c, u), child: Container(height: 34, alignment: Alignment.center, decoration: BoxDecoration(color: col('${u['status']}'), borderRadius: BorderRadius.circular(5)),
+          child: Text('${u['label']}'.replaceFirst(RegExp(r'^Shop ', caseSensitive: false), 'S-'), maxLines: 1, overflow: TextOverflow.clip, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 11))))))]))])),
+      const SizedBox(height: 8), Text(L.t('Building view'), textAlign: TextAlign.center)]);
   }));
 }
