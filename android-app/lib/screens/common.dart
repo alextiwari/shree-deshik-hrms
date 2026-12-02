@@ -10,6 +10,9 @@ import '../core/lang.dart';
 final _inr = NumberFormat.currency(locale: 'en_IN', symbol: '₹ ', decimalDigits: 0);
 String inr(dynamic v) => v == null ? '—' : _inr.format(num.tryParse(v.toString()) ?? 0);
 String dmy(dynamic d) => d == null ? '—' : DateFormat('d MMM yyyy').format(DateTime.parse(d.toString()));
+/// The logged-in person's rights (main role + extra roles), filled by the Shell after /auth/me.
+List<String> myPerms = [];
+bool canDo(List<String> any) => myPerms.contains('*') || any.any(myPerms.contains);
 String hhmm(dynamic d) => d == null ? '—' : DateFormat('hh:mm a').format(DateTime.parse(d.toString()).toLocal());
 String ymd(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
 String hm(int minutes) => minutes <= 0 ? '0m' : '${minutes ~/ 60}h ${(minutes % 60).toString().padLeft(2, '0')}m';

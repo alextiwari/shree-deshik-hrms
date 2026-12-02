@@ -22,7 +22,7 @@ class ShreeVoice {
   }
   /// Set language, voice, a natural pace and pitch on any FlutterTts instance.
   static Future<void> apply(FlutterTts tts) async {
-    if (_loadedLang != L.lang.value) { _saved = await _store.read(key: 'shree_voice_${L.lang.value}'); _loadedLang = L.lang.value; }
+    if (_loadedLang != L.lang.value) { try { _saved = await _store.read(key: 'shree_voice_${L.lang.value}'); } catch (_) {} _loadedLang = L.lang.value; }
     try {
       await tts.setLanguage(locale()); await tts.setSpeechRate(0.46); await tts.setPitch(1.0); await tts.awaitSpeakCompletion(false);
       final vs = await voices(tts); if (vs.isEmpty) return;
@@ -48,7 +48,7 @@ class _VoicePickerState extends State<VoicePicker> {
       Padding(padding: const EdgeInsets.fromLTRB(6, 4, 6, 10), child: Text(L.t('▶ दबाकर सुनें, पसंद वाली आवाज़ चुनें। "Woman" वाली आवाज़ें ऊपर हैं।'))),
       for (final v in list) Card(child: ListTile(
         leading: Icon(ShreeVoice.isFemale(v['name']!) ? Icons.face_3 : Icons.face, color: ShreeVoice.isFemale(v['name']!) ? Colors.deepOrange : null),
-        title: Text(ShreeVoice.isFemale(v['name']!) ? L.t('Woman') : L.t('Voice')), subtitle: Text('${v['name']}${v['name']!.contains('network') ? ' · ' + L.t('needs internet') : ''}', style: const TextStyle(fontSize: 11.5)),
+        title: Text(ShreeVoice.isFemale(v['name']!) ? L.t('Woman') : L.t('Voice')), subtitle: Text('${v['name']}${v['name']!.contains('network') ? ' · ${L.t('needs internet')}' : ''}', style: const TextStyle(fontSize: 11.5)),
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(icon: const Icon(Icons.play_circle_fill), onPressed: () => play(v)), Radio<String>(value: v['name']!, groupValue: cur, onChanged: (x) async { await ShreeVoice.choose(x!); setState(() => cur = x); play(v); })]),
         onTap: () async { await ShreeVoice.choose(v['name']!); setState(() => cur = v['name']); play(v); }))]));
 }

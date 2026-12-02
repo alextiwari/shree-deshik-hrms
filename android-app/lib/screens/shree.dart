@@ -37,8 +37,8 @@ class HelloShree {
   static BuildContext? _ctx; static void Function(int, [String?])? _goTab; static bool _held = false, _bg = false, _loaded = false;
   static const _store = FlutterSecureStorage();
   static final _wake = RegExp(r'(hello|helo|hallo|hey|hi|हेलो|हैलो|हलो|हाय)\s*(shree|shri|sri|shiri|shree ji|श्री|शरी|श्रि)', caseSensitive: false);
-  static Future<void> init(BuildContext ctx, void Function(int, [String?])? goTab) async { _ctx = ctx; _goTab = goTab; if (!_loaded) { _loaded = true; on.value = await _store.read(key: 'hello_shree') == '1'; } if (on.value) _loop(); }
-  static Future<void> toggle() async { on.value = !on.value; await _store.write(key: 'hello_shree', value: on.value ? '1' : '0'); if (on.value) { _held = false; _loop(); } else { hearing.value = false; try { await _stt.stop(); } catch (_) {} } }
+  static Future<void> init(BuildContext ctx, void Function(int, [String?])? goTab) async { _ctx = ctx; _goTab = goTab; if (!_loaded) { _loaded = true; try { on.value = await _store.read(key: 'hello_shree') == '1'; } catch (_) {} } if (on.value) _loop(); }
+  static Future<void> toggle() async { on.value = !on.value; try { await _store.write(key: 'hello_shree', value: on.value ? '1' : '0'); } catch (_) {} if (on.value) { _held = false; _loop(); } else { hearing.value = false; try { await _stt.stop(); } catch (_) {} } }
   static void hold() { _held = true; hearing.value = false; }
   static void resume() { _held = false; if (on.value) Future.delayed(const Duration(milliseconds: 600), _loop); }
   static void background(bool bg) { _bg = bg; if (bg) { hearing.value = false; try { _stt.stop(); } catch (_) {} } else if (on.value && !_held) Future.delayed(const Duration(milliseconds: 600), _loop); }
@@ -59,7 +59,7 @@ class HelloShree {
 class ShreeBubble extends StatefulWidget { final void Function(int, [String?])? goTab; const ShreeBubble({super.key, this.goTab}); @override State<ShreeBubble> createState() => _BubbleState(); }
 class _BubbleState extends State<ShreeBubble> with SingleTickerProviderStateMixin {
   static const _store = FlutterSecureStorage(); Offset? pos; late final AnimationController pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat(reverse: true);
-  @override void initState() { super.initState(); _store.read(key: 'shree_pos').then((v) { if (v != null && mounted) { final p = v.split(','); setState(() => pos = Offset(double.tryParse(p[0]) ?? 0, double.tryParse(p[1]) ?? 0)); } });
+  @override void initState() { super.initState(); _store.read(key: 'shree_pos').then((v) { if (v != null && mounted) { final p = v.split(','); setState(() => pos = Offset(double.tryParse(p[0]) ?? 0, double.tryParse(p[1]) ?? 0)); } }).catchError((_) {});
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) HelloShree.init(context, widget.goTab); }); }
   @override void dispose() { pulse.dispose(); super.dispose(); }
   @override Widget build(BuildContext c) => LayoutBuilder(builder: (c, box) {
@@ -67,7 +67,7 @@ class _BubbleState extends State<ShreeBubble> with SingleTickerProviderStateMixi
     final x = p.dx.clamp(6.0, w - s - 6), y = p.dy.clamp(40.0, h - s - 84);
     return Stack(children: [Positioned(left: x, top: y, child: GestureDetector(
       onPanUpdate: (d) => setState(() => pos = Offset(x + d.delta.dx, y + d.delta.dy)),
-      onPanEnd: (_) { final nx = x + s / 2 < w / 2 ? 8.0 : w - s - 8; setState(() => pos = Offset(nx, y)); _store.write(key: 'shree_pos', value: '$nx,$y'); },
+      onPanEnd: (_) { final nx = x + s / 2 < w / 2 ? 8.0 : w - s - 8; setState(() => pos = Offset(nx, y)); _store.write(key: 'shree_pos', value: '$nx,$y').catchError((_) {}); },
       onTap: () => openShree(c, goTab: widget.goTab),
       onLongPress: () async { await HelloShree.toggle(); if (c.mounted) toast(c, HelloShree.on.value ? L.t('"Hello Shree" चालू – अब "Hello Shree" बोलिए') : L.t('"Hello Shree" बंद')); },
       child: ValueListenableBuilder<bool>(valueListenable: HelloShree.on, builder: (_, on, __) => ValueListenableBuilder<bool>(valueListenable: HelloShree.hearing, builder: (_, hear, __) => AnimatedBuilder(animation: pulse, builder: (_, __) {

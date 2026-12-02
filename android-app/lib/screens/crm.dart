@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
+import '../core/session.dart';
 import 'common.dart';
 
 /// Sales CRM in the app (shown only to people with a sales / telecaller role):
@@ -52,6 +53,15 @@ class _CrmHome extends State<CrmScreen> {
     trailing: SizedBox(width: 118, child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
       Container(constraints: const BoxConstraints(minWidth: 34), padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3), decoration: BoxDecoration(border: Border.all(color: Colors.grey.shade400), borderRadius: BorderRadius.circular(8)), child: Text('$n', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800))),
       const SizedBox(width: 6), Container(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4), decoration: BoxDecoration(color: col.withValues(alpha: .12), borderRadius: BorderRadius.circular(8)), child: Text(L.t('See more'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: col)))]))));
+  Widget _todayCard(BuildContext c, Map d) {
+    final l = Map.from(d['leads'] ?? {}), v = Map.from(d['visits'] ?? {}); final h = DateTime.now().hour; final name = (Session.I.name ?? '').split(' ').first;
+    final rows = [[Icons.check_box_outlined, const Color(0xFFE8A73D), 'Follow-ups', l['followups_today'] ?? 0, const LeadsPage(tab: 'today')], [Icons.location_on_outlined, const Color(0xFF2F80ED), 'Site Visits', v['today'] ?? 0, const VisitsPage(tab: 'today')], [Icons.warning_amber_rounded, const Color(0xFFE0453A), 'Overdue', (l['followups_pending'] ?? 0) + (v['pending'] ?? 0), const LeadsPage(tab: 'pending')]];
+    return Card(margin: EdgeInsets.zero, child: Padding(padding: const EdgeInsets.fromLTRB(14, 12, 14, 6), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [Expanded(child: Text('${L.t(h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening')}${name.isEmpty ? '' : ', $name'} 👋', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))), Text(DateFormat('d MMM, EEE').format(DateTime.now()), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))]),
+      const SizedBox(height: 6), Text("${L.t("Today's Tasks")} (${rows.fold<num>(0, (a, r) => a + (r[3] as num))})", style: const TextStyle(fontWeight: FontWeight.w700)),
+      for (final r in rows) InkWell(onTap: () async { await open(c, r[4] as Widget); refresh(); }, child: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Row(children: [Icon(r[0] as IconData, color: r[1] as Color, size: 20), const SizedBox(width: 10), Expanded(child: Text(L.t(r[2] as String), style: const TextStyle(fontWeight: FontWeight.w600))),
+        Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2), decoration: BoxDecoration(color: r[1] as Color, borderRadius: BorderRadius.circular(20)), child: Text('${r[3]}'.padLeft(2, '0'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))), const Icon(Icons.chevron_right)])))])));
+  }
   Widget _funnel(BuildContext c, Map d) {
     final m = <String, int>{for (final f in (d['funnel'] as List? ?? [])) '${f['status']}': (f['n'] as num).toInt()}; int n(List<String> k) => k.fold(0, (a, x) => a + (m[x] ?? 0));
     final total = m.values.fold(0, (a, b) => a + b); final rows = [['Enquiries', total, const Color(0xFF2F80ED)], ['Qualified Leads', total - n(['new', 'lost', 'cold']), const Color(0xFF16A5A5)], ['Site Visits', n(['visit_done', 'negotiation', 'booked']), const Color(0xFFE8B830)], ['Negotiation', n(['negotiation', 'booked']), const Color(0xFFF08A24)], ['Bookings', n(['booked']), const Color(0xFFE0453A)]];
@@ -97,6 +107,7 @@ class _CrmHome extends State<CrmScreen> {
         Card(margin: EdgeInsets.zero, child: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
           for (final q in [[Icons.person_add_alt_1, const Color(0xFFE06A37), 'Add Lead', const NewLeadPage()], [Icons.location_on, const Color(0xFF2F6FD0), 'Site Visit', const VisitFormPage()], [Icons.event_available, const Color(0xFF8E44AD), 'Follow-up', const LeadsPage(tab: 'today')], [Icons.apartment, const Color(0xFFC9781C), 'Projects', const InventoryPage()]])
             InkWell(onTap: () async { await open(c, q[3] as Widget); refresh(); }, child: Column(children: [Container(width: 42, height: 42, decoration: BoxDecoration(color: q[1] as Color, shape: BoxShape.circle, boxShadow: [BoxShadow(color: (q[1] as Color).withValues(alpha: .35), blurRadius: 8, offset: const Offset(0, 3))]), child: Icon(q[0] as IconData, color: Colors.white, size: 21)), const SizedBox(height: 4), Text(L.t(q[2] as String), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600))]))]))),
+        const SizedBox(height: 10), _todayCard(c, d),
         const SizedBox(height: 10), _funnel(c, d),
         if ((d['units'] as List).isNotEmpty) ...[head('Projects', 'Live inventory', Icons.apartment), SizedBox(height: 206, child: ListView(scrollDirection: Axis.horizontal, children: [for (final p in d['units']) _projCard(c, Map.from(p))]))],
         const SizedBox(height: 6), _perf(c, d),
