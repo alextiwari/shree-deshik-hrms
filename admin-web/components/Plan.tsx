@@ -153,7 +153,7 @@ function autoBoxes(pg: PdfPage, known: string[]): any[] {
 }
 
 function PlanSetup({ project, units, onClose, onDone }: { project: any; units: any[]; onClose: () => void; onDone: () => void }) {
-  const toast = useToast(); const [step, setStep] = useState<'start' | 'pages' | 'edit' | 'tower'>('start'); const [busy, setBusy] = useState(''); const [err, setErr] = useState<any>(null);
+  const toast = useToast(); const [step, setStep] = useState<'start' | 'pages' | 'edit' | 'tower' | 'build'>('start'); const [busy, setBusy] = useState(''); const [err, setErr] = useState<any>(null);
   const [pdf, setPdf] = useState<{ file: File; doc: any; pages: PdfPage[] } | null>(null); const [facts, setFacts] = useState<any>({}); const [info, setInfo] = useState<any>(project?.sale_info ?? {});
   const [img, setImg] = useState<{ url: string; blob: Blob | null; aspect: number } | null>(null); const [boxes, setBoxes] = useState<any[]>([]); const [amen, setAmen] = useState<any[]>(project?.site_plan?.amenities ?? []);
   const [tpl, setTpl] = useState<any>(null);
@@ -183,6 +183,7 @@ function PlanSetup({ project, units, onClose, onDone }: { project: any; units: a
     {step === 'start' && <div className="pl-start">
       <label className="pl-drop"><input type="file" accept="application/pdf" hidden onChange={e => e.target.files?.[0] && fromPdf(e.target.files[0])} /><I.FileText size={28} /><b>Upload brochure or layout PDF</b><span className="muted small">The system reads the pages, finds amenities, address, area tables and unit numbers. You pick the layout page and check the units.</span></label>
       <label className="pl-drop"><input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={e => e.target.files?.[0] && fromImage(e.target.files[0])} /><I.Image size={28} /><b>Upload a layout image</b><span className="muted small">A JPG / PNG of the site plan. Draw each unit once – use "Repeat" for rows.</span></label>
+      <button className="pl-drop" onClick={() => setStep('build')}><I.Building2 size={28} /><b>Create units by type</b><span className="muted small">Building (floors × flats, 1–5 BHK, shops), row houses or plots – with sizes.</span></button>
       <div className="pl-drop" style={{ cursor: 'default' }}><I.Sparkles size={28} /><b>Ready from your material</b><span className="muted small">Already read for you – pick the matching one for <b>{project?.name}</b>:</span>
         {PLAN_TEMPLATES.map(t => <button key={t.key} className="btn sm" style={{ marginTop: 6 }} disabled={!!busy} onClick={() => setTpl(t)}>{t.name}</button>)}</div>
       <div className="pl-pics"><b>Logo and photo</b><label className="btn sm"><input type="file" accept="image/*" hidden onChange={e => upPic('logo', e.target.files?.[0])} /><I.Image size={13} />Project logo</label><label className="btn sm"><input type="file" accept="image/*" hidden onChange={e => upPic('cover', e.target.files?.[0])} /><I.Camera size={13} />Main photo / render</label></div>
@@ -193,6 +194,7 @@ function PlanSetup({ project, units, onClose, onDone }: { project: any; units: a
           <div className="fld full"><label>Amenities (comma separated)</label><input value={(info.amenities ?? []).join(', ')} onChange={e => setInfo({ ...info, amenities: e.target.value.split(',').map((x: string) => x.trim()).filter(Boolean) })} /></div></div>
         {!pdf.pages.some(pg => pg.items.length) && <div className="warn mt">This PDF has no readable text (the letters are drawn as pictures). The pages and plan still work – type the details above and draw the units on the next step.</div>}</div>
       <b className="small">Which page has the layout plan?</b><div className="pl-pages">{pdf.pages.map(pg => <button key={pg.n} onClick={() => usePage(pg)} disabled={!!busy}><img src={pg.thumb} alt="" /><span>Page {pg.n}{pg.items.filter(t => /^\d{1,3}$/.test(t.s)).length > 5 ? ' · numbers found' : ''}</span></button>)}</div></>}
+    {step === 'build' && <UnitsBuilder project={project} onBack={() => setStep('start')} onDone={onDone} />}
     {step === 'edit' && img && <PlanEditor img={img} boxes={boxes} setBoxes={setBoxes} amen={amen} setAmen={setAmen} />}
   </Modal>;
 }
@@ -231,4 +233,62 @@ function PlanEditor({ img, boxes, setBoxes, amen, setAmen }: { img: { url: strin
       <button className="btn sm danger mt" onClick={() => { setBoxes(boxes.filter((_, i) => i !== sel!.i)); setSel(null); }}><I.Trash2 size={13} />Remove</button></>
       : curA ? <><b>Amenity</b><div className="fld"><label>Name</label><input value={curA.name} onChange={e => { const c = [...amen]; c[sel!.i] = { ...curA, name: e.target.value, icon: AM_IC(e.target.value) }; setAmen(c); }} /></div><button className="btn sm danger mt" onClick={() => { setAmen(amen.filter((_, i) => i !== sel!.i)); setSel(null); }}>Remove</button></>
       : <p className="muted small">Select a box to change its number, type or size – or draw a new one. To fill a row quickly: draw the first unit, then "Repeat".<br /><br />{boxes.length} units drawn.</p>}</aside></div>;
+}
+
+/* ------------------------------------------------------------------ create units by type */
+const BHK = ['1 BHK', '2 BHK', '3 BHK', '4 BHK', '5 BHK', 'Studio', 'Penthouse'];
+type Pos = { config: string; carpet: string; saleable: string };
+function UnitsBuilder({ project, onBack, onDone }: { project: any; onBack: () => void; onDone: () => void }) {
+  const toast = useToast(); const [kind, setKind] = useState<'building' | 'rowhouse' | 'plot'>('building'); const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState(false);
+  // building
+  const [b, setB] = useState({ block: '', from: 1, to: 7, shops: 0, shopFloors: 1, shopArea: '', basement: false });
+  const [pos, setPos] = useState<Pos[]>([{ config: '2 BHK', carpet: '', saleable: '' }, { config: '2 BHK', carpet: '', saleable: '' }, { config: '3 BHK', carpet: '', saleable: '' }, { config: '3 BHK', carpet: '', saleable: '' }]);
+  // row houses / plots
+  const [r, setR] = useState({ count: 20, start: 1, prefix: '', config: '3 BHK', area: '', areas: '' });
+  const units = useMemo(() => {
+    const out: any[] = []; const blk = b.block.trim(); const pre = blk ? blk + '-' : '';
+    if (kind === 'building') {
+      for (let f = 0; f < b.shopFloors && b.shops > 0; f++) for (let k = 1; k <= b.shops; k++) out.push({ label: `${pre}Shop ${f === 0 ? k : f * 100 + k}`, floor: f, category: 'Shop', config: 'Shop', block: blk || undefined, carpet_sqft: Number(b.shopArea) || undefined });
+      for (let f = Math.max(1, b.from); f <= b.to; f++) pos.forEach((p, k) => out.push({ label: `${pre}${f * 100 + k + 1}`, floor: f, category: 'Flat', config: p.config, block: blk || undefined, carpet_sqft: Number(p.carpet) || undefined, saleable_sqft: Number(p.saleable) || undefined }));
+    } else {
+      const list = r.areas.split(/[\n,;]+/).map(x => Number(x.trim())).filter(x => x > 0);
+      const n = list.length || r.count; const pre2 = r.prefix || (kind === 'plot' ? 'P-' : '');
+      for (let i = 0; i < n; i++) out.push({ label: `${pre2}${r.start + i}`, category: kind === 'plot' ? 'Plot' : 'Row house', config: kind === 'plot' ? 'Plot' : r.config, area_sqft: list[i] || Number(r.area) || undefined });
+    }
+    return out;
+  }, [kind, b, pos, r]);
+  const bad = units.length === 0 || units.length > 1500 || (kind === 'building' && (b.to < Math.max(1, b.from) || pos.length === 0));
+  const save = async () => { setErr(null); setBusy(true); try {
+      const res = await put(`/crm/projects/${project.id}/plan/units`, { units });
+      if (kind === 'building') await put(`/crm/projects/${project.id}/plan`, { site_plan: { ...(project.site_plan ?? {}), kind: 'tower', floors: b.to + 1, basement: b.basement ? 'Basement parking' : undefined, source: 'Created by type' } });
+      toast(`${res.added} units added, ${res.updated} updated`); onDone(); } catch (e) { setErr(e); } finally { setBusy(false); } };
+  const counts: Record<string, number> = {}; units.forEach(u => counts[u.config] = (counts[u.config] ?? 0) + 1);
+  return <div><ErrorBox e={err} />
+    <div className="seg" style={{ maxWidth: 520, marginBottom: 12 }}>{([['building', '🏢 Building / tower'], ['rowhouse', '🏘 Row houses / villas'], ['plot', '📍 Plots']] as const).map(([k, l]) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{l}</button>)}</div>
+    {kind === 'building' ? <>
+      <div className="form f3">
+        <div className="fld"><label>Block / wing (optional)</label><input value={b.block} onChange={e => setB({ ...b, block: e.target.value })} placeholder="e.g. A" /></div>
+        <div className="fld"><label>Flats from floor</label><input type="number" min={1} max={120} value={b.from} onChange={e => setB({ ...b, from: Number(e.target.value) || 1 })} /></div>
+        <div className="fld"><label>Up to floor</label><input type="number" min={1} max={120} value={b.to} onChange={e => setB({ ...b, to: Number(e.target.value) || 1 })} /></div>
+        <div className="fld"><label>Shops per floor</label><input type="number" min={0} max={60} value={b.shops} onChange={e => setB({ ...b, shops: Number(e.target.value) || 0 })} /></div>
+        <div className="fld"><label>Shop floors (ground = 1)</label><input type="number" min={1} max={5} value={b.shopFloors} onChange={e => setB({ ...b, shopFloors: Math.max(1, Number(e.target.value) || 1) })} /></div>
+        <div className="fld"><label>Shop carpet (sq ft)</label><input type="number" value={b.shopArea} onChange={e => setB({ ...b, shopArea: e.target.value })} /></div></div>
+      <b className="small" style={{ display: 'block', marginTop: 12 }}>Flats on every floor ({pos.length}) – numbers become 101, 102 … per floor</b>
+      <table className="tbl mt" style={{ maxWidth: 640 }}><thead><tr><th>Flat</th><th>Type</th><th>Carpet sq ft</th><th>Saleable sq ft</th><th /></tr></thead><tbody>{pos.map((p, i) => <tr key={i}><td>x{String(i + 1).padStart(2, '0')}</td>
+        <td><select value={p.config} onChange={e => { const c = [...pos]; c[i] = { ...p, config: e.target.value }; setPos(c); }}>{BHK.map(x => <option key={x}>{x}</option>)}</select></td>
+        <td><input type="number" value={p.carpet} style={{ width: 100 }} onChange={e => { const c = [...pos]; c[i] = { ...p, carpet: e.target.value }; setPos(c); }} /></td>
+        <td><input type="number" value={p.saleable} style={{ width: 100 }} onChange={e => { const c = [...pos]; c[i] = { ...p, saleable: e.target.value }; setPos(c); }} /></td>
+        <td><button className="btn sm ghost" onClick={() => setPos(pos.filter((_, k) => k !== i))}>✕</button></td></tr>)}</tbody></table>
+      <button className="btn sm mt" onClick={() => setPos([...pos, { ...(pos[pos.length - 1] ?? { config: '2 BHK', carpet: '', saleable: '' }) }])}>+ Add a flat per floor</button>
+      <label className="row mt" style={{ gap: 8 }}><input type="checkbox" checked={b.basement} onChange={e => setB({ ...b, basement: e.target.checked })} /> Has basement parking</label>
+    </> : <div className="form f3">
+      <div className="fld"><label>How many {kind === 'plot' ? 'plots' : 'row houses'}</label><input type="number" min={1} max={1500} value={r.count} onChange={e => setR({ ...r, count: Number(e.target.value) || 1 })} /></div>
+      <div className="fld"><label>First number</label><input type="number" min={0} value={r.start} onChange={e => setR({ ...r, start: Number(e.target.value) || 0 })} /></div>
+      <div className="fld"><label>Prefix</label><input value={r.prefix} onChange={e => setR({ ...r, prefix: e.target.value })} placeholder={kind === 'plot' ? 'P-' : 'e.g. RH-'} /></div>
+      {kind === 'rowhouse' && <div className="fld"><label>Type</label><select value={r.config} onChange={e => setR({ ...r, config: e.target.value })}>{[...BHK, 'Villa'].map(x => <option key={x}>{x}</option>)}</select></div>}
+      <div className="fld"><label>Area of each (sq ft)</label><input type="number" value={r.area} onChange={e => setR({ ...r, area: e.target.value })} /></div>
+      <div className="fld full"><label>Different area for each? Paste them in order (one per line or comma) – this sets the count too</label><textarea value={r.areas} onChange={e => setR({ ...r, areas: e.target.value })} placeholder={'5230.61\n6681.16\n7710.94'} style={{ minHeight: 70 }} /></div></div>}
+    <div className="pl-note mt"><b>{units.length} units will be added</b>{Object.keys(counts).length > 0 && <> – {Object.entries(counts).map(([k, n]) => `${n} × ${k}`).join(', ')}</>}. First: {units.slice(0, 4).map(u => u.label).join(', ')}{units.length > 4 ? ' …' : ''}. Existing units with the same number get the new type and size; status and bookings stay.</div>
+    <div className="row mt" style={{ gap: 8 }}><button className="btn" onClick={onBack}>Back</button><button className="btn primary" disabled={bad || busy} onClick={save}>{busy ? 'Saving…' : `Create ${units.length} units`}</button></div>
+  </div>;
 }

@@ -414,3 +414,4 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; }
 
 .pl-grid .card { padding: 14px 16px; } .pl-info .pl-kv { margin-bottom: 10px; } .pl-info > b { font-size: 15px; }
 .nl-side .card { padding: 14px; }
+.crm-chan { border: 1px solid var(--c-border); border-radius: 12px; padding: 10px 12px; margin-top: 8px; display: grid; gap: 4px; }

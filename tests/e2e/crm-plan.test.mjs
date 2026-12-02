@@ -58,3 +58,18 @@ test('full New Lead form keeps the extra details and the follow-up time', async 
   ok(await api('admin', 'PATCH', `/crm/leads/${L.id}`, { details: { loan: 'No' } }));
   const two = ok(await api('admin', 'GET', `/crm/leads/${L.id}`)); assert.equal(two.details.loan, 'No'); assert.equal(two.details.config, '3 BHK', 'other details kept');
 });
+
+test('lead channels: add 99acres with link + key (key never shown), leads tagged by ?source, pause/remove; staff without rights blocked', async () => {
+  const bad = await api('admin', 'PUT', '/crm/sources/connections', { platform: '99acres', link: 'javascript:alert(1)' }); assert.equal(bad.status, 400);
+  let s = ok(await api('admin', 'PUT', '/crm/sources/connections', { platform: '99acres', label: 'Ayodhya', link: 'https://www.99acres.com/x', key: 'secret-key-123456789' }));
+  const c = s.connections.find(x => x.platform === '99acres'); assert.ok(c && c.has_key); assert.ok(!JSON.stringify(s).includes('secret-key-123456789'), 'key never returned');
+  assert.ok(s.all_sources.includes('NoBroker'));
+  s = ok(await api('admin', 'PUT', '/crm/sources/connections', { id: c.id, platform: '99acres', active: false })); assert.equal(s.connections.find(x => x.id === c.id).active, false);
+  assert.equal(s.connections.find(x => x.id === c.id).has_key, true, 'key kept when not sent');
+  const r = await fetch(`${API}/public/crm/lead/${s.website_key}?source=99acres`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Portal Buyer', phone: '9812300077' }) });
+  assert.equal(r.status, 201);
+  const leads = ok(await api('admin', 'GET', '/crm/leads?source=99acres')); const rows = leads.rows ?? leads.items ?? leads;
+  assert.ok(rows.some(l => l.phone?.endsWith('9812300077')), 'lead tagged 99acres');
+  assert.equal((await api('ravi', 'PUT', '/crm/sources/connections', { platform: 'MagicBricks' })).status, 403);
+  s = ok(await api('admin', 'POST', `/crm/sources/connections/${c.id}/remove`)); assert.ok(!s.connections.some(x => x.id === c.id));
+});

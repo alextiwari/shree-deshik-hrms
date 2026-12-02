@@ -390,6 +390,34 @@ export function CrmPartners() {
 }
 
 /** Lead sources: website form link + embed code, Facebook / Instagram Lead Ads, WhatsApp, counts. */
+const CH_HELP: Record<string, string> = { '99acres': '99acres → Response Manager → CRM integration: ask your 99acres manager to send leads to the webhook link below (or set e-mail forwarding).', MagicBricks: 'MagicBricks → MyMagicBox → Lead management / CRM integration: share the webhook link with your MagicBricks relationship manager.',
+  'Housing.com': 'Housing.com → Seller dashboard → Leads → Integrations: give them the webhook link.', Instagram: 'Instagram Lead Ads come through the Facebook connection below. Put your profile link here and use the enquiry link in your bio.', YouTube: 'Put the enquiry link in the video description – leads arrive tagged "YouTube".',
+  'Google Ads': 'Google Ads → Lead form asset → Webhook: paste the webhook link and use the key as the "Key".', 'Google My Business': 'Add the enquiry link as the website / booking link of your Google business profile.', JustDial: 'Ask JustDial to push leads to the webhook link, or import their Excel.', NoBroker: 'Ask NoBroker support to push leads to the webhook link, or import their Excel.' };
+function LeadChannels({ s, origin, onSaved }: { s: any; origin: string; onSaved: (x: any) => void }) {
+  const toast = useToast(); const [pf, setPf] = useState(''); const [edit, setEdit] = useState<any>(null); const [err, setErr] = useState<any>(null);
+  const plats = (s.all_sources ?? ['Instagram', 'WhatsApp', '99acres', 'MagicBricks', 'Housing.com', 'NoBroker', 'Square Yards', 'PropTiger', 'JustDial', 'Google Ads', 'Google My Business', 'YouTube', 'LinkedIn', 'Website', 'Property expo', 'Newspaper', 'SMS', 'Email', 'Other']) as string[];
+  const hook = (p: string) => `${origin}/public/crm/lead/${s.website_key}?source=${encodeURIComponent(p)}`; const form = (p: string) => `${origin}/public/crm/form/${s.website_key}?src=${encodeURIComponent(p)}`;
+  const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => toast('Copied'));
+  const save = async (b: any) => { setErr(null); try { onSaved(await put('/crm/sources/connections', b)); setEdit(null); setPf(''); toast('Saved'); } catch (e) { setErr(e); } };
+  return <div className="card mb"><div className="card-h"><h3>🔗 All lead channels</h3><span className="muted small">pick a platform, paste its link and key – every lead arrives tagged with that platform</span></div><div className="card-b">
+    <ErrorBox e={err} />
+    <div className="row wrap" style={{ gap: 8 }}><select value={pf} onChange={e => setPf(e.target.value)} style={{ minWidth: 220 }}><option value="">+ Add a channel…</option>{plats.filter(p => !['Facebook', 'Reference', 'Walk-in', 'Telecalling', 'Channel partner'].includes(p)).map(p => <option key={p}>{p}</option>)}</select>
+      {pf && <button className="btn primary" onClick={() => setEdit({ platform: pf, link: '', key: '', label: '', note: '' })}>Set up {pf}</button>}</div>
+    {edit && <div className="card mt" style={{ padding: 14 }}><b>{edit.platform}</b>{CH_HELP[edit.platform] && <p className="small muted" style={{ margin: '4px 0 8px' }}>{CH_HELP[edit.platform]}</p>}
+      <div className="form"><Fld label="Name (optional)"><input value={edit.label ?? ''} onChange={e => setEdit({ ...edit, label: e.target.value })} placeholder={`e.g. ${edit.platform} – Ayodhya Villa`} /></Fld>
+        <Fld label="Page / profile / listing link"><input value={edit.link ?? ''} onChange={e => setEdit({ ...edit, link: e.target.value })} placeholder="https://…" /></Fld>
+        <Fld label={`API key / token ${edit.has_key ? '(saved – leave empty to keep)' : '(if the platform gives one)'}`}><input type="password" autoComplete="off" value={edit.key ?? ''} onChange={e => setEdit({ ...edit, key: e.target.value })} /></Fld>
+        <Fld label="Note"><input value={edit.note ?? ''} onChange={e => setEdit({ ...edit, note: e.target.value })} /></Fld></div>
+      <div className="row mt"><button className="btn primary" onClick={() => save({ id: edit.id, platform: edit.platform, label: edit.label, link: edit.link || null, key: edit.key || undefined, note: edit.note })}>Save</button><button className="btn" onClick={() => setEdit(null)}>Cancel</button></div></div>}
+    {(s.connections ?? []).length > 0 && <div className="mt">{s.connections.map((c: any) => <div key={c.id} className="crm-chan"><div className="row" style={{ gap: 8 }}><b>{c.platform}</b>{c.label && <span className="muted">{c.label}</span>}{c.has_key && <Badge c="b-green">key saved</Badge>}{!c.active && <Badge c="b-amber">paused</Badge>}
+        <span style={{ marginLeft: 'auto' }} /><button className="btn sm" onClick={() => setEdit({ ...c, key: '' })}>Edit</button><button className="btn sm" onClick={() => save({ id: c.id, platform: c.platform, active: !c.active })}>{c.active ? 'Pause' : 'Resume'}</button>
+        <button className="btn sm danger" onClick={async () => { if (!confirm(`Remove ${c.platform}?`)) return; try { onSaved(await post(`/crm/sources/connections/${c.id}/remove`)); } catch (e) { setErr(e); } }}>Remove</button></div>
+      {c.link && <div className="small"><a href={c.link} target="_blank" rel="noreferrer">{c.link}</a></div>}
+      <div className="small muted mt">Webhook for {c.platform} (they POST name, phone, email, message):</div><div className="crm-copy"><code>{hook(c.platform)}</code><button className="btn sm" onClick={() => copy(hook(c.platform))}><I.Copy size={13} />Copy</button></div>
+      <div className="small muted">Enquiry form link for {c.platform} (bio, description, QR):</div><div className="crm-copy"><code>{form(c.platform)}</code><button className="btn sm" onClick={() => copy(form(c.platform))}><I.Copy size={13} />Copy</button></div></div>)}</div>}
+  </div></div>;
+}
+
 export function CrmSources() {
   const S = useLoad<any>('/crm/sources'); const toast = useToast(); const [f, setF] = useState<any>({}); const [forms, setForms] = useState<any[] | null>(null); const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState(false); const s = S.data;
   const origin = typeof window === 'undefined' ? '' : (apiBase().startsWith('http') ? apiBase() : location.origin + apiBase());
@@ -399,6 +427,7 @@ export function CrmSources() {
   if (!s) return <><PageHead title="Lead sources" /><div className="empty">{S.error ? <ErrorBox e={S.error} /> : 'Loading…'}</div></>;
   const Copy = ({ t }: { t: string }) => <div className="crm-copy"><code>{t}</code><button className="btn sm" onClick={() => copy(t)}><I.Copy size={13} />Copy</button></div>;
   return <><PageHead title="Lead sources" sub="Leads come into the CRM by themselves, are given to a sales person (round-robin) and he gets a notification to call within 15 minutes." /><ErrorBox e={err} />
+    <LeadChannels s={s} origin={origin} onSaved={(x: any) => S.setData(x)} />
     <div className="grid g4 mb">{(s.counts as any[]).slice(0, 8).map(c => <Stat key={c.source} icon={<I.Inbox size={18} />} label={c.source} value={c.n} sub={`${c.week} this week`} />)}</div>
     <div className="grid g2">
       <div className="card"><div className="card-h"><h3>🌐 Website & enquiry link</h3></div><div className="card-b">

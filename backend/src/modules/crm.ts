@@ -19,7 +19,7 @@ import { buildSchedule, ensureOutsideLogin, loginText } from './crm-lib';
  */
 export const LEAD_STATUSES = ['new', 'very_interested', 'warm', 'cold', 'in_followup', 'ready_to_visit', 'visit_done', 'negotiation', 'booked', 'lost'] as const;
 export const VISIT_STATUSES = ['scheduled', 'done_good', 'warm', 'cold', 'not_interested', 'cancelled'] as const;
-export const SOURCES = ['Facebook', 'Instagram', 'WhatsApp', 'Website', 'Google Ads', '99acres', 'MagicBricks', 'Housing.com', 'Reference', 'Walk-in', 'Telecalling', 'Channel partner', 'Hoarding', 'Other'];
+export const SOURCES = ['Facebook', 'Instagram', 'WhatsApp', 'Website', 'Google Ads', '99acres', 'MagicBricks', 'Housing.com', 'NoBroker', 'Square Yards', 'PropTiger', 'JustDial', 'Google My Business', 'YouTube', 'LinkedIn', 'Property expo', 'Newspaper', 'SMS', 'Email', 'Reference', 'Walk-in', 'Telecalling', 'Channel partner', 'Hoarding', 'Other'];
 const CALL_OUTCOMES = ['connected', 'interested', 'callback', 'not_reachable', 'not_interested', 'wrong_number'] as const;
 const UNIT_STATUSES = ['available', 'hold', 'booked', 'sold', 'blocked'] as const;
 const PAY_MODES = ['RTGS', 'NEFT', 'UPI', 'Cheque', 'Cash', 'Home loan', 'DD'] as const;
@@ -561,7 +561,7 @@ export class CrmController {
   // ---------------------------------------------------------------- lead sources (website, Facebook, Instagram, WhatsApp)
   @Perm('crm.leads.all', 'settings.manage') @Get('crm/sources') async sources() {
     const s = await this.core.ensureKeys();
-    return { website_key: s.website_key, verify_token: s.verify_token, fb_page_id: s.fb_page_id, fb_form_ids: s.fb_form_ids, has_fb_token: !!s.fb_token_enc, has_app_secret: !!s.app_secret_enc, wa_phone_number_id: s.wa_phone_number_id, auto_assign: s.auto_assign,
+    return { all_sources: SOURCES, connections: ((s as any).connections ?? []).map((c: any) => ({ id: c.id, platform: c.platform, label: c.label ?? '', link: c.link ?? '', note: c.note ?? '', active: c.active !== false, has_key: !!c.key_enc, created_at: c.created_at })), website_key: s.website_key, verify_token: s.verify_token, fb_page_id: s.fb_page_id, fb_form_ids: s.fb_form_ids, has_fb_token: !!s.fb_token_enc, has_app_secret: !!s.app_secret_enc, wa_phone_number_id: s.wa_phone_number_id, auto_assign: s.auto_assign,
       counts: await this.db.q(`SELECT source, count(*)::int n, count(*) FILTER (WHERE created_at > now() - interval '7 days')::int week FROM crm_leads GROUP BY source ORDER BY 2 DESC`) };
   }
   @Perm('settings.manage', 'crm.leads.all') @Put('crm/sources') async putSources(@Body() b: any, @User() u: AuthUser) {
@@ -576,6 +576,22 @@ export class CrmController {
     if (d.regenerate_website_key) s.website_key = crypto.randomBytes(12).toString('base64url');
     await this.core.saveSourceSettings(s); await this.audit.log(u, 'crm.sources.update', 'settings', null, { fb_page_id: s.fb_page_id, forms: s.fb_form_ids.length, token: !!d.fb_token });
     return this.sources();
+  }
+  /** Other lead channels (99acres, MagicBricks, Instagram, YouTube …): page / profile link, their API key or token (kept encrypted), and a ready webhook link per channel. */
+  @Perm('settings.manage', 'crm.leads.all') @Put('crm/sources/connections') async putConnection(@Body() b: any, @User() u: AuthUser) {
+    const d = pick(b, { id: 'string', platform: { type: 'string', required: true, enum: SOURCES }, label: { type: 'string', maxLen: 80 }, link: { type: 'string', maxLen: 400 }, key: { type: 'string', maxLen: 500 }, note: { type: 'text', maxLen: 500 }, active: 'bool' });
+    if (d.link && !/^https?:\/\/\S+$/i.test(d.link)) throw new BadRequestException('The link must start with https://');
+    const s: any = await this.core.ensureKeys(); const list: any[] = Array.isArray(s.connections) ? s.connections : [];
+    let c = d.id ? list.find(x => x.id === d.id) : null; if (d.id && !c) throw new NotFoundException('Connection not found');
+    if (!c) { if (list.length >= 40) throw new BadRequestException('At most 40 connections'); c = { id: crypto.randomBytes(6).toString('hex'), created_at: new Date().toISOString(), active: true }; list.push(c); }
+    c.platform = d.platform; if (d.label !== undefined) c.label = d.label; if (d.link !== undefined) c.link = d.link; if (d.note !== undefined) c.note = d.note; if (d.active !== undefined) c.active = d.active;
+    if (d.key) c.key_enc = encrypt(d.key); if (d.key === null) c.key_enc = null;
+    s.connections = list; await this.core.saveSourceSettings(s); await this.audit.log(u, 'crm.sources.connection', 'settings', null, null, { platform: c.platform, key_changed: d.key !== undefined });
+    return this.sources();
+  }
+  @Perm('settings.manage', 'crm.leads.all') @Post('crm/sources/connections/:id/remove') async delConnection(@Param('id') id: string, @User() u: AuthUser) {
+    const s: any = await this.core.ensureKeys(); const before = (s.connections ?? []).length; s.connections = (s.connections ?? []).filter((x: any) => x.id !== id);
+    if (s.connections.length === before) throw new NotFoundException('Connection not found'); await this.core.saveSourceSettings(s); await this.audit.log(u, 'crm.sources.connection_removed', 'settings', null, null, { id }); return this.sources();
   }
   /** Facebook: list the lead forms of the connected page (to choose which to pull). */
   @Perm('crm.leads.all', 'settings.manage') @Get('crm/sources/facebook/forms') async fbForms() {
@@ -634,7 +650,7 @@ button{margin-top:18px;width:100%;border:0;border-radius:12px;padding:13px;font:
       const pid = Number(b?.project_id) || null;
       await this.core.capture({ name: String(b?.name ?? '').slice(0, 100) || null, phone: String(b?.phone ?? b?.mobile ?? ''), email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b?.email ?? '') ? b.email : null, city: b?.city ? String(b.city).slice(0, 60) : null,
         project_id: pid && (await this.db.one('SELECT id FROM projects WHERE id=$1', [pid])) ? pid : null, project_name: b?.project ? String(b.project) : null,
-        source: SOURCES.includes(b?.source) ? b.source : 'Website', note: b?.message ? String(b.message).slice(0, 500) : null });
+        source: SOURCES.includes(b?.source) ? b.source : SOURCES.includes(req.query?.source) ? req.query.source : 'Website', note: b?.message ? String(b.message).slice(0, 500) : null });
     } catch (e: any) { if (html) { res.status(400).send(`<p style="font:16px system-ui;padding:30px">${esc(e.message)} <a href="javascript:history.back()">Back</a></p>`); return; } res.status(400).json({ message: e.message }); return; }
     if (html) { res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8'); res.send(`<div style="font:18px system-ui;text-align:center;padding:60px 20px"><div style="font-size:50px">✅</div><b>Thank you!</b><p style="color:#666">Our team will call you shortly.</p></div>`); return; }
     res.status(201).json({ ok: true });

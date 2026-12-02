@@ -98,3 +98,7 @@ Android screens: `android-app/lib/screens/` (`home.dart` punch flow, `shree.dart
 - Security: Google Drive backup, new-phone login alert. Notification settings, e-sign, PF/ESI/TDS.
 - Home-screen widget, photo crop, monthly owner report PDF.
 - See also `documentation/09_Limitations_and_Pending_Items.md`.
+
+## Lead channels + create units by type (Dec 2026)
+- Sales CRM → Lead sources → "All lead channels": dropdown of platforms (99acres, MagicBricks, Housing.com, NoBroker, Square Yards, PropTiger, JustDial, Google Ads, Google My Business, YouTube, LinkedIn, Instagram …). Each stores link + key (encrypted, never returned) in crm source settings `connections[]`. API: PUT crm/sources/connections, POST crm/sources/connections/:id/remove. Each channel gets a webhook `public/crm/lead/<key>?source=<Platform>` and a form link `?src=<Platform>`.
+- Projects 3D & site plan → Set up → "Create units by type": building (block, floors from–to, flats per floor with 1–5 BHK/Studio/Penthouse + carpet/saleable, shops per floor on ground/first), row houses (count/prefix/BHK/area), plots (count or pasted area list). Uses PUT crm/projects/:id/plan/units (status/bookings untouched).
