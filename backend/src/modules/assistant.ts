@@ -10,6 +10,7 @@ import { FrontDeskController } from './frontdesk';
 import { Approvals } from '../core/approvals';
 import { LeaveEngine } from './leave-engine';
 import { shreeActions } from './shree-actions';
+import { ShreeAi } from './shree-ai';
 
 /**
  * (90) Voice assistant "Shree" — understands short Hindi / Hinglish / English questions and commands.
@@ -25,7 +26,7 @@ const HI_NUM: Record<string, number> = { 'एक': 1, 'दो': 2, 'तीन': 
 @Controller()
 export class AssistantController {
   private tasks: TasksController; private desk: FrontDeskController;
-  constructor(private db: Db, private audit: Audit, private notify: Notify, private calc: Calc, private engine: LeaveEngine, private approvals: Approvals) {
+  constructor(private db: Db, private audit: Audit, private notify: Notify, private calc: Calc, private engine: LeaveEngine, private approvals: Approvals, private ai: ShreeAi) {
     this.tasks = new TasksController(db, audit, notify); this.desk = new FrontDeskController(db, audit, notify, calc);
   }
 
@@ -85,11 +86,16 @@ export class AssistantController {
     return new Date(`${day}T${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}:00+05:30`);
   }
 
-  private async answer(text: string, u: AuthUser, en = false): Promise<Ans> {
+  private async answer(text: string, u: AuthUser, en = false, depth = 0): Promise<Ans> {
     const t = text.toLowerCase(); const today = istDate(); const T = (h: string, e: string) => en ? e : h; const NO = en ? NO_EN : NO_HI; const NOPROF = T('आपका employee profile नहीं जुड़ा है।', 'Your employee profile is not linked.');
     // ---------- work commands with a confirm step (leave, WFH, permission, approvals, expense, advance, material, language, screens)
     const act = await shreeActions({ db: this.db, engine: this.engine, approvals: this.approvals, u, text, en });
     if (act) return act;
+    // ---------- date / day / time
+    if (has(t, 'date', 'तारीख', 'tarikh', 'tareekh', 'तारिख', 'कौन सा दिन', 'kaun sa din', 'kya din', 'क्या दिन', 'what day', 'time kya', 'समय क्या', 'टाइम क्या', 'kitne baje', 'कितने बजे हैं', 'what time') && !has(t, 'meeting', 'मीटिंग', 'leave', 'छुट्टी', 'chutti')) {
+      const n = new Date(); const d = n.toLocaleDateString(en ? 'en-IN' : 'hi-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }); const tm = istTime(n);
+      return { intent: 'date', reply: T(`आज ${d} है, अभी ${tm} हुए हैं।`, `Today is ${d}, the time is ${tm}.`) };
+    }
     // ---------- commands first
     if (has(t, 'task दो', 'task do', 'काम दो', 'task de', 'assign', 'give a task', 'give task', 'टास्क दो', 'task देना', 'ko task')) {
       const p = await this.findPerson(text, u); if (!p) return { intent: 'task.create', reply: T('किसको task देना है? नाम साफ़ बोलिए, जैसे "Vansh को task दो कि कल तक cement भेजे"।', 'Whom should I give the task? Say the name clearly, e.g. "Assign Vansh a task that cement is sent by tomorrow".') };
@@ -190,8 +196,56 @@ export class AssistantController {
       const r = await this.db.one(`SELECT count(*) FILTER (WHERE status = ANY('{open,in_progress,paused,reopened}') AND due_date < $1)::int late, count(*) FILTER (WHERE status='submitted')::int check, count(*) FILTER (WHERE status='completed' AND (completed_at AT TIME ZONE 'Asia/Kolkata')::date=$1)::int done FROM tasks WHERE recurrence IS NULL OR recurring_from IS NOT NULL`, [today]);
       return { intent: 'tasks', reply: T(`आज ${r.done} task पूरे हुए, ${r.late} देर से चल रहे हैं, ${r.check} check करने बाकी हैं।`, `Today ${r.done} tasks done, ${r.late} overdue, ${r.check} waiting for your check.`), action: { type: 'open', page: 'tasks' } };
     }
-    if (has(t, 'नमस्ते', 'hello', 'hi ', 'हेलो', 'namaste', 'good morning', 'सुप्रभात')) return { intent: 'hello', reply: T('नमस्ते! मैं Shree हूँ। हाज़िरी, task, material, meetings, visitors – कुछ भी पूछिए।', 'Hello! I am Shree. Ask me anything about attendance, tasks, material, meetings or visitors.') };
+    if (/^\s*(hello|hi|hey|hii|namaste|नमस्ते|हेलो|हैलो|good morning|सुप्रभात)\b/i.test(t) && t.trim().split(/\s+/).length <= 4) return { intent: 'hello', reply: T('नमस्ते! मैं Shree हूँ। हाज़िरी, task, material, meetings, visitors – कुछ भी पूछिए।', 'Hello! I am Shree. Ask me anything about attendance, tasks, material, meetings or visitors.') };
+    if (depth === 0 && await this.ai.ready()) {
+      const plan = await this.ai.plan(text, en);
+      if (plan.kind === 'answer') return { intent: 'ai.answer', reply: plan.text };
+      if (plan.kind === 'command') { const r = await this.answer(plan.text, u, en, 1); if (r.intent !== 'unknown') return { ...r, intent: 'ai.' + r.intent }; }
+      if (plan.kind === 'attendance') return { ...(await this.attendanceOn(plan, u, en)), intent: 'ai.attendance' };
+      if (plan.kind === 'person_tasks') return { ...(await this.personTasks(plan.person, u, en)), intent: 'ai.person_tasks' };
+      return { intent: 'ai.unknown', reply: T('माफ़ कीजिए, यह समझ नहीं आया। थोड़ा और साफ़ बोलिए – जैसे "आज कितने लोग आए?" या "मेरे task"।', 'Sorry, I did not get that. Please say it a little more clearly – e.g. "How many came today?" or "my tasks".') };
+    }
     return { intent: 'unknown', reply: T('माफ़ कीजिए, यह समझ नहीं आया। ऐसे पूछिए: "आज कितने लोग आए?", "Ayodhya पर कौन है?", "Sanjan पर cement कितना है?", "मेरे task बताओ", "Vansh को task दो कि…", "कल 11 बजे meeting लगाओ"।', 'Sorry, I did not understand. Try: "How many present today?", "Who is at Ayodhya?", "Cement stock at Sanjan", "My tasks", "Assign Vansh a task that…", "Book a meeting tomorrow at 11 am".') };
+  }
+
+  /** Attendance on a day / date range, for the company, a site or one person – with the asking person's rights. */
+  private async attendanceOn(pl: { date: string; to?: string; site?: string; person?: string; what: string }, u: AuthUser, en: boolean): Promise<Ans> {
+    const T = (h: string, e: string) => en ? e : h; const from = pl.date, to = pl.to && pl.to >= pl.date ? pl.to : pl.date;
+    if ((Date.parse(to) - Date.parse(from)) / 864e5 > 62) return { intent: 'attendance', reply: T('दो महीने से छोटी अवधि पूछिए।', 'Please ask for less than two months.') };
+    const fmt = (d: string) => new Date(d + 'T12:00:00+05:30').toLocaleDateString(en ? 'en-IN' : 'hi-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+    const span = from === to ? fmt(from) : `${fmt(from)} – ${fmt(to)}`;
+    if (pl.person) {
+      const p = await this.db.one(`SELECT id, first_name || ' ' || COALESCE(last_name,'') AS name FROM employees WHERE status IN ('active','on_notice','onboarding') AND (lower(first_name) = lower($1) OR lower(first_name || ' ' || COALESCE(last_name,'')) LIKE lower($1) || '%') ORDER BY id LIMIT 1`, [pl.person.trim()]);
+      if (!p) return { intent: 'attendance', reply: T(`"${pl.person}" नाम का कर्मचारी नहीं मिला।`, `No employee named "${pl.person}".`) };
+      if (p.id !== u.employeeId && !can(u, 'attendance.read')) return { intent: 'attendance', reply: en ? NO_EN : NO_HI };
+      const r = await this.db.q(`SELECT work_date::text d, punch_in_at, late_minutes FROM attendance WHERE employee_id=$1 AND work_date BETWEEN $2 AND $3 AND punch_in_at IS NOT NULL ORDER BY work_date`, [p.id, from, to]);
+      if (from === to) return { intent: 'attendance', reply: r.length ? T(`${p.name.trim()} ${span} को ${istTime(r[0].punch_in_at)} आए${r[0].late_minutes > 0 ? ` (${r[0].late_minutes} मिनट late)` : ''}।`, `${p.name.trim()} came at ${istTime(r[0].punch_in_at)} on ${span}${r[0].late_minutes > 0 ? ` (${r[0].late_minutes} min late)` : ''}.`) : T(`${p.name.trim()} ${span} को नहीं आए (punch नहीं है)।`, `${p.name.trim()} did not punch in on ${span}.`) };
+      const late = r.filter((x: any) => x.late_minutes > 0).length;
+      return { intent: 'attendance', reply: T(`${p.name.trim()} ${span} में ${r.length} दिन आए${late ? `, ${late} दिन late` : ''}।`, `${p.name.trim()} came ${r.length} days in ${span}${late ? `, ${late} days late` : ''}.`) };
+    }
+    if (!can(u, 'attendance.read')) return { intent: 'attendance', reply: (en ? NO_EN : NO_HI) + T(' अपनी हाज़िरी पूछ सकते हैं।', ' You can ask about your own attendance.') };
+    const site = pl.site ? await this.findSite(pl.site) : null;
+    if (from !== to) {
+      const r = await this.db.one(`SELECT count(*)::int n, count(*) FILTER (WHERE a.late_minutes > 0)::int late, count(DISTINCT a.employee_id)::int people FROM attendance a JOIN employees e ON e.id=a.employee_id WHERE a.work_date BETWEEN $1 AND $2 AND a.punch_in_at IS NOT NULL ${site ? 'AND COALESCE(a.in_site_id, e.site_id)=$3' : ''}`, site ? [from, to, site.id] : [from, to]);
+      return { intent: 'attendance', reply: T(`${span}${site ? ` ${site.name} पर` : ''}: ${r.people} लोग आए, कुल ${r.n} हाज़िरी, ${r.late} बार late।`, `${span}${site ? ` at ${site.name}` : ''}: ${r.people} people came, ${r.n} attendances, ${r.late} late.`) };
+    }
+    const rows = await this.db.q(`SELECT e.first_name || ' ' || COALESCE(e.last_name,'') AS name, a.punch_in_at, a.late_minutes, COALESCE(a.in_site_id, e.site_id) site_id,
+        EXISTS (SELECT 1 FROM leave_requests l WHERE l.employee_id=e.id AND l.status='approved' AND $1::date BETWEEN l.from_date AND l.to_date) on_leave
+      FROM employees e LEFT JOIN attendance a ON a.employee_id=e.id AND a.work_date=$1 WHERE e.status IN ('active','on_notice','onboarding') AND NOT e.attendance_exempt AND e.joining_date <= $1`, [from]);
+    const at = site ? rows.filter((r: any) => r.site_id === site.id) : rows; const present = at.filter((r: any) => r.punch_in_at), absent = at.filter((r: any) => !r.punch_in_at && !r.on_leave);
+    const names = (xs: any[]) => xs.slice(0, 12).map((x: any) => x.name.trim()).join(', ') + (xs.length > 12 ? ` +${xs.length - 12}` : '');
+    if (pl.what === 'late') { const l = present.filter((r: any) => r.late_minutes > 0); return { intent: 'attendance', reply: l.length ? T(`${span} को ${l.length} लोग late आए: ${names(l)}।`, `${l.length} came late on ${span}: ${names(l)}.`) : T(`${span} को कोई late नहीं आया।`, `Nobody was late on ${span}.`) }; }
+    if (pl.what === 'absent') return { intent: 'attendance', reply: absent.length ? T(`${span} को ${absent.length} लोग नहीं आए: ${names(absent)}।`, `${absent.length} did not come on ${span}: ${names(absent)}.`) : T(`${span} को सब आए।`, `Everyone came on ${span}.`) };
+    if (pl.what === 'who') return { intent: 'attendance', reply: present.length ? T(`${span}${site ? ` ${site.name} पर` : ''} ${present.length} लोग आए: ${names(present)}।`, `${present.length} came${site ? ` at ${site.name}` : ''} on ${span}: ${names(present)}.`) : T(`${span} को कोई नहीं आया।`, `Nobody came on ${span}.`) };
+    return { intent: 'attendance', reply: T(`${span}${site ? ` ${site.name} पर` : ''}: ${present.length} आए, ${absent.length} नहीं आए – कुल ${at.length} में से।`, `${span}${site ? ` at ${site.name}` : ''}: ${present.length} came, ${absent.length} absent – out of ${at.length}.`) };
+  }
+  /** Open tasks of someone the asking person may give work to (their juniors, or everyone for task managers). */
+  private async personTasks(name: string, u: AuthUser, en: boolean): Promise<Ans> {
+    const T = (h: string, e: string) => en ? e : h; const p = await this.findPerson(name, u);
+    if (!p) return { intent: 'tasks.person', reply: T(`"${name}" आपकी टीम में नहीं मिले, या उनके काम देखने का access आपके पास नहीं है।`, `"${name}" is not in your team, or you cannot see their work.`) };
+    const r = await this.db.q(`SELECT title, due_date, status FROM tasks WHERE assigned_to=$1 AND status = ANY('{open,in_progress,paused,reopened,submitted}') AND (recurrence IS NULL OR recurring_from IS NOT NULL) ORDER BY due_date NULLS LAST LIMIT 8`, [p.id]);
+    const dd = (d: any) => d ? new Date(d).toLocaleDateString(en ? 'en-IN' : 'hi-IN', { day: 'numeric', month: 'short' }) : '';
+    return { intent: 'tasks.person', reply: r.length ? T(`${p.name.trim()} के ${r.length} काम बाकी हैं: `, `${p.name.trim()} has ${r.length} open tasks: `) + r.map((x: any, i: number) => `${i + 1}. ${x.title}${x.due_date ? ` (${dd(x.due_date)})` : ''}${x.status === 'submitted' ? T(' – check करना बाकी', ' – waiting for check') : ''}`).join('; ') : T(`${p.name.trim()} का कोई काम बाकी नहीं है।`, `${p.name.trim()} has no open tasks.`) };
   }
 
   private async meetingsOf(u: AuthUser, day: string, en = false): Promise<Ans> {

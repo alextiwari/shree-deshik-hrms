@@ -194,7 +194,7 @@ export class CrmController {
         (SELECT count(*)::int FROM crm_visits v WHERE v.by_user=u.id AND v.status<>'scheduled' AND v.visit_at > now() - interval '30 days') visits,
         (SELECT count(*)::int FROM crm_bookings b WHERE b.owner_user_id=u.id AND b.status='active' AND b.booked_on > current_date - 30) bookings
       FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id = ANY($1) ORDER BY bookings DESC, visits DESC`, [(await this.core.sellers()).map(s => s.id)]) : [];
-    const units = await this.db.q(`SELECT p.id, p.name, p.crm_type, p.progress_pct, count(x.id)::int total, count(x.id) FILTER (WHERE x.status='available')::int available, count(x.id) FILTER (WHERE x.status='hold')::int hold,
+    const units = await this.db.q(`SELECT p.id, p.name, p.crm_type, p.progress_pct, p.location, p.logo_file_id, p.cover_file_id, count(x.id)::int total, count(x.id) FILTER (WHERE x.status='available')::int available, count(x.id) FILTER (WHERE x.status='hold')::int hold,
       count(x.id) FILTER (WHERE x.status='booked')::int booked, count(x.id) FILTER (WHERE x.status='sold')::int sold FROM projects p JOIN crm_units x ON x.project_id=p.id GROUP BY p.id ORDER BY p.name`);
     return { leads: k, visits: v, bookings: { ...b, collected_30d: coll.amt }, sources, funnel, hot, team, units };
   }
@@ -421,7 +421,7 @@ export class CrmController {
 
   // ---------------------------------------------------------------- projects & units
   @Perm('crm.inventory', 'crm.leads.own', 'crm.leads.all') @Get('crm/projects') async projects() {
-    return this.db.q(`SELECT p.id, p.name, p.code, p.crm_type, p.location, p.for_sale, p.progress_pct, count(x.id)::int total, count(x.id) FILTER (WHERE x.status='available')::int available, count(x.id) FILTER (WHERE x.status='hold')::int hold,
+    return this.db.q(`SELECT p.id, p.name, p.code, p.crm_type, p.location, p.for_sale, p.progress_pct, p.logo_file_id, p.cover_file_id, count(x.id)::int total, count(x.id) FILTER (WHERE x.status='available')::int available, count(x.id) FILTER (WHERE x.status='hold')::int hold,
       count(x.id) FILTER (WHERE x.status='booked')::int booked, count(x.id) FILTER (WHERE x.status='sold')::int sold, count(x.id) FILTER (WHERE x.status='blocked')::int blocked, min(x.rate) FILTER (WHERE x.status='available')::float price_from
       FROM projects p LEFT JOIN crm_units x ON x.project_id=p.id WHERE p.for_sale OR x.id IS NOT NULL GROUP BY p.id ORDER BY p.name`);
   }

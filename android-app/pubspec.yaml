@@ -39,3 +39,4 @@ flutter:
   assets:
     - assets/
     - assets/sounds/
+    - assets/projects/

@@ -19,6 +19,14 @@ class L {
   /// English text used across the screens → Hindi / Gujarati.
   static const Map<String, Map<String, String>> _e = {
     // ---- Sales CRM
+    "Lead Funnel": {'hi': "लीड फ़नल", 'gu': "લીડ ફનલ"},
+    "Sales Performance": {'hi': "सेल्स परफ़ॉर्मेंस", 'gu': "સેલ્સ પર્ફોર્મન્સ"},
+    "Enquiries": {'hi': "पूछताछ", 'gu': "પૂછપરછ"},
+    "Qualified Leads": {'hi': "योग्य लीड", 'gu': "લાયક લીડ"},
+    "New leads (7 days)": {'hi': "नए लीड (7 दिन)", 'gu': "નવા લીડ (7 દિવસ)"},
+    "Site visits (30 days)": {'hi': "साइट विज़िट (30 दिन)", 'gu': "સાઇટ વિઝિટ (30 દિવસ)"},
+    "Bookings (30 days)": {'hi': "बुकिंग (30 दिन)", 'gu': "બુકિંગ (30 દિવસ)"},
+    "Booking value": {'hi': "बुकिंग वैल्यू", 'gu': "બુકિંગ વેલ્યુ"},
     "Please fill the fields marked in red": {'hi': "लाल वाले खाने भरें", 'gu': "લાલ ખાના ભરો"},
     "Pinch to zoom · tap a unit": {'hi': "ज़ूम के लिए दो उंगली · यूनिट पर दबाएँ", 'gu': "ઝૂમ માટે બે આંગળી · યુનિટ દબાવો"},
     "Possession needed": {'hi': "कब्ज़ा कब चाहिए", 'gu': "કબજો ક્યારે જોઈએ"},
