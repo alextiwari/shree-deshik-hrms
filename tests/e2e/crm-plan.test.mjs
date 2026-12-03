@@ -73,3 +73,20 @@ test('lead channels: add 99acres with link + key (key never shown), leads tagged
   assert.equal((await api('ravi', 'PUT', '/crm/sources/connections', { platform: 'MagicBricks' })).status, 403);
   s = ok(await api('admin', 'POST', `/crm/sources/connections/${c.id}/remove`)); assert.ok(!s.connections.some(x => x.id === c.id));
 });
+
+test('WhatsApp kit: admin sets brochure/links per project; lead gets message with his name + public brochure link; forged links refused', async () => {
+  const fd = new FormData(); fd.append('kind', 'brochure'); fd.append('file', new Blob([Buffer.from('%PDF-1.4\n%%EOF')], { type: 'application/pdf' }), 'b.pdf');
+  ok(await api('admin', 'POST', `/crm/projects/${S.p}/files`, fd));
+  ok(await api('admin', 'PATCH', `/crm/projects/${S.p}`, { location: 'Namdha, Vapi' }));
+  ok(await api('admin', 'PUT', '/crm/wa-kit', { message: 'Hi {name}, {project} details:', projects: { [S.p]: { brochure: true, location: true, links: [{ label: 'Video', url: 'https://youtu.be/x' }, { label: 'bad', url: 'javascript:1' }] } } }));
+  const l = ok(await api('admin', 'POST', '/crm/leads', { name: 'Kit Buyer', phone: '9812300088', project_id: S.p, source: 'Walk-in' }));
+  const k = ok(await api('admin', 'GET', `/crm/leads/${l.id}/wa-kit`));
+  assert.match(k.message, /^Hi Kit, /); assert.equal(k.phone, '9812300088');
+  const br = k.items.find(x => x.key === 'brochure'); assert.ok(br, 'brochure item');
+  assert.ok(k.items.some(x => x.text.includes('youtu.be')) && !k.items.some(x => x.text.includes('javascript')));
+  const url = br.text.match(/https?:\/\/\S+/)[0]; const tok = url.split('/').pop();
+  const r = await fetch(`${API}/public/crm/f/${tok}`); assert.equal(r.status, 200); assert.match(await r.text(), /%PDF/);
+  assert.equal((await fetch(`${API}/public/crm/f/${tok.slice(0, -2)}xx`)).status, 404, 'forged signature refused');
+  assert.equal((await api('ravi', 'PUT', '/crm/wa-kit', {})).status, 403);
+  ok(await api('admin', 'POST', `/crm/leads/${l.id}/call`, { outcome: 'connected', duration_sec: 95, note: 'Wants brochure', next_followup_at: new Date(Date.now() + 864e5).toISOString() }));
+});

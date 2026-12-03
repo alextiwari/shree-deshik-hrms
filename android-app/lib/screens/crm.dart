@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/api.dart';
@@ -169,7 +171,7 @@ class LeadCard extends StatelessWidget {
           const SizedBox(width: 8),
           FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFF2994A), padding: const EdgeInsets.symmetric(horizontal: 12), minimumSize: const Size(0, 34)), onPressed: () async { if (await followUpSheet(c, l) == true) onChanged(); }, child: Text(L.t('Add New'), style: const TextStyle(fontSize: 12))),
           const Spacer(),
-          SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF25D366)), onPressed: () => waNo('${l['phone']}'), icon: waIcon())), const SizedBox(width: 6), SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF1D5FE8)), onPressed: () => callNo('${l['phone']}'), icon: const Icon(Icons.call, color: Colors.white))),
+          SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF25D366)), onPressed: () => waKitSheet(c, l), icon: waIcon())), const SizedBox(width: 6), SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF1D5FE8)), onPressed: () async { if (await callAndFollowUp(c, l) == true) onChanged(); }, icon: const Icon(Icons.call, color: Colors.white))),
         ]),
       ]))));
   }
@@ -212,8 +214,8 @@ class _LeadS extends State<LeadPage> {
       Card(child: Padding(padding: const EdgeInsets.all(14), child: Row(children: [Avatar(name: '${l['name']}', size: 52), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${l['name']}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)), Text('${l['phone']} · ${l['source']}', style: TextStyle(color: muted)), const SizedBox(height: 4), Row(children: [stChip('${l['status']}'), const SizedBox(width: 6), scoreChip(l['score'])])]))]))),
       const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
-        act(Icons.call, 'Call', const Color(0xFF1D5FE8), () async { await callNo('${l['phone']}'); if (c.mounted) await outcome(c, l); }),
-        act(waIcon(color: const Color(0xFF25D366)), 'WhatsApp', const Color(0xFF25D366), () => waNo('${l['phone']}', 'Namaste ${'${l['name']}'.split(' ').first} ji, Shree Deshik Infra se.')),
+        act(Icons.call, 'Call', const Color(0xFF1D5FE8), () async { if (await callAndFollowUp(c, l) == true) setState(() => k++); }),
+        act(waIcon(color: const Color(0xFF25D366)), 'WhatsApp', const Color(0xFF25D366), () => waKitSheet(c, l)),
         act(Icons.edit_note, 'Follow-up', Brand.orange, () async { if (await followUpSheet(c, l) == true) setState(() => k++); }),
         act(Icons.location_on_outlined, 'Site visit', Brand.blue, () async { await open(c, VisitFormPage(lead: l)); setState(() => k++); }),
         if ('${l['status']}' != 'booked') act(Icons.verified_outlined, 'Book', Brand.ok, () async { await open(c, InventoryPage(bookFor: l)); setState(() => k++); }),
@@ -520,4 +522,72 @@ class _SitePlanS extends State<SitePlanPage> {
           child: Text('${u['label']}'.replaceFirst(RegExp(r'^Shop ', caseSensitive: false), 'S-'), maxLines: 1, overflow: TextOverflow.clip, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 11))))))]))])),
       const SizedBox(height: 8), Text(L.t('Building view'), textAlign: TextAlign.center)]);
   }));
+}
+
+
+/* ======================================================================== call → follow-up form comes back by itself; WhatsApp kit */
+/// Opens the phone dialer and waits until the person comes back to the app (call over). Returns roughly how long it took, in seconds.
+Future<int> callAndWait(String phone) async {
+  final t0 = DateTime.now(); final back = Completer<void>(); var left = false;
+  final lis = AppLifecycleListener(onHide: () => left = true, onPause: () => left = true, onResume: () { if (left && !back.isCompleted) back.complete(); });
+  await callNo(phone);
+  // if the dialer did not open at all, do not wait
+  unawaited(Future.delayed(const Duration(seconds: 5), () { if (!left && !back.isCompleted) back.complete(); }));
+  await back.future.timeout(const Duration(hours: 3), onTimeout: () {});
+  lis.dispose(); return DateTime.now().difference(t0).inSeconds;
+}
+
+/// Call the customer; when the call is over the follow-up form opens by itself (with a WhatsApp button for brochure etc.).
+Future<bool?> callAndFollowUp(BuildContext c, Map l) async {
+  final sec = await callAndWait('${l['phone']}'); if (!c.mounted) return null;
+  return afterCallSheet(c, l, sec);
+}
+
+Future<bool?> afterCallSheet(BuildContext context, Map l, int sec) {
+  String? o; DateTime next = DateTime.now().add(const Duration(days: 1)); DateTime? visit; final rem = TextEditingController(); String? err; var busy = false;
+  const outs = {'connected': '💬 Talked', 'interested': '✅ Interested', 'callback': '⏰ Call back', 'not_reachable': '📵 Not reachable', 'not_interested': '✖ Not interested', 'wrong_number': '☒ Wrong number'};
+  final mins = sec >= 60 ? '${sec ~/ 60} min ${sec % 60} s' : '$sec s';
+  return showModalBottomSheet<bool>(context: context, isScrollControlled: true, isDismissible: false, builder: (s) => StatefulBuilder(builder: (s, set) {
+    final talked = o == 'connected' || o == 'interested' || o == 'callback';
+    return SafeArea(child: Padding(padding: EdgeInsets.fromLTRB(18, 8, 18, MediaQuery.of(s).viewInsets.bottom + 16), child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [Avatar(name: '${l['name']}', size: 44), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${l['name']}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)), Text('${L.t('Call over')} · $mins${l['project'] != null ? ' · ${l['project']}' : ''}', style: TextStyle(color: Theme.of(s).colorScheme.onSurfaceVariant, fontSize: 12.5))])),
+        SizedBox(width: 44, height: 44, child: IconButton.filled(tooltip: 'WhatsApp', style: IconButton.styleFrom(backgroundColor: const Color(0xFF25D366)), onPressed: () => waKitSheet(s, l), icon: waIcon()))]),
+      const SizedBox(height: 12), Text(L.t('How did the call go?'), style: const TextStyle(fontWeight: FontWeight.w800)), const SizedBox(height: 6),
+      Wrap(spacing: 6, runSpacing: 6, children: [for (final e in outs.entries) ChoiceChip(label: Text(L.t(e.value)), selected: o == e.key, onSelected: (_) => set(() { o = e.key; err = null; }))]),
+      if (o == 'interested') ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.location_on_outlined), title: Text(L.t('Site visit (optional)')), subtitle: Text(visit == null ? L.t('Tap to fix date & time') : DateFormat('d MMM yyyy, hh:mm a').format(visit!)),
+        trailing: visit == null ? null : IconButton(icon: const Icon(Icons.close), onPressed: () => set(() => visit = null)), onTap: () async { final d = await pickDateTime(s, initial: DateTime.now().add(const Duration(days: 2))); if (d != null) set(() => visit = d); }),
+      if (talked && visit == null) ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.event), title: Text(L.t('Next Followup Date')), subtitle: Text(DateFormat('d MMM yyyy, hh:mm a').format(next)), onTap: () async { final d = await pickDateTime(s, initial: next); if (d != null) set(() => next = d); }),
+      if (o != null) TextField(controller: rem, maxLines: 2, decoration: InputDecoration(labelText: talked ? '${L.t('Remark')} *' : L.t('Remark'), hintText: L.t('What did the customer say?'), errorText: err, suffixIcon: MicButton(controller: rem))),
+      const SizedBox(height: 14),
+      Row(children: [TextButton(onPressed: busy ? null : () => Navigator.pop(s, false), child: Text(L.t('Later'))), const SizedBox(width: 8), Expanded(child: FilledButton(onPressed: busy || o == null ? null : () async {
+        if (talked && rem.text.trim().isEmpty) { set(() => err = L.t('Write what the customer said')); return; }
+        set(() => busy = true);
+        try { await Api.I.post('/crm/leads/${l['id']}/call', {'outcome': o, 'duration_sec': sec, if (rem.text.trim().isNotEmpty) 'note': rem.text.trim(), if (visit != null) 'visit_at': visit!.toUtc().toIso8601String(), if (talked && visit == null) 'next_followup_at': next.toUtc().toIso8601String()});
+          if (s.mounted) { Navigator.pop(s, true); toast(context, L.t('Follow-up saved – reminder set')); } }
+        catch (e) { set(() { busy = false; err = e.toString(); }); } }, child: Text(L.t('Save'))))]),
+    ]))));
+  }));
+}
+
+/// Tick what to send (brochure, layout, location, links set by admin) → WhatsApp opens the customer's chat with the message ready.
+Future<void> waKitSheet(BuildContext context, Map l) async {
+  Map k; try { k = Map.from(await Api.I.get('/crm/leads/${l['id']}/wa-kit')); } catch (e) { if (context.mounted) toast(context, e.toString(), error: true); return; }
+  if (!context.mounted) return;
+  final items = [for (final x in (k['items'] as List)) Map<String, dynamic>.from(x)]; final msg = TextEditingController(text: '${k['message']}');
+  String text() => [msg.text.trim(), for (final x in items) if (x['checked'] == true) '${x['text']}'].where((x) => x.isNotEmpty).join('\n\n');
+  await showModalBottomSheet(context: context, isScrollControlled: true, builder: (s) => StatefulBuilder(builder: (s, set) => SafeArea(child: Padding(padding: EdgeInsets.fromLTRB(18, 8, 18, MediaQuery.of(s).viewInsets.bottom + 16), child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    Row(children: [waIcon(color: const Color(0xFF25D366), size: 26), const SizedBox(width: 8), Expanded(child: Text('${L.t('Send on WhatsApp')} · ${l['name']}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)))]),
+    const SizedBox(height: 10),
+    TextField(controller: msg, minLines: 3, maxLines: 6, decoration: InputDecoration(labelText: L.t('Message'))),
+    const SizedBox(height: 8),
+    if (items.isEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(L.t('No brochure or links set for this project yet – admin can add them in Sales CRM → WhatsApp kit.'), style: TextStyle(color: Theme.of(s).colorScheme.onSurfaceVariant))),
+    for (final x in items) CheckboxListTile(contentPadding: EdgeInsets.zero, dense: true, value: x['checked'] == true, onChanged: (v) => set(() => x['checked'] = v), title: Text('${x['label']}', style: const TextStyle(fontWeight: FontWeight.w700))),
+    const SizedBox(height: 10),
+    Row(children: [OutlinedButton.icon(onPressed: () async { await Clipboard.setData(ClipboardData(text: text())); if (s.mounted) toast(s, L.t('Copied')); }, icon: const Icon(Icons.copy, size: 18), label: Text(L.t('Copy'))), const SizedBox(width: 8),
+      Expanded(child: FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF25D366)), onPressed: () async {
+        await waNo('${k['phone'] ?? l['phone']}', text());
+        try { await Api.I.post('/crm/leads/${l['id']}/note', {'text': 'WhatsApp sent: ${[for (final x in items) if (x['checked'] == true) x['label']].join(', ')}'}); } catch (_) {}
+        if (s.mounted) Navigator.pop(s); }, icon: waIcon(size: 20), label: Text(L.t('Send'))))]),
+  ]))))));
 }

@@ -19,6 +19,14 @@ class L {
   /// English text used across the screens → Hindi / Gujarati.
   static const Map<String, Map<String, String>> _e = {
     // ---- Sales CRM
+    "Call over": {'hi': "कॉल ख़त्म", 'gu': "કૉલ પૂરો"},
+    "Site visit (optional)": {'hi': "साइट विज़िट (ज़रूरी नहीं)", 'gu': "સાઇટ વિઝિટ (જરૂરી નથી)"},
+    "Tap to fix date & time": {'hi': "तारीख़ और समय चुनें", 'gu': "તારીખ અને સમય પસંદ કરો"},
+    "Send on WhatsApp": {'hi': "WhatsApp पर भेजें", 'gu': "WhatsApp પર મોકલો"},
+    "💬 Talked": {'hi': "💬 बात हुई", 'gu': "💬 વાત થઈ"},
+    "✅ Interested": {'hi': "✅ इंटरेस्टेड", 'gu': "✅ ઇન્ટરેસ્ટેડ"},
+    "⏰ Call back": {'hi': "⏰ बाद में कॉल", 'gu': "⏰ પછી કૉલ"},
+    "No brochure or links set for this project yet – admin can add them in Sales CRM → WhatsApp kit.": {'hi': "इस प्रोजेक्ट का ब्रोशर/लिंक अभी सेट नहीं है – एडमिन Sales CRM → WhatsApp kit में डाल सकते हैं।", 'gu': "આ પ્રોજેક્ટનું બ્રોશર/લિંક હજી સેટ નથી – એડમિન Sales CRM → WhatsApp kit માં ઉમેરી શકે."},
     "Lead Funnel": {'hi': "लीड फ़नल", 'gu': "લીડ ફનલ"},
     "Sales Performance": {'hi': "सेल्स परफ़ॉर्मेंस", 'gu': "સેલ્સ પર્ફોર્મન્સ"},
     "Enquiries": {'hi': "पूछताछ", 'gu': "પૂછપરછ"},

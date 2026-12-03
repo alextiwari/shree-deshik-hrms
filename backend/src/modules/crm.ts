@@ -1,3 +1,4 @@
+import { waItems } from './crm-plan';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Param, Patch, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import ExcelJS from 'exceljs';
@@ -239,6 +240,15 @@ export class CrmController {
     return r.lead;
   }
 
+  /** WhatsApp kit for one lead: greeting with his name + the project's brochure / plan / location links, ready to tick and send. */
+  @Perm('crm.leads.own', 'crm.leads.all') @Get('crm/leads/:id/wa-kit') async waKit(@Param('id') id: string, @User() u: AuthUser, @Req() req: any) {
+    const l = await this.lead(u, idParam(id)); const k = await waItems(this.db, l.project_id, req);
+    const p = l.project_id ? await this.db.one('SELECT name FROM projects WHERE id=$1', [l.project_id]) : null;
+    const me = await this.db.one(`SELECT ${NAME_SQL('')} n FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [u.userId]);
+    const fill = (t: string) => t.replace(/\{name\}/g, String(l.name ?? '').split(' ')[0] || 'Sir').replace(/\{project\}/g, p?.name ?? 'hamare project').replace(/\{agent\}/g, me?.n ?? 'Shree Deshik Infra').replace(/\{company\}/g, 'Shree Deshik Infra');
+    const wa = String(l.details?.whatsapp ?? '').replace(/\D/g, '').slice(-10) || String(l.phone ?? '');
+    return { phone: wa, message: fill(k.message), items: k.items };
+  }
   @Perm('crm.leads.own', 'crm.leads.all') @Get('crm/leads/:id') async one(@Param('id') id: string, @User() u: AuthUser) {
     const l = await this.lead(u, idParam(id));
     const x = await this.db.one(`SELECT l.*, l.budget::float, pr.name project, ${NAME_SQL('o')} owner_name, cp.name partner FROM crm_leads l LEFT JOIN projects pr ON pr.id=l.project_id LEFT JOIN users ou ON ou.id=l.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id LEFT JOIN crm_partners cp ON cp.id=l.partner_id WHERE l.id=$1`, [l.id]);

@@ -1,9 +1,13 @@
-import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Put, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Put, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Db } from '../core/db';
 import { Audit } from '../core/audit';
 import { Files } from '../core/files';
-import { AuthUser, Perm, User, can } from '../core/auth';
+import { AuthUser, Perm, Public, User, can } from '../core/auth';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from '../core/config';
 import { idParam, pick } from '../core/validate';
 
 const KINDS = { logo: 'logo_file_id', cover: 'cover_file_id', plan: 'plan_file_id', brochure: 'brochure_file_id' } as const;
@@ -64,11 +68,11 @@ export class CrmPlanController {
   @Perm('crm.inventory.manage') @Post('crm/projects/:id/files') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 40 << 20 } }))
   async upload(@Param('id') id: string, @UploadedFile() file: any, @Body() b: any, @User() u: AuthUser) {
     const p = await this.project(idParam(id)); const col = (KINDS as any)[b?.kind];
-    if (!col) throw new BadRequestException('kind must be logo, cover, plan or brochure');
+    if (!col && b?.kind !== 'extra') throw new BadRequestException('kind must be logo, cover, plan, brochure or extra');
     if (!file) throw new BadRequestException('Choose a file');
-    if (b.kind !== 'brochure' && file.mimetype === 'application/pdf') throw new BadRequestException('Upload an image (JPG / PNG) for the logo, photo or plan');
+    if (b.kind !== 'brochure' && b.kind !== 'extra' && file.mimetype === 'application/pdf') throw new BadRequestException('Upload an image (JPG / PNG) for the logo, photo or plan');
     const f = await this.files.save(file, 'project', null, u);
-    await this.db.q(`UPDATE projects SET ${col}=$2 WHERE id=$1`, [p.id, f.id]);
+    if (col) await this.db.q(`UPDATE projects SET ${col}=$2 WHERE id=$1`, [p.id, f.id]);
     await this.audit.log(u, 'crm.project.file', 'project', p.id, { kind: b.kind, file: f.id });
     return { kind: b.kind, file_id: f.id };
   }
@@ -100,5 +104,68 @@ export class CrmPlanController {
       await this.audit.log(u, 'crm.plan.units', 'project', p.id, null, { added, updated }, c);
       return { added, updated };
     });
+  }
+}
+
+
+/* ------------------------------------------------------------------ WhatsApp kit: what sales staff send to a customer in one tap */
+export const WA_KEY = 'crm_wa_kit';
+export const WA_DEFAULT = 'Namaste {name} ji 🙏\nMain {agent}, Shree Deshik Infra se. Aapne {project} ke baare mein poocha tha – details neeche hain:';
+/** Permanent link for a project file (brochure, layout, photo, price list) that a customer can open without logging in. */
+export function shareToken(fileId: string) { return fileId + '.' + crypto.createHmac('sha256', config.jwtSecret).update('wa-share:' + fileId).digest('base64url').slice(0, 22); }
+export function shareBase(req: any) { return config.publicBaseUrl || (req ? `${req.protocol}://${req.get?.('host') ?? req.headers?.host}` : ''); }
+type Kit = { message?: string; projects?: Record<string, { message?: string; brochure?: boolean; plan?: boolean; cover?: boolean; location?: boolean; links?: { label: string; url: string }[]; files?: { label: string; file_id: string }[]; note?: string }> };
+export async function waKit(db: Db): Promise<Kit> { return (await db.one(`SELECT value FROM system_settings WHERE key=$1`, [WA_KEY]))?.value ?? {}; }
+/** Ready-to-send pieces for one project. */
+export async function waItems(db: Db, projectId: number | null, req: any) {
+  const kit = await waKit(db); const base = shareBase(req) + '/api/public/crm/f/';
+  if (!projectId) return { message: kit.message || WA_DEFAULT, items: [] as any[] };
+  const p = await db.one(`SELECT id, name, location, brochure_file_id, plan_file_id, cover_file_id, sale_info FROM projects WHERE id=$1`, [projectId]);
+  if (!p) return { message: kit.message || WA_DEFAULT, items: [] };
+  const c = kit.projects?.[String(p.id)] ?? { brochure: true, plan: true, cover: false, location: true };
+  const items: { key: string; label: string; text: string; checked: boolean }[] = [];
+  if (c.brochure !== false && p.brochure_file_id) items.push({ key: 'brochure', label: 'Brochure', text: `📄 Brochure: ${base}${shareToken(p.brochure_file_id)}`, checked: true });
+  if (c.plan !== false && p.plan_file_id) items.push({ key: 'plan', label: 'Layout plan', text: `🗺 Layout plan: ${base}${shareToken(p.plan_file_id)}`, checked: false });
+  if (c.cover && p.cover_file_id) items.push({ key: 'cover', label: 'Project photo', text: `🏡 Photo: ${base}${shareToken(p.cover_file_id)}`, checked: false });
+  for (const [i, f] of (c.files ?? []).entries()) items.push({ key: 'f' + i, label: f.label, text: `📎 ${f.label}: ${base}${shareToken(f.file_id)}`, checked: false });
+  const addr = p.sale_info?.address || p.location;
+  if (c.location !== false && addr) items.push({ key: 'location', label: 'Location', text: `📍 Location: ${/^https?:\/\//.test(p.location ?? '') ? p.location : 'https://maps.google.com/?q=' + encodeURIComponent(addr)}`, checked: true });
+  for (const [i, l] of (c.links ?? []).entries()) items.push({ key: 'l' + i, label: l.label, text: `🔗 ${l.label}: ${l.url}`, checked: false });
+  if (c.note) items.push({ key: 'note', label: 'Note', text: c.note, checked: false });
+  return { message: c.message || kit.message || WA_DEFAULT, items };
+}
+async function kitFileIds(db: Db) { const k = await waKit(db); return new Set(Object.values(k.projects ?? {}).flatMap(p => (p.files ?? []).map(f => f.file_id))); }
+
+@Controller()
+export class WaKitController {
+  constructor(private db: Db, private audit: Audit) {}
+  @Perm('crm.inventory.manage', 'settings.manage', 'crm.leads.all') @Get('crm/wa-kit') async get() {
+    const projects = await this.db.q(`SELECT id, name, location, brochure_file_id, plan_file_id, cover_file_id FROM projects WHERE for_sale ORDER BY name`);
+    return { kit: await waKit(this.db), default_message: WA_DEFAULT, projects };
+  }
+  @Perm('crm.inventory.manage', 'settings.manage', 'crm.leads.all') @Put('crm/wa-kit') async put(@Body() b: any, @User() u: AuthUser) {
+    const kit: Kit = { message: typeof b?.message === 'string' ? b.message.slice(0, 1500) : undefined, projects: {} };
+    for (const [pid, c] of Object.entries<any>(b?.projects ?? {}).slice(0, 100)) {
+      if (!/^\d+$/.test(pid)) continue;
+      const links = (Array.isArray(c?.links) ? c.links : []).slice(0, 10).filter((l: any) => typeof l?.url === 'string' && /^https?:\/\/\S+$/i.test(l.url)).map((l: any) => ({ label: String(l.label ?? 'Link').slice(0, 60), url: l.url.slice(0, 400) }));
+      const files = (Array.isArray(c?.files) ? c.files : []).slice(0, 10).filter((f: any) => /^[0-9a-f-]{36}$/i.test(f?.file_id ?? '')).map((f: any) => ({ label: String(f.label ?? 'File').slice(0, 60), file_id: f.file_id }));
+      for (const f of files) if (!(await this.db.one(`SELECT 1 FROM files WHERE id=$1 AND purpose='project'`, [f.file_id]))) throw new BadRequestException('Unknown file');
+      kit.projects![pid] = { message: typeof c?.message === 'string' && c.message.trim() ? c.message.slice(0, 1500) : undefined, brochure: c?.brochure !== false, plan: c?.plan !== false, cover: !!c?.cover, location: c?.location !== false, links, files, note: typeof c?.note === 'string' && c.note.trim() ? c.note.slice(0, 500) : undefined };
+    }
+    await this.db.q(`INSERT INTO system_settings(key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [WA_KEY, kit]);
+    await this.audit.log(u, 'crm.wa_kit.update', 'settings', null, null, { projects: Object.keys(kit.projects!).length });
+    return this.get();
+  }
+  /** Public: a customer opens the brochure / plan / photo from the WhatsApp message. Only project marketing files, only with a valid signed link. */
+  @Public() @Get('public/crm/f/:token') async share(@Param('token') token: string, @Res() res: any) {
+    const id = String(token ?? '').split('.')[0];
+    const okSig = /^[0-9a-f-]{36}$/i.test(id) && token.length === shareToken(id).length && crypto.timingSafeEqual(Buffer.from(token), Buffer.from(shareToken(id)));
+    const f = okSig ? await this.db.one(`SELECT f.* FROM files f WHERE f.id=$1 AND f.purpose='project'`, [id]) : null;
+    const used = f && ((await this.db.one(`SELECT 1 FROM projects WHERE $1 IN (brochure_file_id, plan_file_id, cover_file_id, logo_file_id)`, [id])) || (await kitFileIds(this.db)).has(id));
+    if (!f || !used) { res.status(404).send('This link is no longer available'); return; }
+    const full = path.join(config.storageDir, f.stored_name);
+    if (!full.startsWith(path.resolve(config.storageDir)) || !fs.existsSync(full)) { res.status(404).send('File missing'); return; }
+    res.setHeader('Content-Type', f.mime_type); res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Cache-Control', 'public, max-age=600');
+    res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(f.original_name)}"`); res.sendFile(full);
   }
 }

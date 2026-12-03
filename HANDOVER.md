@@ -102,3 +102,9 @@ Android screens: `android-app/lib/screens/` (`home.dart` punch flow, `shree.dart
 ## Lead channels + create units by type (Dec 2026)
 - Sales CRM → Lead sources → "All lead channels": dropdown of platforms (99acres, MagicBricks, Housing.com, NoBroker, Square Yards, PropTiger, JustDial, Google Ads, Google My Business, YouTube, LinkedIn, Instagram …). Each stores link + key (encrypted, never returned) in crm source settings `connections[]`. API: PUT crm/sources/connections, POST crm/sources/connections/:id/remove. Each channel gets a webhook `public/crm/lead/<key>?source=<Platform>` and a form link `?src=<Platform>`.
 - Projects 3D & site plan → Set up → "Create units by type": building (block, floors from–to, flats per floor with 1–5 BHK/Studio/Penthouse + carpet/saleable, shops per floor on ground/first), row houses (count/prefix/BHK/area), plots (count or pasted area list). Uses PUT crm/projects/:id/plan/units (status/bookings untouched).
+
+## Call → follow-up, WhatsApp kit (Dec 2026)
+- App: Call button (lead list / lead page) opens the dialer; when the person comes back to the app the "Call over" sheet opens by itself (outcome chips, next follow-up or site visit, remark with mic, WhatsApp button). Saves via POST crm/leads/:id/call with duration.
+- WhatsApp kit: admin page Sales CRM → WhatsApp kit (setting `crm_wa_kit`: greeting with {name} {project} {agent}, per project brochure/plan/photo/location ticks, extra files (upload kind 'extra'), links, note). Phone: GET crm/leads/:id/wa-kit → tick → wa.me with text.
+- Customer links: public/crm/f/<fileId>.<hmac> (HMAC with JWT_SECRET) – only project files that are used by a project or listed in the kit.
+- Not done (needs phone/call-log permission): automatic notification when a call ends while the app is closed.
