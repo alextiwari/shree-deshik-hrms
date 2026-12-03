@@ -601,7 +601,7 @@ class _DuesPageState extends State<DuesPage> {
   @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('Payment dues & follow-up'))),
     body: Loader<List>(key: ValueKey(k), load: () async => List.from(await Api.I.get('/crm/dues')), builder: (c, all, reload) {
       final now = DateTime.now(); final endToday = DateTime(now.year, now.month, now.day, 23, 59);
-      bool due(Map r) { final t = DateTime.tryParse('${r['pay_followup_at'] ?? ''}'); return t != null && t.toLocal().isBefore(endToday); }
+      bool due(dynamic r) { final t = DateTime.tryParse('${r['pay_followup_at'] ?? ''}'); return t != null && t.toLocal().isBefore(endToday); }
       final rows = all.where((r) => f == '' || (f == 'today' && due(r)) || (f == 'multi' && (r['units_of_buyer'] ?? 1) > 1)).toList();
       final total = rows.fold<num>(0, (a, r) => a + (num.tryParse('${r['balance']}') ?? 0));
       return RefreshIndicator(onRefresh: () async => setState(() => k++), child: ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 30), children: [
