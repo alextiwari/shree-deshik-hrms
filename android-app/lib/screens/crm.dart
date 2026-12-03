@@ -27,6 +27,9 @@ Widget scoreChip(dynamic v) { final n = (v is num) ? v.toInt() : int.tryParse('$
 String crs(dynamic v) { final x = num.tryParse('${v ?? 0}') ?? 0; if (x >= 10000000) return '₹${(x / 10000000).toStringAsFixed(2)} Cr'; if (x >= 100000) return '₹${(x / 100000).toStringAsFixed(1)} L'; return inr(x); }
 String dts(dynamic d) => d == null ? '—' : DateFormat('d MMM, hh:mm a').format(DateTime.parse('$d').toLocal());
 Future<void> callNo(String p) async { try { await launchUrl(Uri.parse('tel:+91$p')); } catch (_) {} }
+/// WhatsApp-style mark (round chat bubble with a phone inside) – Flutter has no built-in WhatsApp icon.
+Widget waIcon({double size = 22, Color color = Colors.white}) => SizedBox(width: size, height: size, child: Stack(alignment: Alignment.center, children: [
+  Transform.flip(flipX: true, child: Icon(Icons.mode_comment_outlined, size: size, color: color)), Padding(padding: EdgeInsets.only(bottom: size * .1), child: Icon(Icons.call, size: size * .42, color: color))]));
 Future<void> waNo(String p, [String text = '']) async { try { await launchUrl(Uri.parse('https://wa.me/${p.isEmpty ? '' : '91$p'}${text.isEmpty ? '' : '?text=${Uri.encodeComponent(text)}'}'), mode: LaunchMode.externalApplication); } catch (_) {} }
 Future<T?> open<T>(BuildContext c, Widget w) => Navigator.push<T>(c, MaterialPageRoute(builder: (_) => w));
 const _budgets = {1000000: '10 Lacs', 2000000: '20 Lacs', 3000000: '30 Lacs', 4000000: '40 Lacs', 5000000: '50 Lacs', 7500000: '75 Lacs', 10000000: '1 Cr+'};
@@ -166,7 +169,7 @@ class LeadCard extends StatelessWidget {
           const SizedBox(width: 8),
           FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFF2994A), padding: const EdgeInsets.symmetric(horizontal: 12), minimumSize: const Size(0, 34)), onPressed: () async { if (await followUpSheet(c, l) == true) onChanged(); }, child: Text(L.t('Add New'), style: const TextStyle(fontSize: 12))),
           const Spacer(),
-          SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF25D366)), onPressed: () => waNo('${l['phone']}'), icon: const Icon(Icons.whatsapp, color: Colors.white))), const SizedBox(width: 6), SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF1D5FE8)), onPressed: () => callNo('${l['phone']}'), icon: const Icon(Icons.call, color: Colors.white))),
+          SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF25D366)), onPressed: () => waNo('${l['phone']}'), icon: waIcon())), const SizedBox(width: 6), SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF1D5FE8)), onPressed: () => callNo('${l['phone']}'), icon: const Icon(Icons.call, color: Colors.white))),
         ]),
       ]))));
   }
@@ -204,13 +207,13 @@ class _LeadS extends State<LeadPage> {
   }
   @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text('${L.t('Lead')} #${widget.id}')), body: Loader<Map>(key: ValueKey(k), load: () async => Map.from(await Api.I.get('/crm/leads/${widget.id}')), builder: (c, l, reload) {
     final muted = Theme.of(c).colorScheme.onSurfaceVariant;
-    Widget act(IconData i, String t, Color col, VoidCallback f) => SizedBox(width: 104, child: OutlinedButton(style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 10), foregroundColor: col), onPressed: f, child: Column(children: [Icon(i), const SizedBox(height: 2), Text(L.t(t), style: const TextStyle(fontSize: 11.5))])));
+    Widget act(Object i, String t, Color col, VoidCallback f) => SizedBox(width: 104, child: OutlinedButton(style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 10), foregroundColor: col), onPressed: f, child: Column(children: [i is Widget ? i : Icon(i as IconData), const SizedBox(height: 2), Text(L.t(t), style: const TextStyle(fontSize: 11.5))])));
     return ListView(padding: const EdgeInsets.all(14), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Card(child: Padding(padding: const EdgeInsets.all(14), child: Row(children: [Avatar(name: '${l['name']}', size: 52), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${l['name']}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)), Text('${l['phone']} · ${l['source']}', style: TextStyle(color: muted)), const SizedBox(height: 4), Row(children: [stChip('${l['status']}'), const SizedBox(width: 6), scoreChip(l['score'])])]))]))),
       const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
         act(Icons.call, 'Call', const Color(0xFF1D5FE8), () async { await callNo('${l['phone']}'); if (c.mounted) await outcome(c, l); }),
-        act(Icons.whatsapp, 'WhatsApp', const Color(0xFF25D366), () => waNo('${l['phone']}', 'Namaste ${'${l['name']}'.split(' ').first} ji, Shree Deshik Infra se.')),
+        act(waIcon(color: const Color(0xFF25D366)), 'WhatsApp', const Color(0xFF25D366), () => waNo('${l['phone']}', 'Namaste ${'${l['name']}'.split(' ').first} ji, Shree Deshik Infra se.')),
         act(Icons.edit_note, 'Follow-up', Brand.orange, () async { if (await followUpSheet(c, l) == true) setState(() => k++); }),
         act(Icons.location_on_outlined, 'Site visit', Brand.blue, () async { await open(c, VisitFormPage(lead: l)); setState(() => k++); }),
         if ('${l['status']}' != 'booked') act(Icons.verified_outlined, 'Book', Brand.ok, () async { await open(c, InventoryPage(bookFor: l)); setState(() => k++); }),
@@ -351,7 +354,7 @@ class _VisitsS extends State<VisitsPage> {
           Row(children: [Expanded(child: InkWell(onTap: () async { await open(c, LeadPage(id: v['lead_id'])); setState(() => k++); }, child: Text('${v['lead_name']}'.toUpperCase(), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)))), stChip('${v['status']}')]),
           const SizedBox(height: 4),
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [Expanded(child: Text('${L.t('Phone')}: ${v['phone']}\n${L.t('Date')}: ${dts(v['visit_at'])}\n${L.t('Visited by')}: ${v['by_name'] ?? '—'}\n${L.t('Source')}: ${v['source']}\n${L.t('Project')}: ${v['project'] ?? '—'}${v['remark'] != null ? '\n${v['remark']}' : ''}', style: const TextStyle(height: 1.45))),
-            SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF25D366)), onPressed: () => waNo('${v['phone']}'), icon: const Icon(Icons.whatsapp, color: Colors.white))), const SizedBox(width: 6), SizedBox(width: 48, height: 48, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF1D5FE8)), onPressed: () => callNo('${v['phone']}'), icon: const Icon(Icons.call, color: Colors.white)))]),
+            SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF25D366)), onPressed: () => waNo('${v['phone']}'), icon: waIcon())), const SizedBox(width: 6), SizedBox(width: 48, height: 48, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF1D5FE8)), onPressed: () => callNo('${v['phone']}'), icon: const Icon(Icons.call, color: Colors.white)))]),
           if (v['status'] == 'scheduled') Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 8, children: [
             for (final e in {'done_good': 'Visit done ✓', 'warm': 'Warm', 'cold': 'Cold', 'not_interested': 'Not interested'}.entries) OutlinedButton(onPressed: () async {
               final r = await askReason(c, title: L.t(e.value), hint: L.t('What did the customer say?'), icon: Icons.location_on_outlined, required: false); if (r == null || !c.mounted) return;
