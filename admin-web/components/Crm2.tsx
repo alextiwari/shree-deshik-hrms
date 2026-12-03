@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import * as I from 'lucide-react';
 import { DataTable } from '@/components/DataTable';
 import { Badge, ErrorBox, Modal, PageHead, Stat, Tabs, useLoad, useToast } from '@/components/ui';
@@ -89,12 +89,30 @@ export function CrmRequests() {
 }
 
 /** Accounts: instalments due / late across all buyers. */
+function PayFollowUp({ r, onClose, onDone }: { r: any; onClose: () => void; onDone: () => void }) {
+  const toast = useToast(); const d = new Date(Date.now() + 3 * 864e5); d.setHours(11, 0, 0, 0);
+  const [note, setNote] = useState(''); const [next, setNext] = useState(new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16)); const [err, setErr] = useState<any>(null); const [hist, setHist] = useState<any[] | null>(null);
+  const save = async () => { setErr(null); try { const x = await post(`/crm/bookings/${r.id}/followup`, { note, next_at: next ? new Date(next).toISOString() : undefined }); setHist(x.history); toast('Follow-up saved'); onDone(); } catch (e) { setErr(e); } };
+  return <Modal title={`Payment follow-up · ${r.buyer_name} · ${r.unit}`} onClose={onClose} footer={<><a className="btn" href={`tel:${r.phone}`}><I.Phone size={14} />Call</a><button className="btn" onClick={onClose}>Close</button><button className="btn primary" disabled={!note.trim()} onClick={save}>Save</button></>}>
+    <ErrorBox e={err} /><p className="small muted" style={{ marginTop: 0 }}>Balance {inr(r.balance)} · last remark: {r.last_note ?? '—'}</p>
+    <div className="form"><div className="fld full"><label>What did the buyer say? *</label><textarea value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Loan sanction next week, will pay ₹2 L on 10th" /></div>
+      <div className="fld"><label>Next follow-up</label><input type="datetime-local" value={next} onChange={e => setNext(e.target.value)} /></div></div>
+    {hist && <div className="mt small">{hist.map((h, i) => <div key={i}>• {fmtDT(h.at)} – {h.note}</div>)}</div>}
+  </Modal>;
+}
+
 export function CrmDues() {
   const D = useLoad<any[]>('/crm/dues'); const rows = D.data ?? []; const late = rows.filter(r => r.state === 'overdue' || (r.state === 'part' && r.late_days > 0));
+  const [fu, setFu] = useState<any>(null); const [q, setQ] = useState(''); const today = new Date(); today.setHours(23, 59, 59);
+  const shown = useMemo(() => (D.data ?? []).filter(r => !q || (q === 'today' ? r.pay_followup_at && new Date(r.pay_followup_at) <= today : q === 'multi' ? r.units_of_buyer > 1 : true)), [D.data, q]);
   return <><PageHead title="Dues & demands" sub="Instalments due now, late, or falling due in the next 7 days. Buyers get automatic reminders in the app at 1, 7 and 15 days late." />
+    {fu && <PayFollowUp r={fu} onClose={() => setFu(null)} onDone={() => { setFu(null); D.reload(); }} />}
     <div className="grid g3 mb"><Stat icon={<I.AlertTriangle size={18} />} label="Late" value={cr(late.reduce((a, r) => a + r.balance, 0))} sub={`${late.length} instalments`} color="var(--c-danger)" /><Stat icon={<I.Clock size={18} />} label="Due now" value={cr(rows.filter(r => ['due', 'part'].includes(r.state) && !r.late_days).reduce((a, r) => a + r.balance, 0))} color="#E4773C" /><Stat icon={<I.CalendarClock size={18} />} label="Next 7 days" value={cr(rows.filter(r => r.state === 'upcoming').reduce((a, r) => a + r.balance, 0))} /></div>
-    <div className="card"><DataTable rows={D.data} loading={D.loading} exportName="dues" cols={[{ key: 'buyer_name', label: 'Buyer', render: r => <div><b>{r.buyer_name}</b><div className="small muted">{r.phone}</div></div> }, { key: 'unit', label: 'Unit', render: r => `${r.project} · ${r.unit}` }, { key: 'stage', label: 'Instalment' }, { key: 'due_date', label: 'Due', render: r => fmtDate(r.due_date) }, { key: 'balance', label: 'Balance', num: true, render: r => <b>{inr(r.balance)}</b> }, { key: 'state', label: 'Status', render: r => <SchState s={r.state} late={r.late_days} /> },
-      { key: 'a', label: '', sort: false, render: r => <a className="btn sm" href={wa(r.phone, `Namaste ${r.buyer_name.split(' ')[0]} ji, Shree Deshik Infra – ${r.project} unit ${r.unit}: ${r.stage} ₹${Math.round(r.balance).toLocaleString('en-IN')} is ${r.late_days ? `${r.late_days} days late` : 'due'}. Please pay at the earliest. Thank you.`)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}><I.Send size={13} />Remind</a> }]} /></div></>;
+    <div className="card"><div className="toolbar"><div className="seg">{[['', 'All'], ['today', `Follow-up due (${rows.filter(r => r.pay_followup_at && new Date(r.pay_followup_at) <= today).length})`], ['multi', 'Buyers with 2+ units']].map(([k, l]) => <button key={k} className={q === k ? 'on' : ''} onClick={() => setQ(k)}>{l}</button>)}</div></div>
+      <DataTable rows={shown} loading={D.loading} exportName="dues" cols={[{ key: 'buyer_name', label: 'Buyer', render: r => <div><b>{r.buyer_name}</b>{r.units_of_buyer > 1 && <> <Badge c="b-blue">{r.units_of_buyer} units</Badge></>}<div className="small muted">{r.phone}</div></div> }, { key: 'unit', label: 'Unit', render: r => `${r.project} · ${r.unit}` },
+      { key: 'last_note', label: 'Last remark / next follow-up', render: r => <div style={{ maxWidth: 260 }}><div className="small">{r.last_note ?? '—'}</div>{r.pay_followup_at && <div className="small" style={{ color: new Date(r.pay_followup_at) <= today ? 'var(--c-danger)' : 'var(--c-muted)' }}>Next: {fmtDT(r.pay_followup_at)}</div>}</div> }, { key: 'stage', label: 'Instalment' }, { key: 'due_date', label: 'Due', render: r => fmtDate(r.due_date) }, { key: 'balance', label: 'Balance', num: true, render: r => <b>{inr(r.balance)}</b> }, { key: 'state', label: 'Status', render: r => <SchState s={r.state} late={r.late_days} /> },
+      { key: 'a', label: '', sort: false, render: r => <a className="btn sm" href={wa(r.phone, `Namaste ${r.buyer_name.split(' ')[0]} ji, Shree Deshik Infra – ${r.project} unit ${r.unit}: ${r.stage} ₹${Math.round(r.balance).toLocaleString('en-IN')} is ${r.late_days ? `${r.late_days} days late` : 'due'}. Please pay at the earliest. Thank you.`)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}><I.Send size={13} />Remind</a> },
+      { key: 'f', label: '', sort: false, render: r => <button className="btn sm" onClick={e => { e.stopPropagation(); setFu(r); }}><I.MessageSquarePlus size={13} />Follow-up</button> }]} /></div></>;
 }
 
 /* ============================================================ outside portals */

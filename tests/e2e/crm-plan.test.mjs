@@ -90,3 +90,26 @@ test('WhatsApp kit: admin sets brochure/links per project; lead gets message wit
   assert.equal((await api('ravi', 'PUT', '/crm/wa-kit', {})).status, 403);
   ok(await api('admin', 'POST', `/crm/leads/${l.id}/call`, { outcome: 'connected', duration_sec: 95, note: 'Wants brochure', next_followup_at: new Date(Date.now() + 864e5).toISOString() }));
 });
+
+test('bookings from the Excel register: preview, then import with pending as price; dues + payment follow-up', async () => {
+  const { default: ExcelJS } = await import('exceljs');
+  const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Pending Report');
+  ws.addRow(['DIVINE ENCLAVE | TEST']); ws.addRow(['note']); ws.addRow([]);
+  ws.addRow(['SR. NO.', 'UNIT NO.', 'FLOOR', 'TYPE', 'CARPET AREA (SQ.FT.)', 'SALEABLE AREA (SQ.FT.)', 'CUSTOMER / BOOKING NAME', 'CONTACT NO.', 'TOTAL PENDING (₹)', null, 'LOAN AMOUNT (₹)', 'SANCTIONED AMOUNT (₹)', 'BANK', 'COMMISSION (₹)', 'PAYMENT RECEIVED (₹)', 'LOAN REMARKS (FROM LOAN FILE)', 'LOAN STATUS', 'DOCUMENT STATUS', 'DOCUMENTS PENDING / FOLLOW-UP']);
+  ws.addRow([1, 9101, 1, '2BHK', 643, 1093, 'Test Buyer One', '9812301101', 2036000, 'Loan after 15 days', '15 lacs', null, null, null, null, 'salary slip pending', 'Pending']);
+  ws.addRow([2, 9102, 1, '1BHK', 444, 755, 'Test Buyer Two', '9812301102', 1260000]);
+  ws.addRow([3, 9103, 1, '1BHK', 444, 755, 'Test Buyer Two-2', '9812301102', 1460000]);
+  ws.addRow([4, 9104, 1, '1BHK', 444, 755, 'NA']);
+  ws.addRow([5, 9105, 1, '1BHK', 444, 755, 'No Amount', '9812301105', null]);
+  ws.addRow(['GRAND TOTAL PENDING', null, null, null, null, null, null, null, 4756000]);
+  const buf = Buffer.from(await wb.xlsx.writeBuffer());
+  const send = async (dry) => { const fd = new FormData(); fd.append('project_id', String(S.p)); fd.append('dry_run', String(dry)); fd.append('file', new Blob([buf]), 'divine.xlsx'); return api('admin', 'POST', '/crm/bookings/import', fd); };
+  const pv = ok(await send(true)); assert.equal(pv.will_book, 3); assert.equal(pv.skipped, 1); assert.equal(pv.total_pending, 4756000);
+  assert.equal(pv.rows.find(r => r.unit === '9103').name, 'Test Buyer Two', '"-2" suffix removed');
+  const done = ok(await send(false)); assert.equal(done.booked, 3); assert.ok(done.new_units >= 4);
+  const again = ok(await send(false)); assert.equal(again.booked, 0, 'second import books nothing');
+  const dues = ok(await api('admin', 'GET', '/crm/dues')); const d = dues.find(x => x.unit === '9101'); assert.ok(d, 'in dues'); assert.equal(Number(d.balance), 2036000); assert.match(d.last_note, /salary slip/);
+  assert.equal(dues.find(x => x.unit === '9102').units_of_buyer, 2);
+  const f = ok(await api('admin', 'POST', `/crm/bookings/${d.id}/followup`, { note: 'Will pay after loan', next_at: new Date(Date.now() + 3 * 864e5).toISOString() })); assert.equal(f.history[0].note, 'Will pay after loan');
+  assert.equal((await api('ravi', 'POST', '/crm/bookings/import', new FormData())).status, 403);
+});

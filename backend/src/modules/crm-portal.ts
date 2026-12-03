@@ -182,7 +182,7 @@ export class CrmPostSalesController {
 
   /** Accounts: every instalment that is due or late, across all bookings. */
   @Perm('crm.receipts', 'crm.leads.all') @Get('crm/dues') async dues() {
-    const bs = await this.db.q(`SELECT b.id, b.buyer_name, b.phone, x.label unit, p.name project FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id WHERE b.status='active' AND EXISTS (SELECT 1 FROM crm_booking_schedule s WHERE s.booking_id=b.id AND s.due_date <= ${IST_TODAY} + 7)`);
+    const bs = await this.db.q(`SELECT b.id, b.buyer_name, b.phone, x.label unit, p.name project, b.pay_followup_at, b.price_pending_only, (SELECT f.note FROM crm_booking_followups f WHERE f.booking_id=b.id ORDER BY f.at DESC LIMIT 1) last_note, (SELECT count(*)::int FROM crm_bookings o WHERE o.status='active' AND o.phone=b.phone) units_of_buyer FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id WHERE b.status='active' AND EXISTS (SELECT 1 FROM crm_booking_schedule s WHERE s.booking_id=b.id AND s.due_date <= ${IST_TODAY} + 7)`);
     const out: any[] = [];
     for (const b of bs) for (const s of await scheduleOf(this.db.pool, b.id)) if (['due', 'overdue', 'part'].includes(s.state) || (s.state === 'upcoming' && s.due_date)) out.push({ ...b, schedule_id: s.id, stage: s.stage, amount: s.amount, balance: s.balance, due_date: s.due_date, state: s.state, late_days: s.late_days });
     return out.sort((a, b) => b.late_days - a.late_days || String(a.due_date).localeCompare(String(b.due_date)));

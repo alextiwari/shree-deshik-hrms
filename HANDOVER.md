@@ -108,3 +108,7 @@ Android screens: `android-app/lib/screens/` (`home.dart` punch flow, `shree.dart
 - WhatsApp kit: admin page Sales CRM → WhatsApp kit (setting `crm_wa_kit`: greeting with {name} {project} {agent}, per project brochure/plan/photo/location ticks, extra files (upload kind 'extra'), links, note). Phone: GET crm/leads/:id/wa-kit → tick → wa.me with text.
 - Customer links: public/crm/f/<fileId>.<hmac> (HMAC with JWT_SECRET) – only project files that are used by a project or listed in the kit.
 - Not done (needs phone/call-log permission): automatic notification when a call ends while the app is closed.
+
+## Bookings from Excel + payment follow-ups (migration 020)
+- Bookings & buyers → "Import from Excel" (POST crm/bookings/import, multipart file + project_id + dry_run). Reads the sheet whose header row has a column starting UNIT/FLAT/SHOP and one starting CUSTOMER/BUYER. Booked rows (name not blank/NA/Available) → booking with price = TOTAL PENDING (price_pending_only=true), one schedule row "Pending as per Excel (date)" due today, plan "Opening balance (Excel)", loan amount parsed ("15 lacs"), remarks into note + first follow-up. Missing units are created. Already-booked units skipped. Comments in openpyxl-made files are stripped before ExcelJS reads them (cleanXlsx).
+- Payment follow-up: crm_booking_followups + crm_bookings.pay_followup_at; POST crm/bookings/:id/followup {note, next_at}. Dues page shows last remark, next date, "N units" badge, filters "Follow-up due" and "Buyers with 2+ units".

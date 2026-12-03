@@ -34,11 +34,12 @@ import { MaterialsController } from './modules/materials';
 import { UpdatesController } from './modules/updates';
 import { CrmController, CrmCore, CrmPublicController } from './modules/crm';
 import { CrmDaily, CrmPostSalesController, PortalController } from './modules/crm-portal';
+import { CrmBookingImportController } from './modules/crm-import';
 import { CrmPlanController, WaKitController } from './modules/crm-plan';
 import { ShreeAi, ShreeAiController } from './modules/shree-ai';
 
 @Module({
-  controllers: [AuthController, MastersController, EmployeesController, AttendanceController, LeaveController, LeaveReportsController, PayrollController, ExpensesController, AssetsController, StudioController, WorkController, DashboardController, WhatsAppController, MaterialsController, UpdatesController, SecurityController, TasksController, TeamController, FrontDeskController, AssistantController, SelfServiceController, OperationsController, PeopleController, CrmController, CrmPublicController, CrmPostSalesController, PortalController, CrmPlanController, WaKitController, ShreeAiController],
+  controllers: [AuthController, MastersController, EmployeesController, AttendanceController, LeaveController, LeaveReportsController, PayrollController, ExpensesController, AssetsController, StudioController, WorkController, DashboardController, WhatsAppController, MaterialsController, UpdatesController, SecurityController, TasksController, TeamController, FrontDeskController, AssistantController, SelfServiceController, OperationsController, PeopleController, CrmController, CrmPublicController, CrmPostSalesController, PortalController, CrmPlanController, WaKitController, CrmBookingImportController, ShreeAiController],
   providers: [ShreeAi, Db, Audit, Files, Live, Notify, Approvals, Calc, LeaveEngine, WhatsAppReport, CrmCore, CrmDaily, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ErrorFilter }],
 })
 export class AppModule {}

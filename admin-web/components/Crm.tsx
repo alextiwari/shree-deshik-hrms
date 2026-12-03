@@ -367,13 +367,30 @@ function InventorySetup({ onClose }: { onClose: () => void }) {
   </Modal>;
 }
 
+function BookingImport({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const P = useLoad<any[]>('/crm/all-projects'); const toast = useToast(); const [pid, setPid] = useState(''); const [file, setFile] = useState<File | null>(null); const [pv, setPv] = useState<any>(null); const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState(false);
+  const run = async (dry: boolean) => { if (!pid || !file) return; setErr(null); setBusy(true); try { const r = await upload('/crm/bookings/import', file, { project_id: pid, dry_run: String(dry) }); if (dry) setPv(r); else { toast(`${r.booked} bookings added to ${r.project}`); onDone(); } } catch (e) { setErr(e); } finally { setBusy(false); } };
+  const ACT: Record<string, string> = { book: 'b-green', 'new unit + book': 'b-green', skip: 'b-red', available: 'b-navy', 'new unit (available)': 'b-navy' };
+  return <Modal title="Bookings from your Excel register" size="xl" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Close</button>{pv ? <button className="btn primary" disabled={busy || !pv.will_book} onClick={() => run(false)}>{busy ? 'Adding…' : `Add ${pv.will_book} bookings`}</button> : <button className="btn primary" disabled={busy || !pid || !file} onClick={() => run(true)}>{busy ? 'Reading…' : 'Check the file'}</button>}</>}>
+    <ErrorBox e={err} />
+    <p className="small muted" style={{ marginTop: 0 }}>Use the unit-wise sheet with columns <b>Unit no., Customer name, Contact no., Total pending</b> (Floor, Type, Carpet, Saleable, Loan amount, Bank and Remarks are read too). For now each booking's price = the <b>pending amount</b>, due today, so it shows in Dues & demands for follow-up. Enter the real agreement value and past payments later. Units not yet in the software are created.</p>
+    <div className="form"><div className="fld"><label>Project *</label><select value={pid} onChange={e => { setPid(e.target.value); setPv(null); }}><option value="">Choose…</option>{(P.data ?? []).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+      <div className="fld"><label>Excel file *</label><input type="file" accept=".xlsx" onChange={e => { setFile(e.target.files?.[0] ?? null); setPv(null); }} /></div></div>
+    {pv && <><div className="pl-note mt"><b>{pv.will_book}</b> bookings will be added (total pending {inr(pv.total_pending)}) · {pv.available} units stay available · <b style={{ color: pv.skipped ? 'var(--c-danger)' : undefined }}>{pv.skipped} skipped</b> · sheet "{pv.sheet}"</div>
+      <div style={{ maxHeight: 360, overflow: 'auto', marginTop: 10 }}><table className="tbl"><thead><tr><th>Unit</th><th>Customer</th><th>Mobile</th><th>Pending</th><th>What happens</th><th>Remark</th></tr></thead><tbody>
+        {pv.rows.filter((r: any) => !r.action.includes('available')).map((r: any, i: number) => <tr key={i}><td><b>{r.unit}</b></td><td>{r.name}</td><td>{r.phone}</td><td>{r.pending ? inr(r.pending) : '—'}</td><td><Badge c={ACT[r.action] ?? 'b-navy'}>{r.action}</Badge>{r.why && <div className="small" style={{ color: 'var(--c-danger)' }}>{r.why}</div>}</td><td className="small muted">{r.remark}</td></tr>)}</tbody></table></div></>}
+  </Modal>;
+}
+
 export function CrmBookings() {
   const B = useLoad<any[]>('/crm/bookings'); const [id, setId] = useState<number | null>(null); const rows = B.data ?? [];
   const net = rows.reduce((s, b) => s + b.net, 0), rec = rows.reduce((s, b) => s + b.received, 0);
-  return <><PageHead title="Bookings & buyers" sub="Every buyer's price, payments and balance. Accounts records payments; the sales person sees his own buyers." />
+  const [imp, setImp] = useState(false); const { can } = useApp(); const canImp = can("crm.bookings");
+  return <><PageHead title="Bookings & buyers" sub="Every buyer's price, payments and balance. Accounts records payments; the sales person sees his own buyers.">{canImp && <button className="btn" onClick={() => setImp(true)}><I.FileSpreadsheet size={15} />Import from Excel</button>}</PageHead>
+    {imp && <BookingImport onClose={() => setImp(false)} onDone={() => { setImp(false); B.reload(); }} />}
     <div className="grid g3 mb"><Stat icon={<I.BadgeCheck size={18} />} label="Active bookings" value={rows.length} /><Stat icon={<I.IndianRupee size={18} />} label="Sale value" value={cr(net)} color="#E4773C" /><Stat icon={<I.Wallet size={18} />} label="Received" value={cr(rec)} sub={`Balance ${cr(net - rec)}`} color="var(--c-success)" /></div>
     <div className="card"><DataTable rows={B.data} loading={B.loading} exportName="bookings" onRow={r => setId(r.id)} cols={[{ key: 'id', label: '#', num: true }, { key: 'buyer_name', label: 'Buyer', render: r => <div><b>{r.buyer_name}</b><div className="small muted">{r.phone}</div></div> }, { key: 'project', label: 'Unit', render: r => `${r.project} · ${r.unit}` },
-      { key: 'booked_on', label: 'Booked', render: r => fmtDate(r.booked_on) }, { key: 'net', label: 'Net price', num: true, render: r => cr(r.net) }, { key: 'received', label: 'Received', num: true, render: r => cr(r.received) },
+      { key: 'booked_on', label: 'Booked', render: r => fmtDate(r.booked_on) }, { key: 'net', label: 'Net price', num: true, render: r => r.price_pending_only ? <span title="Imported from Excel – this is only the pending amount. Enter the real agreement value.">{cr(r.net)} <Badge c="b-amber">pending only</Badge></span> : cr(r.net) }, { key: 'received', label: 'Received', num: true, render: r => cr(r.received) },
       { key: 'bal', label: 'Balance', num: true, render: r => <b style={{ color: r.net - r.received > 0 ? 'var(--c-warning)' : 'var(--c-success)' }}>{cr(r.net - r.received)}</b> }, { key: 'owner_name', label: 'Sales person' }, { key: 'loan_bank', label: 'Loan', render: r => r.loan_bank ? `${r.loan_bank} · ${(r.loan_status ?? '').replace('_', ' ')}` : '—' }]} /></div>
     {id && <BookingModal id={id} onClose={() => setId(null)} onChanged={B.reload} />}</>;
 }
