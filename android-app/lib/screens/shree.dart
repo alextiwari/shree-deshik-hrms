@@ -63,7 +63,7 @@ class _BubbleState extends State<ShreeBubble> with SingleTickerProviderStateMixi
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) HelloShree.init(context, widget.goTab); }); }
   @override void dispose() { pulse.dispose(); super.dispose(); }
   @override Widget build(BuildContext c) => LayoutBuilder(builder: (c, box) {
-    const s = 62.0; final w = box.maxWidth, h = box.maxHeight; final p = pos ?? Offset(w - s - 14, h - s - 96);
+    const s = 48.0; final w = box.maxWidth, h = box.maxHeight; final p = pos ?? Offset(w - s - 14, h - s - 96);
     final x = p.dx.clamp(6.0, w - s - 6), y = p.dy.clamp(40.0, h - s - 84);
     return Stack(children: [Positioned(left: x, top: y, child: GestureDetector(
       onPanUpdate: (d) => setState(() => pos = Offset(x + d.delta.dx, y + d.delta.dy)),
@@ -72,10 +72,10 @@ class _BubbleState extends State<ShreeBubble> with SingleTickerProviderStateMixi
       onLongPress: () async { await HelloShree.toggle(); if (c.mounted) toast(c, HelloShree.on.value ? L.t('"Hello Shree" चालू – अब "Hello Shree" बोलिए') : L.t('"Hello Shree" बंद')); },
       child: ValueListenableBuilder<bool>(valueListenable: HelloShree.on, builder: (_, on, __) => ValueListenableBuilder<bool>(valueListenable: HelloShree.hearing, builder: (_, hear, __) => AnimatedBuilder(animation: pulse, builder: (_, __) {
         final k = hear ? pulse.value : 0.0;
-        return Container(width: s, height: s, decoration: BoxDecoration(shape: BoxShape.circle, gradient: const RadialGradient(center: Alignment(-.35, -.4), colors: [Color(0xFFFFB36B), Color(0xFFE06A37), Color(0xFF9A3B12)], stops: [0, .5, 1]),
-            border: Border.all(color: Colors.white70, width: 2), boxShadow: [BoxShadow(color: const Color(0xFFE06A37).withValues(alpha: .45), blurRadius: 14 + 10 * k, spreadRadius: 1 + 6 * k)]),
-          child: Stack(alignment: Alignment.center, children: [const Text('श्री', style: TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w900, height: 1.1)),
-            if (on) Positioned(right: 4, top: 4, child: Container(width: 12, height: 12, decoration: BoxDecoration(color: hear ? const Color(0xFF2FBF71) : Colors.blueGrey, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2))))])); })))))]);
+        return Container(width: s, height: s, decoration: BoxDecoration(shape: BoxShape.circle, gradient: const RadialGradient(center: Alignment(-.35, -.45), colors: [Color(0xFFFFF4E8), Color(0xFFFFD9B5), Color(0xFFFFB27A)], stops: [0, .55, 1]),
+            border: Border.all(color: Colors.white, width: 1.5), boxShadow: [BoxShadow(color: const Color(0xFFE06A37).withValues(alpha: .22 + .2 * k), blurRadius: 8 + 10 * k, spreadRadius: 4 * k)]),
+          child: Stack(alignment: Alignment.center, children: [const Text('श्री', style: TextStyle(color: Color(0xFFC2541F), fontSize: 18, fontWeight: FontWeight.w900, height: 1.1)),
+            if (on) Positioned(right: 2, top: 2, child: Container(width: 10, height: 10, decoration: BoxDecoration(color: hear ? const Color(0xFF2FBF71) : Colors.blueGrey, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2))))])); })))))]);
   });
 }
 

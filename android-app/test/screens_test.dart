@@ -107,7 +107,7 @@ void main() {
       if (tag.isEmpty) {
         await shot(t, const Shell(), '5_home_dark', br: Brightness.dark);
         for (final (i, n) in [(1, '6_attendance'), (2, '7_leave'), (3, '8_money'), (4, '9_me')]) {
-          await shot(t, const Shell(), n, then: () async { await t.tap(find.byType(NavigationDestination).at(i)); await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); });
+          await shot(t, const Shell(), n, then: () async { await t.tap(find.byKey(ValueKey('nav_$i'))); await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); });
         }
       }
     });
@@ -115,7 +115,7 @@ void main() {
   testWidgets('admin section', (t) async {
     t.view.physicalSize = const Size(390, 844) * 3; t.view.devicePixelRatio = 3; addTearDown(t.view.reset);
     mePerms = ['*'];
-    for (final (i, n) in [(5, '11_admin')]) { await shot(t, const Shell(), n, then: () async { await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); await t.pump(); await t.tap(find.byType(NavigationDestination).at(i)); await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); }); }
+    for (final (i, n) in [(5, '11_admin')]) { await shot(t, const Shell(), n, then: () async { await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); await t.pump(); await t.tap(find.byKey(ValueKey('nav_$i'))); await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); }); }
     await shot(t, Builder(builder: (_) => const MaterialsPageHost()), '12_material_stock');
     await shot(t, Builder(builder: (_) => const ApprovalsPage()), '13_approvals');
     await shot(t, Builder(builder: (_) => PeopleListHost()), '14_present_list');

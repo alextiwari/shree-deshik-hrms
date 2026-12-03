@@ -16,6 +16,7 @@ import 'mydetails.dart';
 import 'crm.dart';
 import 'crm_portal.dart';
 import 'common.dart';
+import '../core/theme.dart';
 
 class Shell extends StatefulWidget { const Shell({super.key}); @override State<Shell> createState() => ShellState(); }
 class ShellState extends State<Shell> with WidgetsBindingObserver {
@@ -29,7 +30,7 @@ class ShellState extends State<Shell> with WidgetsBindingObserver {
   @override void didChangeAppLifecycleState(AppLifecycleState st) { if (st == AppLifecycleState.paused) { AppLock.paused(); HelloShree.background(true); } if (st == AppLifecycleState.resumed) HelloShree.background(false);
     if (st == AppLifecycleState.resumed && mounted) { AppLock.resumed(context); Updater.check(context); Urgent.check(context); Celebration.check(context); LeaveNews.check(context); } }
   @override void initState() { super.initState(); L.lang.addListener(_lang); WidgetsBinding.instance.addObserver(this); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) Future.delayed(const Duration(seconds: 2), () { if (mounted) { Updater.check(context); Urgent.check(context); LeaveNews.check(context); } }); }); _urgent = Timer.periodic(const Duration(minutes: 1), (_) { if (mounted) { Urgent.check(context); LeaveNews.check(context); } });
-    Api.I.get('/auth/me').then((m) { if (mounted) setState(() { perms = List.from(m['permissions'] ?? []); myPerms = List<String>.from(perms.map((x) => '$x')); role = '${m['role'] ?? ''}'; meReady = true; }); }).catchError((_) { if (mounted) setState(() => meReady = true); }); }
+    Api.I.get('/auth/me').then((m) { if (mounted) setState(() { perms = List.from(m['permissions'] ?? []); myPerms = List<String>.from(perms.map((x) => '$x')); role = '${m['role'] ?? ''}'; myRoles = ['${m['role'] ?? ''}', ...List.from(m['extra_roles'] ?? []).map((x) => '$x')]; meReady = true; }); }).catchError((_) { if (mounted) setState(() => meReady = true); }); }
   void go(int tab, [String? s]) => setState(() { i = tab; sub = s; });
   @override Widget build(BuildContext c) {
     // channel partners and buyers (mobile-number logins) get their own app, not the employee app
@@ -38,13 +39,31 @@ class ShellState extends State<Shell> with WidgetsBindingObserver {
     if (!meReady) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     final pages = [owner ? OwnerHome(go: go) : HomeScreen(go: go), AttendanceScreen(start: i == 1 ? sub : null), LeaveScreen(start: i == 2 ? sub : null, perms: perms), MoneyScreen(start: i == 3 ? sub : null), MoreScreen(start: i == 4 ? sub : null), if (showAdmin) AdminScreen(perms: perms), if (showCrm) CrmScreen(perms: perms)];
     return Scaffold(body: Stack(children: [IndexedStack(index: i.clamp(0, pages.length - 1), children: pages), ShreeBubble(goTab: go)]),
-      bottomNavigationBar: NavigationBar(selectedIndex: i.clamp(0, pages.length - 1), onDestinationSelected: (x) => go(x), labelBehavior: pages.length > 5 ? NavigationDestinationLabelBehavior.onlyShowSelected : NavigationDestinationLabelBehavior.alwaysShow, destinations: [
-        NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: L.t('Home')),
-        NavigationDestination(icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month), label: L.t('Attendance')),
-        NavigationDestination(icon: Icon(Icons.flight_takeoff), label: L.t('Leave')),
-        NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet), label: L.t('Money')),
-        NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: L.t('Me')),
-        if (showAdmin) NavigationDestination(icon: Icon(Icons.admin_panel_settings_outlined), selectedIcon: Icon(Icons.admin_panel_settings), label: L.t('Admin')),
-        if (showCrm) NavigationDestination(icon: Icon(Icons.trending_up), selectedIcon: Icon(Icons.trending_up_rounded), label: L.t('Sales'))]));
+      bottomNavigationBar: _BottomBar(index: i.clamp(0, pages.length - 1), onTap: go, items: [
+        (Icons.home_outlined, Icons.home_rounded, L.t('Home')),
+        (Icons.calendar_month_outlined, Icons.calendar_month, L.t('Attendance')),
+        (Icons.flight_takeoff, Icons.flight_takeoff, L.t('Leave')),
+        (Icons.account_balance_wallet_outlined, Icons.account_balance_wallet, L.t('Money')),
+        (Icons.person_outline, Icons.person, L.t('Me')),
+        if (showAdmin) (Icons.admin_panel_settings_outlined, Icons.admin_panel_settings, L.t('Admin')),
+        if (showCrm) (Icons.trending_up, Icons.trending_up_rounded, L.t('Sales'))]));
+  }
+}
+
+
+/// Bottom menu: every item always shows its name on ONE line (the name shrinks to fit, never wraps or disappears).
+class _BottomBar extends StatelessWidget {
+  final int index; final void Function(int) onTap; final List<(IconData, IconData, String)> items;
+  const _BottomBar({required this.index, required this.onTap, required this.items});
+  @override Widget build(BuildContext c) {
+    final cs = Theme.of(c).colorScheme; final on = Brand.orange; final off = cs.onSurface.withValues(alpha: .62);
+    return Material(color: Theme.of(c).navigationBarTheme.backgroundColor ?? cs.surfaceContainer, elevation: 6, child: SafeArea(top: false, child: SizedBox(height: 64, child: Row(children: [
+      for (var k = 0; k < items.length; k++) Expanded(child: InkWell(key: ValueKey('nav_$k'), onTap: () => onTap(k), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        AnimatedContainer(duration: const Duration(milliseconds: 200), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          decoration: BoxDecoration(color: k == index ? on.withValues(alpha: .16) : Colors.transparent, borderRadius: BorderRadius.circular(14)),
+          child: Icon(k == index ? items[k].$2 : items[k].$1, size: 22, color: k == index ? on : off)),
+        const SizedBox(height: 3),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: FittedBox(fit: BoxFit.scaleDown, child: Text(items[k].$3, maxLines: 1, softWrap: false,
+          style: TextStyle(fontSize: 11, fontWeight: k == index ? FontWeight.w800 : FontWeight.w600, color: k == index ? on : off))))])))]))));
   }
 }

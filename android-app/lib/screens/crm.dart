@@ -166,7 +166,7 @@ class LeadCard extends StatelessWidget {
           const SizedBox(width: 8),
           FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFF2994A), padding: const EdgeInsets.symmetric(horizontal: 12), minimumSize: const Size(0, 34)), onPressed: () async { if (await followUpSheet(c, l) == true) onChanged(); }, child: Text(L.t('Add New'), style: const TextStyle(fontSize: 12))),
           const Spacer(),
-          SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF1D5FE8)), onPressed: () => callNo('${l['phone']}'), icon: const Icon(Icons.call, color: Colors.white))),
+          SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF25D366)), onPressed: () => waNo('${l['phone']}'), icon: const Icon(Icons.whatsapp, color: Colors.white))), const SizedBox(width: 6), SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF1D5FE8)), onPressed: () => callNo('${l['phone']}'), icon: const Icon(Icons.call, color: Colors.white))),
         ]),
       ]))));
   }
@@ -210,7 +210,7 @@ class _LeadS extends State<LeadPage> {
       const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
         act(Icons.call, 'Call', const Color(0xFF1D5FE8), () async { await callNo('${l['phone']}'); if (c.mounted) await outcome(c, l); }),
-        act(Icons.chat, 'WhatsApp', Brand.ok, () => waNo('${l['phone']}', 'Namaste ${'${l['name']}'.split(' ').first} ji, Shree Deshik Infra se.')),
+        act(Icons.whatsapp, 'WhatsApp', const Color(0xFF25D366), () => waNo('${l['phone']}', 'Namaste ${'${l['name']}'.split(' ').first} ji, Shree Deshik Infra se.')),
         act(Icons.edit_note, 'Follow-up', Brand.orange, () async { if (await followUpSheet(c, l) == true) setState(() => k++); }),
         act(Icons.location_on_outlined, 'Site visit', Brand.blue, () async { await open(c, VisitFormPage(lead: l)); setState(() => k++); }),
         if ('${l['status']}' != 'booked') act(Icons.verified_outlined, 'Book', Brand.ok, () async { await open(c, InventoryPage(bookFor: l)); setState(() => k++); }),
@@ -351,7 +351,7 @@ class _VisitsS extends State<VisitsPage> {
           Row(children: [Expanded(child: InkWell(onTap: () async { await open(c, LeadPage(id: v['lead_id'])); setState(() => k++); }, child: Text('${v['lead_name']}'.toUpperCase(), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)))), stChip('${v['status']}')]),
           const SizedBox(height: 4),
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [Expanded(child: Text('${L.t('Phone')}: ${v['phone']}\n${L.t('Date')}: ${dts(v['visit_at'])}\n${L.t('Visited by')}: ${v['by_name'] ?? '—'}\n${L.t('Source')}: ${v['source']}\n${L.t('Project')}: ${v['project'] ?? '—'}${v['remark'] != null ? '\n${v['remark']}' : ''}', style: const TextStyle(height: 1.45))),
-            SizedBox(width: 48, height: 48, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF1D5FE8)), onPressed: () => callNo('${v['phone']}'), icon: const Icon(Icons.call, color: Colors.white)))]),
+            SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF25D366)), onPressed: () => waNo('${v['phone']}'), icon: const Icon(Icons.whatsapp, color: Colors.white))), const SizedBox(width: 6), SizedBox(width: 48, height: 48, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF1D5FE8)), onPressed: () => callNo('${v['phone']}'), icon: const Icon(Icons.call, color: Colors.white)))]),
           if (v['status'] == 'scheduled') Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 8, children: [
             for (final e in {'done_good': 'Visit done ✓', 'warm': 'Warm', 'cold': 'Cold', 'not_interested': 'Not interested'}.entries) OutlinedButton(onPressed: () async {
               final r = await askReason(c, title: L.t(e.value), hint: L.t('What did the customer say?'), icon: Icons.location_on_outlined, required: false); if (r == null || !c.mounted) return;

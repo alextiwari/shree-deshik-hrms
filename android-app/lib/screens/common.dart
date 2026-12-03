@@ -12,6 +12,9 @@ String inr(dynamic v) => v == null ? '—' : _inr.format(num.tryParse(v.toString
 String dmy(dynamic d) => d == null ? '—' : DateFormat('d MMM yyyy').format(DateTime.parse(d.toString()));
 /// The logged-in person's rights (main role + extra roles), filled by the Shell after /auth/me.
 List<String> myPerms = [];
+List<String> myRoles = [];
+/// Site work only for people whose (main or extra) role is a site role, e.g. Site Manager / Site Supervisor / Site Engineer.
+bool get isSiteRole => myRoles.any((r) => r.toLowerCase().contains('site'));
 bool canDo(List<String> any) => myPerms.contains('*') || any.any(myPerms.contains);
 String hhmm(dynamic d) => d == null ? '—' : DateFormat('hh:mm a').format(DateTime.parse(d.toString()).toLocal());
 String ymd(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
