@@ -103,6 +103,7 @@ class _CrmHome extends State<CrmScreen> {
           IconButton(tooltip: L.t('Search'), color: Colors.white, icon: const Icon(Icons.search), onPressed: () async { await open(c, const LeadsPage(tab: '')); refresh(); })])),
       Expanded(child: Loader<Map>(key: ValueKey(k), load: () async => Map.from(await Api.I.get('/crm/dashboard')), builder: (c, d, reload) => ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 90), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (has('crm.telecall')) Padding(padding: const EdgeInsets.only(top: 6), child: FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Brand.orange, padding: const EdgeInsets.symmetric(vertical: 14)), onPressed: () async { await open(c, const TelecallPage()); refresh(); }, icon: const Icon(Icons.headset_mic), label: Text(L.t('Start calling')))),
+        if (has('crm.receipts') || has('crm.leads.all')) Padding(padding: const EdgeInsets.only(top: 8), child: OutlinedButton.icon(style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 13), foregroundColor: const Color(0xFFC2541F), side: const BorderSide(color: Color(0xFFE06A37))), onPressed: () async { await open(c, const DuesPage()); refresh(); }, icon: const Icon(Icons.currency_rupee), label: Text(L.t('Payment dues & follow-up')))),
         const SizedBox(height: 10),
         Row(children: [for (final x in [[Icons.auto_awesome, const Color(0xFFE06A37), d['leads']['fresh'], 'Fresh Leads', const LeadsPage(tab: '', status: 'new')], [Icons.chat_outlined, const Color(0xFF2F6FD0), d['leads']['followups_today'], 'Follow-up', const LeadsPage(tab: 'today')], [Icons.location_on_outlined, const Color(0xFF22B06B), d['visits']['today'], 'Site Visit', const VisitsPage(tab: 'today')], [Icons.verified_outlined, const Color(0xFF8E44AD), d['bookings']?['bookings'] ?? 0, 'Bookings', has('crm.bookings') || has('crm.receipts') ? const BookingsPage() : const InventoryPage()]])
           Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: InkWell(borderRadius: BorderRadius.circular(16), onTap: () async { await open(c, x[4] as Widget); refresh(); }, child: Container(padding: const EdgeInsets.fromLTRB(10, 10, 8, 10), decoration: BoxDecoration(color: (x[1] as Color).withValues(alpha: .10), borderRadius: BorderRadius.circular(16), border: Border.all(color: (x[1] as Color).withValues(alpha: .25))),
@@ -590,4 +591,56 @@ Future<void> waKitSheet(BuildContext context, Map l) async {
         try { await Api.I.post('/crm/leads/${l['id']}/note', {'text': 'WhatsApp sent: ${[for (final x in items) if (x['checked'] == true) x['label']].join(', ')}'}); } catch (_) {}
         if (s.mounted) Navigator.pop(s); }, icon: waIcon(size: 20), label: Text(L.t('Send'))))]),
   ]))))));
+}
+
+
+/* ======================================================================== buyers' pending payments: call, remark, next date */
+class DuesPage extends StatefulWidget { const DuesPage({super.key}); @override State<DuesPage> createState() => _DuesPageState(); }
+class _DuesPageState extends State<DuesPage> {
+  int k = 0; String f = '';
+  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('Payment dues & follow-up'))),
+    body: Loader<List>(key: ValueKey(k), load: () async => List.from(await Api.I.get('/crm/dues')), builder: (c, all, reload) {
+      final now = DateTime.now(); final endToday = DateTime(now.year, now.month, now.day, 23, 59);
+      bool due(Map r) { final t = DateTime.tryParse('${r['pay_followup_at'] ?? ''}'); return t != null && t.toLocal().isBefore(endToday); }
+      final rows = all.where((r) => f == '' || (f == 'today' && due(r)) || (f == 'multi' && (r['units_of_buyer'] ?? 1) > 1)).toList();
+      final total = rows.fold<num>(0, (a, r) => a + (num.tryParse('${r['balance']}') ?? 0));
+      return RefreshIndicator(onRefresh: () async => setState(() => k++), child: ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 30), children: [
+        Wrap(spacing: 6, children: [for (final e in {'': 'All', 'today': '${L.t('Follow-up due')} (${all.where(due).length})', 'multi': L.t('2+ units')}.entries) ChoiceChip(label: Text(e.value), selected: f == e.key, onSelected: (_) => setState(() => f = e.key))]),
+        Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text('${rows.length} · ${L.t('Balance')} ${crs(total)}', style: const TextStyle(fontWeight: FontWeight.w800))),
+        if (rows.isEmpty) Padding(padding: const EdgeInsets.all(30), child: Center(child: Text(L.t('Nothing here')))),
+        for (final r in rows) Card(margin: const EdgeInsets.only(bottom: 10), child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [Avatar(name: '${r['buyer_name']}', size: 40), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [Flexible(child: Text('${r['buyer_name']}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5))), if ((r['units_of_buyer'] ?? 1) > 1) Container(margin: const EdgeInsets.only(left: 6), padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2), decoration: BoxDecoration(color: Brand.blue.withValues(alpha: .14), borderRadius: BorderRadius.circular(8)), child: Text('${r['units_of_buyer']} ${L.t('units')}', style: TextStyle(fontSize: 11, color: Brand.blue, fontWeight: FontWeight.w800)))]),
+            Text('${r['project']} · ${r['unit']}', style: TextStyle(fontSize: 12.5, color: Theme.of(c).colorScheme.onSurfaceVariant))])),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [Text(crs(r['balance']), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Color(0xFFC2541F))), if ((r['late_days'] ?? 0) > 0) Text('${r['late_days']} ${L.t('days late')}', style: TextStyle(fontSize: 11, color: Brand.err))])]),
+          if (r['last_note'] != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('💬 ${r['last_note']}', maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13))),
+          if (r['pay_followup_at'] != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('⏰ ${L.t('Next')}: ${DateFormat('d MMM, hh:mm a').format(DateTime.parse('${r['pay_followup_at']}').toLocal())}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: due(r) ? Brand.err : null))),
+          const SizedBox(height: 8),
+          Row(children: [
+            SizedBox(width: 40, height: 40, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF25D366)), onPressed: () => waNo('${r['phone']}', 'Namaste ${'${r['buyer_name']}'.split(' ').first} ji, Shree Deshik Infra – ${r['project']} unit ${r['unit']}: ₹${NumberFormat.decimalPattern('en_IN').format((num.tryParse('${r['balance']}') ?? 0).round())} pending hai. Kripya jaldi payment karein. Dhanyavaad.'), icon: waIcon(size: 20))),
+            const SizedBox(width: 6),
+            SizedBox(width: 40, height: 40, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF1D5FE8)), onPressed: () async { final sec = await callAndWait('${r['phone']}'); if (c.mounted && await payFollowUpSheet(c, r, sec: sec) == true) setState(() => k++); }, icon: const Icon(Icons.call, color: Colors.white, size: 20))),
+            const Spacer(),
+            FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Brand.orange), onPressed: () async { if (await payFollowUpSheet(c, r) == true) setState(() => k++); }, icon: const Icon(Icons.edit_note, size: 18), label: Text(L.t('Follow-up')))]),
+        ])))]));
+    }));
+}
+
+/// What the buyer said about the payment + when to call next.
+Future<bool?> payFollowUpSheet(BuildContext context, Map r, {int? sec}) {
+  final note = TextEditingController(); DateTime next = DateTime.now().add(const Duration(days: 3)); next = DateTime(next.year, next.month, next.day, 11); String? err; var busy = false;
+  return showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (s) => StatefulBuilder(builder: (s, set) => SafeArea(child: Padding(padding: EdgeInsets.fromLTRB(18, 8, 18, MediaQuery.of(s).viewInsets.bottom + 16), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    Text('${r['buyer_name']} · ${r['unit']}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+    Text('${L.t('Balance')} ${crs(r['balance'])}${sec != null ? ' · ${L.t('Call over')} ${sec ~/ 60} min' : ''}', style: TextStyle(color: Theme.of(s).colorScheme.onSurfaceVariant)),
+    const SizedBox(height: 10),
+    Wrap(spacing: 6, runSpacing: 6, children: [for (final t in ['Will pay this week', 'Loan in process', 'Documents pending', 'Not reachable', 'Asked to call later']) ActionChip(label: Text(L.t(t)), onPressed: () => set(() => note.text = note.text.isEmpty ? L.t(t) : '${note.text}, ${L.t(t)}'))]),
+    const SizedBox(height: 8),
+    TextField(controller: note, maxLines: 3, decoration: InputDecoration(labelText: '${L.t('What did the buyer say?')} *', errorText: err, suffixIcon: MicButton(controller: note))),
+    ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.event), title: Text(L.t('Next Followup Date')), subtitle: Text(DateFormat('d MMM yyyy, hh:mm a').format(next)), onTap: () async { final d = await pickDateTime(s, initial: next); if (d != null) set(() => next = d); }),
+    FilledButton(onPressed: busy ? null : () async {
+      if (note.text.trim().isEmpty) { set(() => err = L.t('Write what the customer said')); return; }
+      set(() => busy = true);
+      try { await Api.I.post('/crm/bookings/${r['id']}/followup', {'note': note.text.trim(), 'next_at': next.toUtc().toIso8601String()}); if (s.mounted) { Navigator.pop(s, true); toast(context, L.t('Follow-up saved – reminder set')); } }
+      catch (e) { set(() { busy = false; err = e.toString(); }); } }, child: Text(L.t('Save'))),
+  ])))));
 }

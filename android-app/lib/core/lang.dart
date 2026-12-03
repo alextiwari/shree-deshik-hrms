@@ -19,6 +19,15 @@ class L {
   /// English text used across the screens → Hindi / Gujarati.
   static const Map<String, Map<String, String>> _e = {
     // ---- Sales CRM
+    "Payment dues & follow-up": {'hi': "पेमेंट बाकी और फॉलो-अप", 'gu': "પેમેન્ટ બાકી અને ફોલો-અપ"},
+    "Follow-up due": {'hi': "आज फॉलो-अप", 'gu': "આજે ફોલો-અપ"},
+    "2+ units": {'hi': "2+ यूनिट वाले", 'gu': "2+ યુનિટ વાળા"},
+    "What did the buyer say?": {'hi': "ग्राहक ने क्या कहा?", 'gu': "ગ્રાહકે શું કહ્યું?"},
+    "Will pay this week": {'hi': "इस हफ़्ते देगा", 'gu': "આ અઠવાડિયે આપશે"},
+    "Loan in process": {'hi': "लोन प्रोसेस में", 'gu': "લોન પ્રોસેસમાં"},
+    "Documents pending": {'hi': "डॉक्यूमेंट बाकी", 'gu': "ડોક્યુમેન્ટ બાકી"},
+    "Asked to call later": {'hi': "बाद में कॉल करने को कहा", 'gu': "પછી કૉલ કરવા કહ્યું"},
+    "days late": {'hi': "दिन देर", 'gu': "દિવસ મોડું"},
     "Call over": {'hi': "कॉल ख़त्म", 'gu': "કૉલ પૂરો"},
     "Site visit (optional)": {'hi': "साइट विज़िट (ज़रूरी नहीं)", 'gu': "સાઇટ વિઝિટ (જરૂરી નથી)"},
     "Tap to fix date & time": {'hi': "तारीख़ और समय चुनें", 'gu': "તારીખ અને સમય પસંદ કરો"},
