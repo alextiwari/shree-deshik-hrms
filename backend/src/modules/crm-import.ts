@@ -4,9 +4,9 @@ import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { Db } from '../core/db';
 import { Audit } from '../core/audit';
-import { AuthUser, Perm, User } from '../core/auth';
+import { AuthUser, Perm, User, can } from '../core/auth';
 import { idParam, pick } from '../core/validate';
-import { phone10 } from './crm-lib';
+import { phone10, priceChange } from './crm-lib';
 import { applyCharges } from './crm-charges';
 
 /**
@@ -129,9 +129,11 @@ export class CrmBookingImportController {
         const note = /book|sold/.test(st) && !cur?.booked ? 'status "booked" needs a booking – add it in Bookings (or Import bookings)' : undefined;
         out.push({ row: r, unit: label, ...v, action: cur ? 'update' : 'add', note });
         if (dry) continue;
-        const ks = ['category', 'config', 'block', 'floor', 'carpet_sqft', 'saleable_sqft', 'area_sqft', 'rate', 'facing'].filter(k => (v as any)[k] != null);
+        const direct = can(u, 'crm.price.approve');
+        const ks = ['category', 'config', 'block', 'floor', 'carpet_sqft', 'saleable_sqft', 'area_sqft', 'rate', 'facing'].filter(k => (v as any)[k] != null && (k !== 'rate' || direct));
         if (cur) { const sets = ks.map((k, i) => `"${k}"=$${i + 2}`); if (v.status && !cur.booked) sets.push(`status='${v.status}'`); if (sets.length) await cx.query(`UPDATE crm_units SET ${sets.join(',')}, updated_at=now() WHERE id=$1`, [cur.id, ...ks.map(k => (v as any)[k])]); updated++; }
         else { await cx.query(`INSERT INTO crm_units(project_id, label, status${ks.map(k => `,"${k}"`).join('')}) VALUES ($1,$2,$3${ks.map((_, i) => `,$${i + 4}`).join('')})`, [p.id, label, v.status ?? 'available', ...ks.map(k => (v as any)[k])]); added++; }
+        if (!direct && v.rate != null) { const uid = cur?.id ?? (await cx.query('SELECT id FROM crm_units WHERE project_id=$1 AND lower(label)=lower($2)', [p.id, label])).rows[0].id; const old = cur ? (await cx.query('SELECT rate FROM crm_units WHERE id=$1', [uid])).rows[0].rate : null; await priceChange(cx, u, uid, old, v.rate, 'Excel upload'); }
       }
     };
     if (dry) await work({ query: (q: string, v: any[]) => this.db.pool.query(q, v) }); else await this.db.tx(async c => { await work(c); await c.query('UPDATE projects SET for_sale=true WHERE id=$1', [p.id]); });

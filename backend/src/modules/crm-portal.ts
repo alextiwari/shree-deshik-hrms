@@ -106,8 +106,8 @@ export class CrmPostSalesController {
   /** Construction stage done at a project → instalments of that stage fall due for every buyer (15 days), with notifications. */
   @Perm('crm.inventory', 'crm.bookings', 'crm.receipts') @Get('crm/projects/:id/stages') async stages(@Param('id') id: string) {
     const pid = idParam(id);
-    const used = await this.db.q(`SELECT s.stage, min(s.seq) seq, count(DISTINCT s.booking_id)::int bookings, COALESCE(sum(s.amount) FILTER (WHERE s.due_date IS NULL),0)::float pending_amount
-      FROM crm_booking_schedule s JOIN crm_bookings b ON b.id=s.booking_id JOIN crm_units x ON x.id=b.unit_id WHERE x.project_id=$1 AND b.status='active' AND s.trigger='stage' GROUP BY s.stage ORDER BY 2`, [pid]);
+    const used = await this.db.q(`SELECT COALESCE(s.trigger_stage, s.stage) stage, min(s.seq) seq, count(DISTINCT s.booking_id)::int bookings, COALESCE(sum(s.amount) FILTER (WHERE s.due_date IS NULL),0)::float pending_amount
+      FROM crm_booking_schedule s JOIN crm_bookings b ON b.id=s.booking_id JOIN crm_units x ON x.id=b.unit_id WHERE x.project_id=$1 AND b.status='active' AND s.trigger='stage' GROUP BY 1 ORDER BY 2`, [pid]);
     const plans = (await this.db.q('SELECT stages FROM crm_payment_plans WHERE is_active')).flatMap((p: any) => p.stages.filter((s: any) => s.when === 'stage').map((s: any) => s.name));
     const done = await this.db.q(`SELECT d.stage, d.done_on, ${NAME_SQL('')} by_name FROM crm_stage_done d LEFT JOIN users u ON u.id=d.by_user LEFT JOIN employees e ON e.id=u.employee_id WHERE d.project_id=$1`, [pid]);
     const names = [...new Set([...used.map((x: any) => x.stage), ...plans])];
@@ -119,7 +119,7 @@ export class CrmPostSalesController {
       const ins = (await c.query(`INSERT INTO crm_stage_done(project_id, stage, done_on, by_user) VALUES ($1,$2,${IST_TODAY},$3) ON CONFLICT DO NOTHING RETURNING *`, [pid, d.stage, u.userId])).rows[0];
       if (!ins) throw new ConflictException('This stage is already marked done for this project');
       const rows = (await c.query(`UPDATE crm_booking_schedule s SET due_date=${IST_TODAY} + $3::int, demanded_at=now() FROM crm_bookings b, crm_units x
-        WHERE b.id=s.booking_id AND x.id=b.unit_id AND x.project_id=$1 AND b.status='active' AND s.stage=$2 AND s.trigger='stage' AND s.due_date IS NULL RETURNING s.booking_id, s.amount::float, b.phone, b.buyer_name, b.owner_user_id`, [pid, d.stage, d.due_in_days ?? 15])).rows;
+        WHERE b.id=s.booking_id AND x.id=b.unit_id AND x.project_id=$1 AND b.status='active' AND COALESCE(s.trigger_stage, s.stage)=$2 AND s.trigger='stage' AND s.due_date IS NULL RETURNING s.booking_id, s.amount::float, b.phone, b.buyer_name, b.owner_user_id`, [pid, d.stage, d.due_in_days ?? 15])).rows;
       if (d.progress_pct != null) await c.query('UPDATE projects SET progress_pct=GREATEST(progress_pct,$2) WHERE id=$1', [pid, d.progress_pct]);
       const pname = (await c.query('SELECT name FROM projects WHERE id=$1', [pid])).rows[0]?.name ?? '';
       await c.query('INSERT INTO crm_project_updates(project_id, text, created_by) VALUES ($1,$2,$3)', [pid, `${d.stage} completed at ${pname} 🎉`, u.userId]);

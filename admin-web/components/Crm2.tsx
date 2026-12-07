@@ -20,7 +20,8 @@ export function LoginShare({ r, name, onClose }: { r: any; name: string; onClose
       <div className="warn">Shown only once. Send it only to <b>{name}</b>'s own WhatsApp – never in a group.</div>
       <div className="grid g2 mt"><div className="card card-in"><div className="small muted">Login (mobile)</div><div className="mono" style={{ fontSize: 20 }}>{r.login}</div></div><div className="card card-in"><div className="small muted">Temporary password</div><div className="mono" style={{ fontSize: 20 }}>{r.temporary_password}</div></div></div>
       <div className="row mt"><a className="btn primary" href={wa(r.phone ?? r.login, r.whatsapp_text)} target="_blank" rel="noreferrer"><I.MessageCircle size={15} />Send on WhatsApp</a><button className="btn" onClick={() => navigator.clipboard?.writeText(r.whatsapp_text).then(() => toast('Copied'))}><I.Copy size={14} />Copy message</button></div>
-      <p className="small muted mt">They open the app or sdihrms.com, log in with this mobile number and password, and must set their own password.</p></>}
+      {r.link && <div className="small mt">Login link: <a href={r.link} target="_blank" rel="noreferrer">{r.link}</a></div>}
+      <p className="small muted mt">They open {r.link ? 'the link' : 'the app or sdihrms.com'}, log in with this mobile number and password, and can change the password themselves.</p></>}
   </Modal>;
 }
 

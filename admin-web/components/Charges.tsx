@@ -6,7 +6,7 @@ import { ErrorBox, PageHead, useLoad, useToast } from '@/components/ui';
 import { api, inr } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
 
-type Ch = { grp?: string | null; name: string; calc: 'pct' | 'fixed' | 'per_sqft'; value: number | string; paid_to: string; applies_to?: string | null; optional?: boolean; note?: string | null; is_active?: boolean };
+type Ch = { grp?: string | null; collect?: string; name: string; calc: 'pct' | 'fixed' | 'per_sqft'; value: number | string; paid_to: string; applies_to?: string | null; optional?: boolean; note?: string | null; is_active?: boolean };
 const CATS = ['', 'Flat', 'Shop', 'Office', 'Row house', 'Villa', 'Plot', 'Industrial plot', 'Shed'];
 const GROUPS = ['Government & taxes', 'Utility connections', 'Local body', 'Society & maintenance', 'Amenities & extras', 'Legal & documentation', 'Other'];
 export function ProjectCharges() {
@@ -27,12 +27,13 @@ export function ProjectCharges() {
       <div className="card"><div className="card-h"><h3>Charges of this project ({rows.length})</h3>{edit && <span className="row" style={{ gap: 6 }}><select id="newgrp" defaultValue="Other" style={{ width: 170 }}>{GROUPS.map(g => <option key={g}>{g}</option>)}</select><button className="btn sm" onClick={() => setRows([...rows, { grp: (document.getElementById('newgrp') as HTMLSelectElement)?.value ?? 'Other', name: '', calc: 'fixed', value: 0, paid_to: 'builder' }])}><I.Plus size={13} />Add your own</button></span>}</div>
         <div className="card-b" style={{ overflowX: 'auto' }}>
           {!rows.length && <p className="muted">No charges yet. Add from the ready list below or make your own.</p>}
-          {rows.length > 0 && <table className="tbl"><thead><tr><th>Name</th><th>How</th><th>Value</th><th>Paid to</th><th>Only for</th><th title="Optional – added only if the buyer takes it (parking, DG backup …)">Optional</th><th>On</th><th>On ₹{(ex.price / 1e5).toFixed(0)} L</th><th /></tr></thead><tbody>
+          {rows.length > 0 && <table className="tbl"><thead><tr><th>Name</th><th>How</th><th>Value</th><th>Paid to</th><th title="How the builder collects it: only shown in the cost sheet, or added to the payment schedule (Dues & demands)">Collect</th><th>Only for</th><th title="Optional – added only if the buyer takes it (parking, DG backup …)">Optional</th><th>On</th><th>On ₹{(ex.price / 1e5).toFixed(0)} L</th><th /></tr></thead><tbody>
             {rows.map((r, i) => <tr key={i} style={{ opacity: r.is_active === false ? .5 : 1 }}>
               <td>{r.grp && <div className="small muted">{r.grp}</div>}<input value={r.name} disabled={!edit} onChange={e => set(i, { name: e.target.value })} style={{ minWidth: 170 }} placeholder="e.g. Gram panchayat" />{r.note && <div className="small muted" style={{ maxWidth: 220 }}>{r.note}</div>}</td>
               <td><select value={r.calc} disabled={!edit} onChange={e => set(i, { calc: e.target.value as any })}><option value="pct">% of agreement</option><option value="fixed">Fixed ₹</option><option value="per_sqft">₹ per sq ft</option></select></td>
               <td><input type="number" step="0.01" value={r.value} disabled={!edit} onChange={e => set(i, { value: e.target.value })} style={{ width: 100 }} /></td>
               <td><select value={r.paid_to} disabled={!edit} onChange={e => set(i, { paid_to: e.target.value })}><option value="builder">Builder</option><option value="government">Government</option><option value="other">Other</option></select></td>
+              <td><select value={r.collect ?? 'separate'} disabled={!edit} onChange={e => set(i, { collect: e.target.value })}><option value="separate">Cost sheet only</option><option value="booking">Due with booking</option><option value="agreement">Due at agreement (30 days)</option><option value="possession">Due at possession</option></select></td>
               <td><select value={r.applies_to ?? ''} disabled={!edit} onChange={e => set(i, { applies_to: e.target.value || null })}>{CATS.map(c => <option key={c} value={c}>{c || 'All units'}</option>)}</select></td>
               <td style={{ textAlign: 'center' }}><input type="checkbox" checked={!!r.optional} disabled={!edit} onChange={e => set(i, { optional: e.target.checked })} /></td>
               <td style={{ textAlign: 'center' }}><input type="checkbox" checked={r.is_active !== false} disabled={!edit} onChange={e => set(i, { is_active: e.target.checked })} /></td>
@@ -47,6 +48,6 @@ export function ProjectCharges() {
         <div className="kv mt"><span>Agreement value</span><b>{inr(ex.price)}</b></div>
         {live.map((r, i) => <div key={i} className="kv"><span>{r.name || '—'}</span><span>{inr(Math.round(amt(r)))}</span></div>)}
         <div className="kv" style={{ borderTop: '2px solid var(--c-border)' }}><b>Total cost to buyer</b><b style={{ color: '#E4773C' }}>{inr(Math.round(total))}</b></div>
-        <p className="small muted">Optional charges (parking, DG backup …) are added only when chosen on the booking. Rates of GST / stamp duty change – confirm with your CA.</p></div></div>
+        <p className="small muted">"Collect" other than "Cost sheet only" adds the charge to the buyer's payment schedule, so it shows in Dues & demands (possession charges fall due when you mark the "Possession" stage done). Optional charges (parking, DG backup …) are added only when chosen on the booking. Rates of GST / stamp duty change – confirm with your CA.</p></div></div>
     </div>}</>;
 }

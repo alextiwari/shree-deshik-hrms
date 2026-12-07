@@ -31,7 +31,7 @@ class LoanAgentApp extends StatefulWidget { const LoanAgentApp({super.key}); @ov
 class _LoanAgentS extends State<LoanAgentApp> {
   int k = 0; String q = '';
   @override Widget build(BuildContext c) => Scaffold(
-    appBar: AppBar(title: Text(L.t('My loan files')), actions: [IconButton(tooltip: L.t('Log out'), icon: const Icon(Icons.logout), onPressed: () async { await Api.I.setToken(null); if (c.mounted) Navigator.of(c).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false); })]),
+    appBar: AppBar(title: Text(L.t('My loan files')), actions: [IconButton(tooltip: L.t('Change password'), icon: const Icon(Icons.key), onPressed: () => changePw(c)), IconButton(tooltip: L.t('Log out'), icon: const Icon(Icons.logout), onPressed: () async { await Api.I.setToken(null); if (c.mounted) Navigator.of(c).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false); })]),
     body: RefreshIndicator(onRefresh: () async => setState(() => k++), child: Loader<List>(key: ValueKey(k), load: () async => [await Api.I.get('/loan/me'), await Api.I.get('/loan/files')], builder: (c, d, _) {
       final me = Map.from(d[0]); final kp = Map.from(me['kpi']); final files = List<Map>.from((d[1] as List).map((x) => Map.from(x))).where((f) => q.isEmpty || '${f['customer_name']} ${f['unit']} ${f['phone']}'.toLowerCase().contains(q.toLowerCase())).toList();
       Widget tile(String t, dynamic v, IconData ic, Color col) => Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border(left: BorderSide(color: col, width: 4)), color: col.withValues(alpha: .08)),
@@ -119,4 +119,16 @@ Future<bool?> reportSheet(BuildContext context, Map f) {
       }, child: Text(busy ? L.t('Submitting…') : L.t('Submit report'))),
     ]))));
   }));
+}
+
+Future<void> changePw(BuildContext context) async {
+  final a = TextEditingController(), b = TextEditingController(), cc = TextEditingController();
+  await showModalBottomSheet(context: context, isScrollControlled: true, builder: (c) => Padding(padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.of(c).viewInsets.bottom + 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    Text(L.t('Change password'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)), const SizedBox(height: 10),
+    PasswordField(controller: a, label: 'Current password', action: TextInputAction.next), const SizedBox(height: 10),
+    PasswordField(controller: b, label: 'New password', action: TextInputAction.next), const SizedBox(height: 10), PasswordField(controller: cc, label: 'Confirm new password'), const SizedBox(height: 6),
+    Text(L.t('At least 10 characters with letters and numbers'), style: const TextStyle(fontSize: 12)), const SizedBox(height: 12),
+    FilledButton(onPressed: () async {
+      if (b.text != cc.text) { toast(c, L.t('New passwords do not match'), error: true); return; }
+      try { await Api.I.post('/auth/change-password', {'current_password': a.text, 'new_password': b.text}); if (c.mounted) { Navigator.pop(c); toast(context, L.t('Password changed ✓')); } } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } }, child: Text(L.t('Save new password')))])));
 }

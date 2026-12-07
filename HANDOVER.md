@@ -134,3 +134,9 @@ Android screens: `android-app/lib/screens/` (`home.dart` punch flow, `shree.dart
 - Fully disbursed only when every disbursement is reconciled and reconciled ≥ sanctioned.
 - Website: /loan (dashboard), /loan/files, /loan/reports, /loan/agents, /loan/my (agent). App: screens/loan_agent.dart.
 - Projects crm_type adds 'mixed' (residential + commercial) and 'industrial'; inventory toggles Residential / Commercial. crm_project_charges.grp + ~30 presets in 6 groups with suggested values and notes. Cost sheet print page /crm/costsheet?id=; WhatsApp share report /crm/shares (GET crm/reports/shares).
+
+## Agent password by admin, loan Excel, report PDF, charges in dues, price approvals (migration 025)
+- POST loan/agents/:id/invite {password?, must_change?} – admin may set the password (validatePassword); returns link `${PUBLIC_BASE_URL}/login/?u=<mobile>` (login page pre-fills it) + WhatsApp text. Everyone can change their password: website key button (top right), app (agent app key icon / More).
+- POST loan/files/import (xlsx, project_id, dry_run) + sample "loans". Printable report /loan/print?from&to&project_id&agent_id.
+- crm_project_charges.collect separate|booking|agreement(+30 days)|possession → crm_booking_schedule rows with is_charge (possession: trigger 'stage', trigger_stage 'Possession'; stage-done matches COALESCE(trigger_stage, stage)).
+- Price approvals: perm crm.price.approve (admin/founder/director/sales_manager). priceChange() in crm-lib – others' rate changes (unit edit, bulk, plan units, Excel) become crm_price_requests; page /crm/prices; POST crm/price-requests/decide {ids, decision}.

@@ -45,16 +45,24 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Work out the charges of a booking from its project's list (agreement value = price − discount). Optional charges only if chosen. */
 export async function applyCharges(c: Q, bookingId: number, chosen?: number[] | null) {
-  const b = (await c.query(`SELECT b.id, (b.price-b.discount)::float agr, x.project_id, x.category, COALESCE(x.saleable_sqft, x.area_sqft, x.carpet_sqft)::float sqft FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id WHERE b.id=$1`, [bookingId])).rows[0];
+  const b = (await c.query(`SELECT b.id, b.booked_on, (b.price-b.discount)::float agr, x.project_id, x.category, COALESCE(x.saleable_sqft, x.area_sqft, x.carpet_sqft)::float sqft FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id WHERE b.id=$1`, [bookingId])).rows[0];
   if (!b) return [];
   const list = (await c.query(`SELECT * FROM crm_project_charges WHERE project_id=$1 AND is_active AND (applies_to IS NULL OR lower(applies_to)=lower(COALESCE($2,''))) ORDER BY sort, id`, [b.project_id, b.category])).rows
     .filter((x: any) => !x.optional || (chosen ?? []).includes(x.id));
   await c.query('DELETE FROM crm_booking_charges WHERE booking_id=$1', [bookingId]);
+  await c.query('DELETE FROM crm_booking_schedule WHERE booking_id=$1 AND is_charge', [bookingId]);
+  let seq = Number((await c.query('SELECT COALESCE(max(seq),0)::int m FROM crm_booking_schedule WHERE booking_id=$1', [bookingId])).rows[0].m);
   const out = [];
   for (const [i, x] of list.entries()) {
     const v = Number(x.value); const amt = x.calc === 'pct' ? r2(b.agr * v / 100) : x.calc === 'per_sqft' ? r2(v * (b.sqft ?? 0)) : v;
     if (amt <= 0) continue;
     out.push((await c.query('INSERT INTO crm_booking_charges(booking_id, name, calc, value, amount, paid_to, sort) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *', [bookingId, x.name, x.calc, v, amt, x.paid_to, i])).rows[0]);
+    // collected through the payment schedule → shows in Dues & demands
+    if (x.collect && x.collect !== 'separate') {
+      seq++; const st = `${x.name} (charge)`;
+      if (x.collect === 'possession') await c.query(`INSERT INTO crm_booking_schedule(booking_id, seq, stage, pct, amount, trigger, trigger_stage, is_charge) VALUES ($1,$2,$3,0,$4,'stage','Possession',true)`, [bookingId, seq, st, amt]);
+      else await c.query(`INSERT INTO crm_booking_schedule(booking_id, seq, stage, pct, amount, trigger, due_date, is_charge) VALUES ($1,$2,$3,0,$4,$5,$6::date + $7::int,true)`, [bookingId, seq, st, amt, x.collect === 'booking' ? 'booking' : 'days', b.booked_on, x.collect === 'agreement' ? 30 : 0]);
+    }
   }
   return out;
 }
@@ -83,13 +91,13 @@ export class CrmChargesController {
       if (names.has(name.toLowerCase())) throw new BadRequestException(`"${name}" is twice in the list`); names.add(name.toLowerCase());
       if (!['pct', 'fixed', 'per_sqft'].includes(x?.calc)) throw new BadRequestException(`${name}: choose %, fixed ₹ or ₹ per sq ft`);
       const value = Number(x?.value); if (!(value >= 0) || (x.calc === 'pct' && value > 100) || value > 1e9) throw new BadRequestException(`${name}: wrong value`);
-      return { name, calc: x.calc, value, paid_to: ['builder', 'government', 'other'].includes(x?.paid_to) ? x.paid_to : 'builder', applies_to: x?.applies_to ? String(x.applies_to).slice(0, 40) : null, optional: !!x?.optional, note: x?.note ? String(x.note).slice(0, 300) : null, grp: x?.grp ? String(x.grp).slice(0, 60) : null, is_active: x?.is_active !== false, sort: i };
+      return { name, calc: x.calc, value, paid_to: ['builder', 'government', 'other'].includes(x?.paid_to) ? x.paid_to : 'builder', applies_to: x?.applies_to ? String(x.applies_to).slice(0, 40) : null, optional: !!x?.optional, collect: ['separate', 'booking', 'agreement', 'possession'].includes(x?.collect) ? x.collect : 'separate', note: x?.note ? String(x.note).slice(0, 300) : null, grp: x?.grp ? String(x.grp).slice(0, 60) : null, is_active: x?.is_active !== false, sort: i };
     });
     await this.db.tx(async c => {
       await c.query(`DELETE FROM crm_project_charges WHERE project_id=$1 AND NOT (lower(name) = ANY($2::text[]))`, [p.id, [...names]]);
-      for (const x of clean) await c.query(`INSERT INTO crm_project_charges(project_id, name, calc, value, paid_to, applies_to, optional, note, is_active, sort, grp) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-        ON CONFLICT (project_id, name) DO UPDATE SET calc=EXCLUDED.calc, value=EXCLUDED.value, paid_to=EXCLUDED.paid_to, applies_to=EXCLUDED.applies_to, optional=EXCLUDED.optional, note=EXCLUDED.note, is_active=EXCLUDED.is_active, sort=EXCLUDED.sort, grp=EXCLUDED.grp`,
-        [p.id, x.name, x.calc, x.value, x.paid_to, x.applies_to, x.optional, x.note, x.is_active, x.sort, x.grp]);
+      for (const x of clean) await c.query(`INSERT INTO crm_project_charges(project_id, name, calc, value, paid_to, applies_to, optional, note, is_active, sort, grp, collect) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+        ON CONFLICT (project_id, name) DO UPDATE SET calc=EXCLUDED.calc, value=EXCLUDED.value, paid_to=EXCLUDED.paid_to, applies_to=EXCLUDED.applies_to, optional=EXCLUDED.optional, note=EXCLUDED.note, is_active=EXCLUDED.is_active, sort=EXCLUDED.sort, grp=EXCLUDED.grp, collect=EXCLUDED.collect`,
+        [p.id, x.name, x.calc, x.value, x.paid_to, x.applies_to, x.optional, x.note, x.is_active, x.sort, x.grp, x.collect]);
     });
     await this.audit.log(u, 'crm.charges.update', 'project', p.id, null, { charges: clean.length });
     return this.list(String(p.id));

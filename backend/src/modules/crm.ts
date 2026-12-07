@@ -1,5 +1,6 @@
 import { waItems, waShare } from './crm-plan';
 import { applyCharges, costSheet } from './crm-charges';
+import { priceChange } from './crm-lib';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Param, Patch, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import ExcelJS from 'exceljs';
@@ -464,7 +465,9 @@ export class CrmController {
     else for (let n = d.from; n <= d.to; n++) labels.push([`${d.prefix ?? ''}${n}`, null]);
     if (labels.length > 1000) throw new BadRequestException('At most 1000 units at a time');
     let added = 0;
-    for (const [lab, fl] of labels) added += (await this.db.q(`INSERT INTO crm_units(project_id, label, config, area_sqft, rate, facing, floor) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (project_id, label) DO NOTHING RETURNING id`, [pid, lab, d.config ?? null, d.area_sqft ?? null, d.rate ?? null, d.facing ?? null, fl])).length;
+    const direct = can(u, 'crm.price.approve');
+    for (const [lab, fl] of labels) { const ins = await this.db.q(`INSERT INTO crm_units(project_id, label, config, area_sqft, rate, facing, floor) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (project_id, label) DO NOTHING RETURNING id`, [pid, lab, d.config ?? null, d.area_sqft ?? null, direct ? d.rate ?? null : null, d.facing ?? null, fl]);
+      added += ins.length; if (ins.length && !direct && d.rate) await priceChange(this.db.pool, u, ins[0].id, null, d.rate, 'New units'); }
     await this.db.q('UPDATE projects SET for_sale=true WHERE id=$1', [pid]);
     await this.audit.log(u, 'crm.units.bulk', 'project', pid, { added }); return { added, skipped: labels.length - added };
   }
@@ -478,11 +481,27 @@ export class CrmController {
     if (d.status === 'hold' && !['available', 'hold'].includes(x.status)) throw new BadRequestException('Only an available unit can be put on hold');
     if (d.status === 'available' && ['booked', 'sold'].includes(x.status)) throw new BadRequestException('Cancel the booking to free this unit');
     if (d.status === 'available' && x.status === 'hold' && x.hold_by !== u.userId && !manage) throw new ForbiddenException('Someone else holds this unit');
+    let priceRequested = false;
+    if (d.rate !== undefined && !(await priceChange(this.db.pool, u, x.id, x.rate, d.rate, d.note ?? null))) { delete d.rate; priceRequested = true; }
     const hold = d.status === 'hold' ? new Date(Date.now() + (d.hold_hours ?? 48) * 3600e3) : null; delete d.hold_hours;
     const k = Object.keys(d);
     const r = (await this.db.q(`UPDATE crm_units SET ${k.map((y, i) => `"${y}"=$${i + 2}`).join(',')}${k.length ? ',' : ''} hold_until=CASE WHEN status='hold' THEN $${k.length + 2}::timestamptz ELSE NULL END, hold_by=CASE WHEN status='hold' THEN $${k.length + 3}::int ELSE NULL END, updated_at=now() WHERE id=$1 RETURNING *`,
       [x.id, ...k.map(y => d[y]), hold ?? x.hold_until, hold ? u.userId : x.hold_by]))[0];
-    await this.audit.log(u, 'crm.unit.update', 'crm_unit', x.id, d); return r;
+    await this.audit.log(u, 'crm.unit.update', 'crm_unit', x.id, d); return { ...r, price_requested: priceRequested };
+  }
+  /** Price changes waiting for approval. */
+  @Perm('crm.inventory.manage', 'crm.price.approve') @Get('crm/price-requests') priceRequests(@Query('status') st: string) {
+    return this.db.q(`SELECT r.*, r.old_rate::float, r.new_rate::float, x.label unit, x.config, p.name project, COALESCE(e.first_name || ' ' || COALESCE(e.last_name,''), us.email) requested_by_name
+      FROM crm_price_requests r JOIN crm_units x ON x.id=r.unit_id JOIN projects p ON p.id=x.project_id LEFT JOIN users us ON us.id=r.requested_by LEFT JOIN employees e ON e.id=us.employee_id
+      WHERE r.status=$1 ORDER BY r.created_at DESC LIMIT 1000`, [['approved', 'rejected'].includes(st) ? st : 'pending']);
+  }
+  @Perm('crm.price.approve') @Post('crm/price-requests/decide') async decidePrice(@Body() b: any, @User() u: AuthUser) {
+    const d = pick(b, { ids: { type: 'int[]', required: true }, decision: { type: 'string', required: true, enum: ['approve', 'reject'] }, note: 'text' });
+    let n = 0;
+    await this.db.tx(async c => { for (const id of d.ids) { const r = (await c.query(`UPDATE crm_price_requests SET status=$2, decided_by=$3, decided_at=now(), note=$4 WHERE id=$1 AND status='pending' RETURNING *`, [id, d.decision === 'approve' ? 'approved' : 'rejected', u.userId, d.note ?? null])).rows[0];
+      if (!r) continue; n++; if (d.decision === 'approve') await c.query('UPDATE crm_units SET rate=$2, updated_at=now() WHERE id=$1', [r.unit_id, r.new_rate]);
+      if (r.requested_by) await this.notify.send([r.requested_by], d.decision === 'approve' ? 'Price change approved' : 'Price change rejected', `Unit price ₹${Number(r.new_rate).toLocaleString('en-IN')}${d.note ? ' – ' + d.note : ''}`, 'crm', undefined, c); } });
+    await this.audit.log(u, 'crm.price.decide', 'crm_price_requests', null, null, { ids: d.ids, decision: d.decision }); return { done: n };
   }
 
   // ---------------------------------------------------------------- bookings & receipts

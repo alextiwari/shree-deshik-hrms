@@ -89,6 +89,23 @@ test('bank → query → sanction (team only) → disbursement → reconcile add
   const me = ok(await api('ag1', 'GET', '/loan/me')); assert.equal(me.kpi.disbursed, 1);
 });
 
+test('admin sets the agent password + login link; agent logs in with mobile and changes it himself; loan files from Excel', async () => {
+  const a = ok(await api('admin', 'POST', '/loan/agents', { name: 'Agent Three', phone: ph(3) }));
+  assert.equal((await api('admin', 'POST', `/loan/agents/${a.id}/invite`, { password: 'short1' })).status, 400);
+  const inv = ok(await api('admin', 'POST', `/loan/agents/${a.id}/invite`, { password: 'Vapi-Loan-2026' })); assert.match(inv.link, new RegExp(`/login/\\?u=${ph(3)}$`)); assert.match(inv.whatsapp_text, /Vapi-Loan-2026/);
+  const lg = ok(await api(null, 'POST', '/auth/login', { email: ph(3), password: 'Vapi-Loan-2026' })); assert.equal(lg.must_change_password, false); T.ag3 = lg.token;
+  ok(await api('ag3', 'POST', '/auth/change-password', { current_password: 'Vapi-Loan-2026', new_password: 'Mera-Naya-2027' }));
+  ok(await api(null, 'POST', '/auth/login', { email: ph(3), password: 'Mera-Naya-2027' }));
+  const { default: ExcelJS } = await import('exceljs'); const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('L');
+  ws.addRow(['UNIT NO.', 'CUSTOMER NAME', 'MOBILE', 'CUSTOMER TYPE', 'CO-APPLICANT', 'CO-APPLICANT TYPE', 'LOAN REQUIRED (₹)', 'AGENT MOBILE']);
+  ws.addRow(['', 'Excel Loan One', ph(31), 'Self-employed', 'Brother', 'Salaried', '1500000', ph(3)]); ws.addRow(['', 'No Mobile', '', 'Salaried']); ws.addRow(['', 'Bad Agent', ph(32), 'Salaried', '', '', '', '9999999999']);
+  const send = async dry => { const fd = new FormData(); fd.append('project_id', String(S.p)); fd.append('dry_run', String(dry)); fd.append('file', new Blob([Buffer.from(await wb.xlsx.writeBuffer())]), 'l.xlsx'); return api('admin', 'POST', '/loan/files/import', fd); };
+  const pv = ok(await send(true)); assert.equal(pv.will_add, 1); assert.equal(pv.skipped, 2);
+  assert.equal(ok(await send(false)).created, 1);
+  const mine = ok(await api('ag3', 'GET', '/loan/files')); assert.equal(mine.length, 1); assert.equal(mine[0].customer_type, 'self_employed');
+  const s = await fetch(`${API}/samples/loans`, { headers: { Authorization: `Bearer ${T.admin}` } }); assert.equal(s.status, 200);
+});
+
 test('revoke agent: login stops working', async () => {
   ok(await api('admin', 'POST', `/loan/agents/${S.a2}/revoke`));
   const r = await api('ag2', 'GET', '/loan/files'); assert.ok([401, 403].includes(r.status), String(r.status));

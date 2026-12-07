@@ -176,3 +176,25 @@ test('mixed-use project type, charge groups with presets, WhatsApp share report'
   const r = ok(await api('admin', 'GET', '/crm/reports/shares')); const row = r.rows.find(x => x.lead_id === l.id); assert.deepEqual(row.projects, ['Alpha', 'Beta']); assert.ok(r.by_project.some(x => x.name === 'Alpha'));
   assert.equal((await api('ravi', 'GET', '/crm/reports/shares')).status, 403);
 });
+
+test('price approval: staff without approval right only requests; approver approves in bulk; charges collected through dues', async () => {
+  T.acc = ok(await api(null, 'POST', '/auth/login', { email: 'accounts@shreedeshik.demo', password: PW })).token;
+  const users = ok(await api('admin', 'GET', '/users')); const acc = users.find(x => x.email === 'accounts@shreedeshik.demo');
+  const key = 'inv_clerk_' + String(Date.now()).slice(-6).replace(/\d/g, d => 'abcdefghij'[d]);
+  ok(await api('admin', 'POST', '/roles', { key, name: 'Inventory clerk', permissions: ['crm.inventory', 'crm.inventory.manage'] }));
+  ok(await api('admin', 'PUT', `/users/${acc.id}/extra-roles`, { role_keys: [key] }));
+  const unit = ok(await api('admin', 'GET', `/crm/projects/${S.p}/units`)).find(x => x.label === '8802');
+  const r = ok(await api('acc', 'PATCH', `/crm/units/${unit.id}`, { rate: 4100000 })); assert.equal(r.price_requested, true); assert.equal(Number(r.rate), 4000000, 'price unchanged until approved');
+  assert.equal((await api('acc', 'POST', '/crm/price-requests/decide', { ids: [1], decision: 'approve' })).status, 403);
+  const pend = ok(await api('admin', 'GET', '/crm/price-requests')).filter(x => x.unit_id === unit.id); assert.equal(pend.length, 1); assert.equal(pend[0].new_rate, 4100000);
+  assert.equal(ok(await api('admin', 'POST', '/crm/price-requests/decide', { ids: [pend[0].id], decision: 'approve' })).done, 1);
+  assert.equal(Number(ok(await api('admin', 'GET', `/crm/projects/${S.p}/units`)).find(x => x.id === unit.id).rate), 4100000);
+  ok(await api('admin', 'PUT', `/users/${acc.id}/extra-roles`, { role_keys: [] }));
+  // charges collected with booking → in the payment schedule
+  const ch = ok(await api('admin', 'GET', `/crm/projects/${S.p}/charges`)).charges.map(c => ({ ...c, collect: c.name === 'DGVCL' ? 'booking' : c.name === 'Maintenance deposit' ? 'possession' : c.collect }));
+  ok(await api('admin', 'PUT', `/crm/projects/${S.p}/charges`, { charges: ch }));
+  const bk = ok(await api('admin', 'GET', '/crm/bookings')).find(x => x.unit === '8801');
+  ok(await api('admin', 'PUT', `/crm/bookings/${bk.id}/charges`, { optional_ids: [] }));
+  const dues = ok(await api('admin', 'GET', '/crm/dues')); assert.ok(dues.some(d => d.id === bk.id && /DGVCL \(charge\)/.test(d.stage)), 'DGVCL due now');
+  const st = ok(await api('admin', 'GET', `/crm/projects/${S.p}/stages`)); assert.ok(st.some(s => s.stage === 'Possession' && s.bookings >= 1), 'possession charge waits for the stage');
+});

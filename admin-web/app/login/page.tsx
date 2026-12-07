@@ -34,6 +34,7 @@ function Login() {
   // server address is only needed in the Windows desktop app, or when the server can't be reached
   const [server, setServer] = useState(''); const [desktop, setDesktop] = useState(false); const [offline, setOffline] = useState(false); const [showServer, setShowServer] = useState(false);
   useEffect(() => {
+    const u = new URLSearchParams(location.search).get('u'); if (u) setEmail(u.replace(/[^\d@.\w-]/g, '').slice(0, 80));
     setServer(localStorage.getItem('sdi.server') || '');
     setDesktop(location.protocol === 'tauri:' || location.hostname === 'tauri.localhost');
     get('/setup/status').then(s => s.needs_setup && (location.href = '/setup/')).catch(() => { setOffline(true); setShowServer(true); });

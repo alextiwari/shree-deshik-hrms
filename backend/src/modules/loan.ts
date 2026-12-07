@@ -7,7 +7,9 @@ import { Files } from '../core/files';
 import { Notify } from '../core/notify';
 import { AuthUser, Perm, User, can } from '../core/auth';
 import { idParam, pick } from '../core/validate';
-import { ensureOutsideLogin, loginText, phone10 } from './crm-lib';
+import { ensureOutsideLogin, phone10 } from './crm-lib';
+import { validatePassword } from './auth';
+import { config } from '../core/config';
 
 /**
  * Home-loan agent monitoring & disbursement.
@@ -112,9 +114,12 @@ export class LoanController {
   @Perm('loan.manage') @Post('loan/agents/:id/invite') async invite(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
     const a = await this.db.one('SELECT * FROM loan_agents WHERE id=$1', [idParam(id)]); if (!a) throw new NotFoundException('Agent not found');
     if (a.kind === 'internal') throw new BadRequestException('Internal agents use their employee login');
-    const r = await this.db.tx(async c => { const lg = await ensureOutsideLogin(c, { phone: a.phone, role: 'loan_agent', reset: !!b?.reset }); await c.query('UPDATE loan_agents SET user_id=$2, is_active=true WHERE id=$1', [a.id, lg.user_id]); await c.query('UPDATE users SET is_active=true WHERE id=$1', [lg.user_id]); return lg; });
+    const pw = typeof b?.password === 'string' && b.password ? String(b.password) : undefined; if (pw) validatePassword(pw);
+    const r = await this.db.tx(async c => { const lg = await ensureOutsideLogin(c, { phone: a.phone, role: 'loan_agent', reset: !!b?.reset, password: pw, mustChange: b?.must_change === true }); await c.query('UPDATE loan_agents SET user_id=$2, is_active=true WHERE id=$1', [a.id, lg.user_id]); await c.query('UPDATE users SET is_active=true WHERE id=$1', [lg.user_id]); return lg; });
     await this.audit.log(u, 'loan.agent.invite', 'loan_agent', a.id, null, { created: r.created, reset: !!r.temporary_password });
-    return { ...r, whatsapp_text: r.temporary_password ? loginText(a.name, r.login, r.temporary_password) + '\nLoan files: open "Home loans → My loan files".' : null };
+    const site = config.publicBaseUrl || 'https://sdihrms.com'; const link = `${site}/login/?u=${r.login}`;
+    const text = r.temporary_password ? `Namaste ${String(a.name).split(' ')[0]} ji, Shree Deshik Infra – Home loan agent login\nLink: ${link}\nLogin (mobile): ${r.login}\nPassword: ${r.temporary_password}\nAfter login you can change the password (top right → Change password). Same login works in the SDI HRMS app.` : null;
+    return { ...r, link, whatsapp_text: text };
   }
   @Perm('loan.manage') @Post('loan/agents/:id/revoke') async revoke(@Param('id') id: string, @User() u: AuthUser) {
     const a = await this.db.one('UPDATE loan_agents SET is_active=false WHERE id=$1 RETURNING *', [idParam(id)]); if (!a) throw new NotFoundException('Agent not found');
@@ -159,6 +164,37 @@ export class LoanController {
     await this.core.seedDocs(c, f.id, f.customer_type, f.co_applicant_type);
     await c.query('INSERT INTO loan_stage_log(file_id, stage, status, remarks, by_user) VALUES ($1,$2,$3,$4,$5)', [f.id, 'agent_assigned', 'started', d.agent_id ? 'File opened and agent assigned' : 'File opened', u.userId]);
     return f;
+  }
+  /** Loan files from Excel: Unit no. | Customer name | Mobile | Customer type | Co-applicant | Co-applicant type | Loan required | Agent mobile. dry_run=true → preview. */
+  @Perm('loan.manage', 'loan.work') @Post('loan/files/import') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 << 20 } }))
+  async importX(@UploadedFile() file: any, @Body() b: any, @User() u: AuthUser) {
+    if (!file) throw new BadRequestException('Choose the Excel file'); const pid = idParam(b?.project_id); const dry = String(b?.dry_run ?? 'true') !== 'false';
+    if (!(await this.db.one('SELECT 1 FROM projects WHERE id=$1', [pid]))) throw new NotFoundException('Project not found');
+    const wb = new ExcelJS.Workbook(); try { await wb.xlsx.load(file.buffer); } catch { throw new BadRequestException('Could not read this Excel file'); }
+    const ws = wb.worksheets[0]; let hr = 0; const h: Record<string, number> = {};
+    for (let r = 1; r <= Math.min(ws.rowCount, 10) && !hr; r++) { const t: string[] = []; ws.getRow(r).eachCell((c, i) => { t[i] = String(c.text ?? '').trim().toUpperCase(); }); if (t.some(x => /CUSTOMER|BUYER/.test(x ?? '')) && t.some(x => /MOBILE|PHONE|CONTACT/.test(x ?? ''))) { hr = r; t.forEach((x, i) => { if (x) h[x] = i; }); } }
+    if (!hr) throw new BadRequestException('Columns "Customer name" and "Mobile" are needed – use the sample file');
+    const col = (re: RegExp, not?: RegExp) => { const k = Object.keys(h).find(x => re.test(x) && !(not && not.test(x))); return k ? h[k] : 0; };
+    const C = { unit: col(/^(UNIT|FLAT|SHOP|PLOT)/), name: col(/CUSTOMER|BUYER/, /TYPE/), phone: col(/MOBILE|PHONE|CONTACT/, /AGENT/), type: col(/CUSTOMER TYPE|^TYPE|EMPLOY/), co: col(/CO-?APPLICANT/, /TYPE/), coType: col(/CO-?APPLICANT TYPE/), loan: col(/LOAN/), agent: col(/AGENT/) };
+    const agents = await this.db.q('SELECT id, name, right(regexp_replace(phone, \'\\D\', \'\', \'g\'), 10) p FROM loan_agents WHERE is_active');
+    const units = await this.db.q(`SELECT x.id, lower(x.label) l, (SELECT b.id FROM crm_bookings b WHERE b.unit_id=x.id AND b.status='active' LIMIT 1) booking_id FROM crm_units x WHERE x.project_id=$1`, [pid]);
+    const ty = (s: string) => /self|business|busi/i.test(s) ? 'self_employed' : 'salaried';
+    const out: any[] = []; let made = 0;
+    const work = async (c: Q) => { for (let r = hr + 1; r <= ws.rowCount; r++) {
+      const row = ws.getRow(r); const g = (i: number) => i ? String(row.getCell(i).text ?? '').trim() : '';
+      const name = g(C.name); if (!name) continue; const ph = phone10(g(C.phone)); const ul = g(C.unit).toLowerCase(); const un = ul ? units.find((x: any) => x.l === ul) : null;
+      const ag = g(C.agent) ? agents.find((a: any) => a.p === phone10(g(C.agent))) : null; const loan = Number(g(C.loan).replace(/[^\d.]/g, '')) || null;
+      const base = { row: r, unit: g(C.unit), name, phone: ph, type: ty(g(C.type)), co: g(C.co) || null, loan, agent: ag?.name ?? (g(C.agent) ? '?' : null) };
+      if (ph.length !== 10) { out.push({ ...base, action: 'skip', why: 'mobile number missing' }); continue; }
+      if (ul && !un) { out.push({ ...base, action: 'skip', why: 'unit not in this project' }); continue; }
+      if (g(C.agent) && !ag) { out.push({ ...base, action: 'skip', why: 'agent mobile not found – add the agent first' }); continue; }
+      if (un?.booking_id && (await c.query('SELECT 1 FROM loan_files WHERE booking_id=$1 AND closed_at IS NULL', [un.booking_id])).rowCount) { out.push({ ...base, action: 'skip', why: 'already has a loan file' }); continue; }
+      out.push({ ...base, action: 'add' }); if (dry) continue;
+      await this.newFile(c, { project_id: pid, unit_id: un?.id ?? null, booking_id: un?.booking_id ?? null, customer_name: name, phone: ph, customer_type: base.type, co_applicant: base.co, co_applicant_type: base.co ? ty(g(C.coType)) : null, loan_required: loan, agent_id: ag?.id ?? null }, u); made++;
+    } };
+    if (dry) await work(this.db.pool as any); else await this.db.tx(work);
+    if (!dry) await this.audit.log(u, 'loan.file.import', 'project', pid, null, { made });
+    return { dry_run: dry, rows: out, will_add: out.filter(o => o.action === 'add').length, skipped: out.filter(o => o.action === 'skip').length, created: made };
   }
   /** One loan file for every active booking of a project that has none yet (optionally only bookings marked "home loan"). */
   @Perm('loan.manage', 'loan.work') @Post('loan/files/from-bookings') async fromBookings(@Body() b: any, @User() u: AuthUser) {

@@ -6,6 +6,7 @@ import { DataTable } from '@/components/DataTable';
 import { Badge, ErrorBox, Modal, PageHead, Stat, Tabs, useLoad, useToast } from '@/components/ui';
 import { api, download, fileUrl, fmtDate, fmtDT, inr, post, upload } from '@/lib/api';
 import { LoginShare } from '@/components/Crm2';
+import { SampleBtn } from '@/components/Sample';
 
 const cr = (n: any) => { const x = Number(n || 0); return x >= 1e7 ? `₹${(x / 1e7).toFixed(2)} Cr` : x >= 1e5 ? `₹${(x / 1e5).toFixed(1)} L` : inr(x); };
 const DOC_LABEL: Record<string, string> = { not_received: 'Not received', received: 'Received', uploaded: 'Uploaded', under_verification: 'Under verification', approved: 'Approved', rejected: 'Rejected', reupload: 'Re-upload required', na: 'Not applicable' };
@@ -50,10 +51,10 @@ export function LoanFiles({ agentMode = false }: { agentMode?: boolean }) {
   const [f, setF] = useState<any>({ project_id: '', agent_id: '', stage: qs?.get('stage') ?? '', q: '', due: '' });
   const path = `/loan/files?${Object.entries(f).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&')}`;
   const F = useLoad<any[]>(path, [path]); const P = useLoad<any[]>(agentMode ? null : '/crm/projects'); const A = useLoad<any[]>(agentMode || !m?.me.manage ? null : '/loan/agents', [m?.me.manage]);
-  const [open, setOpen] = useState<number | null>(null); const [sel, setSel] = useState<number[]>([]); const [asg, setAsg] = useState<any>(null); const [nf, setNf] = useState<any>(null); const [fb, setFb] = useState<any>(null); const [err, setErr] = useState<any>(null);
+  const [open, setOpen] = useState<number | null>(null); const [sel, setSel] = useState<number[]>([]); const [asg, setAsg] = useState<any>(null); const [nf, setNf] = useState<any>(null); const [fb, setFb] = useState<any>(null); const [err, setErr] = useState<any>(null); const [xi, setXi] = useState<any>(null);
   const rows = F.data ?? [];
   return <>{!agentMode && <PageHead title="Loan files" sub="One row per customer / unit. Tick files to give them to an agent (with start & end date).">
-      {m?.me.work && <><button className="btn" onClick={() => setFb({ project_id: '', only_loan: true })}><I.Import size={15} />From bookings</button><button className="btn primary" onClick={() => setNf({ customer_type: 'salaried', consent: true })}><I.Plus size={15} />New loan file</button></>}</PageHead>}
+      {m?.me.work && <><button className="btn" onClick={() => setXi({ project_id: '', file: null, pv: null })}><I.FileSpreadsheet size={15} />Excel upload</button><button className="btn" onClick={() => setFb({ project_id: '', only_loan: true })}><I.Import size={15} />From bookings</button><button className="btn primary" onClick={() => setNf({ customer_type: 'salaried', consent: true })}><I.Plus size={15} />New loan file</button></>}</PageHead>}
     <ErrorBox e={err} />
     <div className="card"><div className="toolbar" style={{ flexWrap: 'wrap', gap: 8 }}>
       <input placeholder="Search customer, mobile, unit" value={f.q} onChange={e => setF({ ...f, q: e.target.value })} style={{ minWidth: 200 }} />
@@ -82,6 +83,13 @@ export function LoanFiles({ agentMode = false }: { agentMode?: boolean }) {
       <p className="small muted" style={{ marginTop: 0 }}>Makes one loan file (with the document checklist) for every active booking of the project that has none yet.</p>
       <div className="form"><div className="fld"><label>Project</label><select value={fb.project_id} onChange={e => setFb({ ...fb, project_id: e.target.value })}><option value="">Choose…</option>{(P.data ?? []).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
         <label className="check"><input type="checkbox" checked={fb.only_loan} onChange={e => setFb({ ...fb, only_loan: e.target.checked })} /> Only bookings marked "home loan"</label></div></Modal>}
+    {xi && <Modal title="Loan files from Excel" size="xl" onClose={() => setXi(null)} footer={<><button className="btn" onClick={() => setXi(null)}>Close</button>{xi.pv ? <button className="btn primary" disabled={!xi.pv.will_add} onClick={async () => { try { const r = await upload('/loan/files/import', xi.file, { project_id: xi.project_id, dry_run: 'false' }); toast(`${r.created} loan files created`); setXi(null); F.reload(); } catch (e) { setErr(e); setXi(null); } }}>Create {xi.pv.will_add} files</button>
+        : <button className="btn primary" disabled={!xi.project_id || !xi.file} onClick={async () => { try { setXi({ ...xi, pv: await upload('/loan/files/import', xi.file, { project_id: xi.project_id, dry_run: 'true' }) }); } catch (e) { setErr(e); } }}>Check the file</button>}</>}>
+      <p className="small muted" style={{ marginTop: 0 }}>Columns: Unit no., Customer name, Mobile, Customer type, Co-applicant, Co-applicant type, Loan required, Agent mobile. A unit that is booked is linked to its booking. <SampleBtn kind="loans" label="Download sample file" /></p>
+      <div className="form"><div className="fld"><label>Project *</label><select value={xi.project_id} onChange={e => setXi({ ...xi, project_id: e.target.value, pv: null })}><option value="">Choose…</option>{(P.data ?? []).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+        <div className="fld"><label>Excel file *</label><input type="file" accept=".xlsx" onChange={e => setXi({ ...xi, file: e.target.files?.[0] ?? null, pv: null })} /></div></div>
+      {xi.pv && <div style={{ maxHeight: 340, overflow: 'auto', marginTop: 10 }}><table className="tbl"><thead><tr><th>Unit</th><th>Customer</th><th>Mobile</th><th>Type</th><th>Loan</th><th>Agent</th><th /></tr></thead><tbody>{xi.pv.rows.map((r: any, i: number) => <tr key={i}><td>{r.unit}</td><td>{r.name}</td><td>{r.phone}</td><td>{r.type === 'self_employed' ? 'Self-employed' : 'Salaried'}</td><td>{r.loan ? inr(r.loan) : ''}</td><td>{r.agent ?? ''}</td><td><Badge c={r.action === 'add' ? 'b-green' : 'b-red'}>{r.action}</Badge>{r.why && <div className="small muted">{r.why}</div>}</td></tr>)}</tbody></table></div>}
+    </Modal>}
     {nf && <NewLoanFile d={nf} setD={setNf} projects={P.data ?? []} agents={A.data ?? []} onDone={() => { setNf(null); F.reload(); }} />}
   </>;
 }
@@ -194,7 +202,7 @@ function ReportsTab({ f, m, reload, setErr }: any) {
 
 /* ======================================================================== agents */
 export function LoanAgents() {
-  const A = useLoad<any[]>('/loan/agents'); const M = useMeta(); const toast = useToast(); const [n, setN] = useState<any>(null); const [err, setErr] = useState<any>(null); const [login, setLogin] = useState<any>(null); const [pay, setPay] = useState<any>(null);
+  const A = useLoad<any[]>('/loan/agents'); const M = useMeta(); const toast = useToast(); const [n, setN] = useState<any>(null); const [err, setErr] = useState<any>(null); const [login, setLogin] = useState<any>(null); const [pay, setPay] = useState<any>(null); const [inv, setInv] = useState<any>(null);
   const manage = M.data?.me.manage;
   return <><PageHead title="Loan agents & commission" sub="Internal staff or outside loan agents. Each sees only the files given to him and must report daily.">{manage && <button className="btn primary" onClick={() => setN({ kind: 'external', commission_kind: 'pct', commission_value: 0.25, report_by: '20:00' })}><I.Plus size={15} />Add agent</button>}</PageHead>
     <ErrorBox e={err} />
@@ -205,8 +213,7 @@ export function LoanAgents() {
       { key: 'commission_earned', label: 'Earned / paid / due', num: true, render: r => <span>{inr(r.commission_earned)}<div className="small muted">paid {inr(r.paid)} · <b style={{ color: r.commission_due > 0 ? '#E4773C' : undefined }}>due {inr(r.commission_due)}</b></div></span> },
       { key: 'last_login_at', label: 'Login', render: r => r.kind === 'internal' ? 'employee login' : r.login_phone ? (r.last_login_at ? `seen ${fmtDT(r.last_login_at)}` : 'not opened yet') : '—' },
       ...(manage ? [{ key: 'a', label: '', sort: false, render: (r: any) => <span className="row" style={{ gap: 4 }}>
-        {r.kind === 'external' && r.is_active && <button className="btn sm" onClick={async () => { try { setLogin({ ...(await post(`/loan/agents/${r.id}/invite`, {})), _name: r.name, phone: r.phone }); A.reload(); } catch (e) { setErr(e); } }}><I.KeyRound size={13} />{r.login_phone ? 'Login' : 'Invite'}</button>}
-        {!r.is_active && r.kind === 'external' && <button className="btn sm" onClick={async () => { try { setLogin({ ...(await post(`/loan/agents/${r.id}/invite`, { reset: true })), _name: r.name, phone: r.phone }); A.reload(); } catch (e) { setErr(e); } }}>Give access again</button>}
+        {r.kind === 'external' && <button className="btn sm" onClick={() => setInv({ id: r.id, name: r.name, phone: r.phone, has: !!r.login_phone, active: r.is_active, mode: 'own', password: '', must_change: false })}><I.KeyRound size={13} />{!r.is_active ? 'Give access again' : r.login_phone ? 'Login / password' : 'Send login link'}</button>}
         {r.commission_due > 0 && <button className="btn sm" onClick={() => setPay({ id: r.id, name: r.name, amount: r.commission_due, paid_on: new Date().toISOString().slice(0, 10), reference: '' })}><I.IndianRupee size={13} />Pay</button>}
         {r.is_active && <button className="btn sm danger" onClick={async () => { if (!confirm(`Remove ${r.name}'s access now? Files stay, he cannot log in.`)) return; try { await post(`/loan/agents/${r.id}/revoke`); A.reload(); } catch (e) { setErr(e); } }}>Revoke</button>}</span> }] : [])]} /></div>
     {n && <Modal title="Add loan agent" onClose={() => setN(null)} footer={<button className="btn primary" onClick={async () => { try { await post('/loan/agents', { ...n, commission_value: Number(n.commission_value || 0) }); toast('Agent added – press Invite to send the login'); setN(null); A.reload(); } catch (e) { setErr(e); setN(null); } }}>Save</button>}>
@@ -217,6 +224,13 @@ export function LoanAgents() {
         <div className="fld"><label>Daily report by</label><input type="time" value={n.report_by} onChange={e => setN({ ...n, report_by: e.target.value })} /></div></div></Modal>}
     {pay && <Modal title={`Commission paid – ${pay.name}`} onClose={() => setPay(null)} footer={<button className="btn primary" onClick={async () => { try { await post(`/loan/agents/${pay.id}/payouts`, { amount: Number(pay.amount), paid_on: pay.paid_on, reference: pay.reference || undefined }); toast('Payment recorded'); setPay(null); A.reload(); } catch (e) { setErr(e); setPay(null); } }}>Save</button>}>
       <div className="form"><div className="fld"><label>Amount (₹)</label><input type="number" value={pay.amount} onChange={e => setPay({ ...pay, amount: e.target.value })} /></div><div className="fld"><label>Paid on</label><input type="date" value={pay.paid_on} onChange={e => setPay({ ...pay, paid_on: e.target.value })} /></div><div className="fld full"><label>UTR / cheque</label><input value={pay.reference} onChange={e => setPay({ ...pay, reference: e.target.value })} /></div></div></Modal>}
+    {inv && <Modal title={`Login for ${inv.name}`} onClose={() => setInv(null)} footer={<button className="btn primary" disabled={inv.mode === 'own' && inv.password.length < 10} onClick={async () => { try { const r = await post(`/loan/agents/${inv.id}/invite`, inv.mode === 'own' ? { password: inv.password, must_change: inv.must_change } : { reset: inv.has || !inv.active }); setLogin({ ...r, _name: inv.name, phone: inv.phone }); setInv(null); A.reload(); } catch (e) { setErr(e); setInv(null); } }}>Create & send link</button>}>
+      <p className="small muted" style={{ marginTop: 0 }}>Login = mobile <b>{inv.phone}</b>. The agent opens the link, the mobile number is already filled in, he types the password. He can change it any time (key button at the top right, or in the app).</p>
+      <div className="seg mb">{([['own', 'I set the password'], ['auto', 'Make a temporary password']] as const).map(([k, l]) => <button key={k} className={inv.mode === k ? 'on' : ''} onClick={() => setInv({ ...inv, mode: k })}>{l}</button>)}</div>
+      {inv.mode === 'own' ? <div className="form"><div className="fld full"><label>Password (min 10 characters, letters + numbers)</label><input value={inv.password} onChange={e => setInv({ ...inv, password: e.target.value })} autoComplete="new-password" /></div>
+        <label className="check"><input type="checkbox" checked={inv.must_change} onChange={e => setInv({ ...inv, must_change: e.target.checked })} /> Ask him to change it at first login</label></div>
+        : <p className="small">A temporary password is made and shown once; he must change it at first login.</p>}
+    </Modal>}
     {login && <LoginShare r={login} name={login._name} onClose={() => setLogin(null)} />}</>;
 }
 
@@ -226,7 +240,7 @@ export function LoanReports() {
   const path = `/loan/reports?${Object.entries(q).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('&')}`; const R = useLoad<any>(path, [path]);
   const P = useLoad<any[]>('/crm/projects'); const A = useLoad<any[]>('/loan/agents'); const [open, setOpen] = useState<number | null>(null);
   return <><PageHead title="Agent daily reports" sub="Every report as soon as it is submitted. Reports cannot be changed – corrections are new rows.">
-      <button className="btn primary" onClick={() => download(`/loan/reports/export?${Object.entries(q).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('&')}`, `loan-daily-report-${q.from}.xlsx`)}><I.FileDown size={15} />Excel</button></PageHead>
+      <a className="btn" target="_blank" rel="noreferrer" href={`/loan/print/?${Object.entries(q).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('&')}`}><I.Printer size={15} />PDF / print</a><button className="btn primary" onClick={() => download(`/loan/reports/export?${Object.entries(q).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('&')}`, `loan-daily-report-${q.from}.xlsx`)}><I.FileDown size={15} />Excel</button></PageHead>
     <div className="card mb"><div className="toolbar" style={{ flexWrap: 'wrap', gap: 8 }}><label className="small">From <input type="date" value={q.from} onChange={e => setQ({ ...q, from: e.target.value })} /></label><label className="small">To <input type="date" value={q.to} onChange={e => setQ({ ...q, to: e.target.value })} /></label>
       <select value={q.project_id} onChange={e => setQ({ ...q, project_id: e.target.value })}><option value="">All projects</option>{(P.data ?? []).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
       <select value={q.agent_id} onChange={e => setQ({ ...q, agent_id: e.target.value })}><option value="">All agents</option>{(A.data ?? []).map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></div></div>
@@ -249,4 +263,15 @@ export function LoanAgentHome() {
     {D.error && <ErrorBox e={D.error} />}
     <div className="loan-tiles mb">{tiles.map(([l, v, ic, c]) => <div key={l} className="lt" style={{ borderColor: c }}><span style={{ color: c }}>{ic}</span><b>{v ?? '–'}</b><small>{l}</small></div>)}</div>
     <LoanFiles agentMode /></>;
+}
+
+/* ======================================================================== printable daily report (Print → Save as PDF) */
+export function LoanReportPrint() {
+  const qs = typeof window !== 'undefined' ? window.location.search.slice(1) : ''; const R = useLoad<any>(`/loan/reports?${qs}`); const rows = R.data?.rows ?? [];
+  const p = new URLSearchParams(qs);
+  return <div className="cs-print"><div className="no-print row mb" style={{ gap: 8 }}><button className="btn primary" onClick={() => window.print()}><I.Printer size={15} />Print / Save as PDF</button></div>
+    <div className="cs-sheet" style={{ maxWidth: 1100 }}><div className="cs-head"><img src="/sdi-mark.png" alt="" /><div><h2>Home loans – agent daily report</h2><div className="small">{p.get('from') ?? 'today'}{p.get('to') && p.get('to') !== p.get('from') ? ` to ${p.get('to')}` : ''} · {rows.length} reports</div></div></div>
+      <table className="cs-tbl" style={{ fontSize: 11 }}><thead><tr><th>Date</th><th>Project · unit</th><th>Customer</th><th>Agent</th><th>Activity</th><th>Work / reason</th><th>Docs collected</th><th>Docs pending</th><th>Bank</th><th>Next action</th><th>Follow-up</th></tr></thead><tbody>
+        {rows.map((r: any) => <tr key={r.id}><td>{fmtDate(r.report_date)}</td><td>{r.project} {r.unit ?? ''}</td><td>{r.customer_name}</td><td>{r.agent}</td><td>{ACT[r.activity]}{r.correction_of ? ' (corr.)' : ''}</td><td>{r.work ?? r.no_activity_reason}</td><td>{r.docs_collected ?? ''}</td><td>{r.docs_pending ?? r.docs_open ?? ''}</td><td>{r.bank_update ?? r.bank_status ?? ''}</td><td>{r.next_action ?? ''}</td><td>{r.next_followup ? fmtDate(r.next_followup) : ''}</td></tr>)}</tbody></table>
+      {(R.data?.missing_today ?? []).length > 0 && <p className="small"><b>No report today:</b> {R.data.missing_today.map((x: any) => `${x.agent} – ${x.customer_name} (${x.unit ?? ''})`).join('; ')}</p>}</div></div>;
 }

@@ -4,6 +4,7 @@ import { Db } from '../core/db';
 import { Audit } from '../core/audit';
 import { Files } from '../core/files';
 import { AuthUser, Perm, Public, User, can } from '../core/auth';
+import { priceChange } from './crm-lib';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -95,10 +96,12 @@ export class CrmPlanController {
     return this.db.tx(async c => {
       let added = 0, updated = 0;
       for (const r of clean) {
-        const cur = (await c.query('SELECT id FROM crm_units WHERE project_id=$1 AND lower(label)=lower($2)', [p.id, r.label])).rows[0];
+        const cur = (await c.query('SELECT id, rate FROM crm_units WHERE project_id=$1 AND lower(label)=lower($2)', [p.id, r.label])).rows[0];
+        let reqRate: any = null; if (r.rate !== undefined && !can(u, 'crm.price.approve') && Number(r.rate) !== Number(cur?.rate ?? NaN)) { reqRate = r.rate; delete r.rate; }
         const ks = COLS.filter(k => (r as any)[k] !== undefined); const vs = ks.map(k => k === 'shape' ? ((r as any)[k] ? JSON.stringify((r as any)[k]) : null) : (r as any)[k]);
         if (cur) { if (ks.length) { await c.query(`UPDATE crm_units SET ${ks.map((k, i) => `"${k}"=$${i + 2}`).join(',')}, updated_at=now() WHERE id=$1`, [cur.id, ...vs]); updated++; } }
         else { await c.query(`INSERT INTO crm_units(project_id, label${ks.map(k => `,"${k}"`).join('')}) VALUES ($1,$2${ks.map((_, i) => `,$${i + 3}`).join('')})`, [p.id, r.label, ...vs]); added++; }
+        if (reqRate != null) { const id2 = cur?.id ?? (await c.query('SELECT id FROM crm_units WHERE project_id=$1 AND lower(label)=lower($2)', [p.id, r.label])).rows[0].id; await priceChange(c, u, id2, cur?.rate ?? null, reqRate, 'Site plan / units'); }
       }
       await c.query('UPDATE projects SET for_sale=true WHERE id=$1', [p.id]);
       await this.audit.log(u, 'crm.plan.units', 'project', p.id, null, { added, updated }, c);
