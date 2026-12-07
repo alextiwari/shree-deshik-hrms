@@ -164,7 +164,7 @@ test('half-day, hourly permission, late-arrival permission, rejection, insuffici
   const t = ok(await api('pm', 'GET', '/approvals/inbox')).find(x => x.request_type === 'leave' && x.request_id === hourly.id);
   ok(await api('pm', 'POST', `/approvals/${t.id}/decide`, { decision: 'reject', comment: 'Concrete pour scheduled that afternoon' }));
   const mine = ok(await api('mohit', 'GET', '/me/leave')); assert.equal(mine.find(x => x.id === hourly.id).status, 'rejected');
-  ok(await api('anjali', 'POST', '/me/leave', { request_kind: 'emergency', from_date: '2026-11-30', reason: 'Child unwell – emergency' })); // stays pending for preview
+  ok(await api('anjali', 'POST', '/me/leave', { request_kind: 'emergency', from_date: (() => { let d = new Date(Date.now() + 330 * 60000 - 2 * 864e5); while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d = new Date(d - 864e5); return d.toISOString().slice(0, 10); })(), reason: 'Child unwell – emergency' })); // stays pending for preview
 });
 
 test('parallel approval workflow (configurable)', async () => {

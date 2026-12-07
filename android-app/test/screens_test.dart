@@ -74,6 +74,13 @@ http.Client mockServer() {
     {'id': 2, 'name': 'Divine Enclave', 'low_count': 0, 'incoming_transfers': 1, 'items': [{'material_id': 1, 'name': 'Cement (OPC 53)', 'unit': 'bag', 'qty': 120, 'low': false}]}, {'id': 3, 'name': 'Rukmani Heights', 'low_count': 0, 'incoming_transfers': 0, 'items': []}];
   routes['/materials/movements?status=in_transit'] = [{'id': 9, 'kind': 'transfer', 'material': 'Cement (OPC 53)', 'unit': 'bag', 'quantity': '200', 'from_site': 'Ayodhya Villa', 'to_site': 'Divine Enclave', 'vehicle_no': 'GJ15 AB 1234', 'status': 'in_transit', 'movement_date': '$period-${now.day.toString().padLeft(2, '0')}'}];
   routes['/materials/movements'] = [routes['/materials/movements?status=in_transit'][0], {'id': 8, 'kind': 'in', 'material': 'Cement (OPC 53)', 'unit': 'bag', 'quantity': '500', 'site': 'Ayodhya Villa', 'status': 'done', 'movement_date': '$period-01', 'created_by_name': 'Ajay Moriya'}];
+  routes['/crm/dashboard'] = {'funnel': [{'status': 'new', 'n': 40}, {'status': 'warm', 'n': 30}, {'status': 'ready_to_visit', 'n': 20}, {'status': 'visit_done', 'n': 16}, {'status': 'negotiation', 'n': 9}, {'status': 'booked', 'n': 6}],
+    'visits': {'today': 6}, 'leads': {'followups_pending': 18}, 'team': [{'name': 'Ravi Shah', 'open': 24, 'calls': 61, 'visits': 9, 'bookings': 3}], 'sources': [{'source': 'Facebook', 'n': 52, 'booked': 3}],
+    'units': [{'id': 1, 'name': 'Ayodhya Villa', 'location': 'Namdha, Vapi', 'crm_type': 'row_house', 'total': 51, 'booked': 38, 'sold': 0, 'available': 13}, {'id': 2, 'name': 'Divine Enclave', 'location': 'Sanjan', 'crm_type': 'mixed', 'total': 120, 'booked': 88, 'sold': 0, 'available': 32}]};
+  routes['/crm/insights'] = {'month': {'leads': 245, 'calls': 312, 'visits': 48, 'bookings': 12, 'value': 41500000}, 'trend': {'leads': 18, 'calls': 12, 'visits': 15, 'bookings': -8},
+    'tasks': {'followups': 12, 'overdue': 3, 'callbacks': 5, 'visits': 4, 'total': 24}, 'overview': {'total': 1248, 'booked': 74, 'mine': 120},
+    'weekly': [for (var w = 0; w < 5; w++) {'label': 'W${w + 1}', 'leads': 30 + w * 9, 'visits': 6 + w, 'bookings': 1 + w % 3}], 'conversion_pct': 6.2, 'avg_closing_days': 21};
+  routes['/crm/leads'] = [for (final (i, n) in [('Rahul Sharma', 'very_interested'), ('Priya Patel', 'warm'), ('Amit Desai', 'new'), ('Neha Joshi', 'cold')].indexed) {'id': i + 1, 'name': n.$1, 'phone': '98250${i}1234', 'project': i.isEven ? 'Ayodhya Villa' : 'Divine Enclave', 'status': n.$2, 'created_at': iso(today)}];
   return MockClient((req) async {
     if (req.url.path.endsWith('/auth/me')) { final m = Map<String, dynamic>.from(routes['/auth/me']); m['permissions'] = mePerms; return http.Response(jsonEncode(m), 200, headers: {'content-type': 'application/json; charset=utf-8'}); }
     final key = req.url.path.replaceFirst('/api', '') + (req.url.query.isEmpty ? '' : '?${req.url.query}');
@@ -119,6 +126,16 @@ void main() {
     await shot(t, Builder(builder: (_) => const MaterialsPageHost()), '12_material_stock');
     await shot(t, Builder(builder: (_) => const ApprovalsPage()), '13_approvals');
     await shot(t, Builder(builder: (_) => PeopleListHost()), '14_present_list');
+    mePerms = [];
+  });
+  testWidgets('sales app', (t) async {
+    t.view.physicalSize = const Size(390, 844) * 3; t.view.devicePixelRatio = 3; addTearDown(t.view.reset);
+    mePerms = ['*'];
+    for (final (i, n) in [(-1, '15_sales_home'), (1, '16_sales_leads'), (3, '17_sales_projects'), (4, '18_sales_reports'), (5, '19_sales_more')]) {
+      await shot(t, const Shell(), n, then: () async { await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); await t.pump(); await t.tap(find.byKey(const ValueKey('nav_6')));
+        await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 400)); }); await t.pump();
+        if (i >= 0) { await t.tap(find.byKey(ValueKey('sales_nav_$i'))); await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 400)); }); await t.pump(); } });
+    }
     mePerms = [];
   });
   testWidgets('tablet', (t) async {

@@ -214,6 +214,9 @@ export class CrmController {
     if (q.tab === 'today') w.push(`l.status NOT IN ('booked','lost') AND ${day} = ${today}`);
     if (q.tab === 'pending') w.push(`l.status NOT IN ('booked','lost') AND ${day} < ${today}`);
     if (q.tab === 'open') w.push(`l.status NOT IN ('booked','lost')`);
+    if (q.tab === 'mine') { p.push(u.userId); w.push(`l.owner_user_id=$${p.length}`); }
+    if (q.tab === 'callback') w.push(`l.status NOT IN ('booked','lost') AND (SELECT c.outcome FROM crm_calls c WHERE c.lead_id=l.id ORDER BY c.at DESC LIMIT 1) = 'callback'`);
+    if (q.tab === 'hot') w.push(`l.status IN ('very_interested','ready_to_visit','negotiation')`);
     if (q.tab === 'today_visit') w.push(`EXISTS (SELECT 1 FROM crm_visits v WHERE v.lead_id=l.id AND v.status='scheduled' AND (v.visit_at AT TIME ZONE 'Asia/Kolkata')::date = ${today})`);
     if (q.tab === 'pending_visit') w.push(`(l.status='ready_to_visit' OR EXISTS (SELECT 1 FROM crm_visits v WHERE v.lead_id=l.id AND v.status='scheduled' AND v.visit_at < now()))`);
     const order = q.tab === 'today' || q.tab === 'pending' ? 'l.next_followup_at' : q.sort === 'new' ? 'l.id DESC' : "(l.status IN ('booked','lost')), l.score DESC, l.id DESC";
@@ -390,11 +393,56 @@ export class CrmController {
     if (q.tab === 'upcoming') w.push(`v.status='scheduled' AND v.visit_at > now() - interval '3 hours'`);
     if (q.tab === 'pending') w.push(`v.status='scheduled' AND v.visit_at < now() - interval '3 hours'`);
     if (q.tab === 'today') w.push(`(v.visit_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date`);
+    if (q.tab === 'later') w.push(`v.status='scheduled' AND (v.visit_at AT TIME ZONE 'Asia/Kolkata')::date > (now() AT TIME ZONE 'Asia/Kolkata')::date`);
+    if (q.tab === 'completed') w.push(`v.status<>'scheduled'`);
     if (q.status && (VISIT_STATUSES as readonly string[]).includes(q.status)) { p.push(q.status); w.push(`v.status=$${p.length}`); }
     return this.db.q(`SELECT v.*, l.name lead_name, l.phone, l.source, l.status lead_status, p.name project, ${NAME_SQL('')} by_name FROM crm_visits v JOIN crm_leads l ON l.id=v.lead_id LEFT JOIN projects p ON p.id=v.project_id LEFT JOIN users u ON u.id=v.by_user LEFT JOIN employees e ON e.id=u.employee_id
       WHERE ${w.join(' AND ')} ORDER BY ${q.tab === 'upcoming' ? 'v.visit_at' : 'v.visit_at DESC'} LIMIT 300`, p);
   }
 
+  /** Check-in at the site (time + location) – the outcome is written after the visit. */
+  @Perm('crm.leads.own', 'crm.leads.all') @Post('crm/visits/:id/checkin') async checkin(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const d = pick(b, { latitude: { type: 'number', min: -90, max: 90 }, longitude: { type: 'number', min: -180, max: 180 } });
+    const v = await this.db.one(`SELECT v.*, l.owner_user_id FROM crm_visits v JOIN crm_leads l ON l.id=v.lead_id WHERE v.id=$1`, [idParam(id)]); if (!v) throw new NotFoundException('Visit not found');
+    if (!this.all(u) && v.by_user !== u.userId && v.owner_user_id !== u.userId) throw new ForbiddenException('Not your visit');
+    if (v.status !== 'scheduled') throw new BadRequestException('This visit is already updated');
+    const r = await this.db.one('UPDATE crm_visits SET checkin_at=COALESCE(checkin_at, now()), checkin_lat=COALESCE($2, checkin_lat), checkin_lng=COALESCE($3, checkin_lng) WHERE id=$1 RETURNING *', [v.id, d.latitude ?? null, d.longitude ?? null]);
+    await this.db.q(`INSERT INTO crm_activities(lead_id, kind, text, by_user) VALUES ($1,'visit',$2,$3)`, [v.lead_id, 'Checked in at the site', u.userId]);
+    return r;
+  }
+  /** Mobile Sales home & reports: this month vs last month, tasks, lead overview, weekly trend, conversion, average closing time. */
+  @Perm('crm.leads.own', 'crm.leads.all', 'crm.bookings') @Get('crm/insights') async insights(@User() u: AuthUser) {
+    const p: any[] = []; const sc = this.scope(u, 'l', p); const mine = this.all(u) ? 'TRUE' : `by_user=${Number(u.userId)}`; const own = this.all(u) ? 'TRUE' : `b.owner_user_id=${Number(u.userId)}`;
+    const T = `(now() AT TIME ZONE 'Asia/Kolkata')`; const m0 = `date_trunc('month', ${T})`; const m1 = `(date_trunc('month', ${T}) - interval '1 month')`;
+    const per = async (from: string, to: string) => this.db.one(`SELECT
+        (SELECT count(*)::int FROM crm_leads l WHERE ${sc} AND (l.created_at AT TIME ZONE 'Asia/Kolkata') >= ${from} AND (l.created_at AT TIME ZONE 'Asia/Kolkata') < ${to}) leads,
+        (SELECT count(*)::int FROM crm_calls WHERE ${mine} AND (at AT TIME ZONE 'Asia/Kolkata') >= ${from} AND (at AT TIME ZONE 'Asia/Kolkata') < ${to}) calls,
+        (SELECT count(*)::int FROM crm_visits WHERE ${mine} AND status<>'scheduled' AND (visit_at AT TIME ZONE 'Asia/Kolkata') >= ${from} AND (visit_at AT TIME ZONE 'Asia/Kolkata') < ${to}) visits,
+        (SELECT count(*)::int FROM crm_bookings b WHERE ${own} AND b.status='active' AND b.booked_on >= (${from})::date AND b.booked_on < (${to})::date) bookings,
+        (SELECT COALESCE(sum(b.price-b.discount),0)::float FROM crm_bookings b WHERE ${own} AND b.status='active' AND b.booked_on >= (${from})::date AND b.booked_on < (${to})::date) value`, p);
+    const month = await per(m0, `${m0} + interval '1 month'`); const prev = await per(m1, m0);
+    const pct = (a: number, b: number) => b ? Math.round((a - b) / b * 100) : a ? 100 : 0;
+    const tasks = await this.db.one(`SELECT
+        count(*) FILTER (WHERE l.status NOT IN ('booked','lost') AND (l.next_followup_at AT TIME ZONE 'Asia/Kolkata')::date = ${T}::date)::int followups,
+        count(*) FILTER (WHERE l.status NOT IN ('booked','lost') AND (l.next_followup_at AT TIME ZONE 'Asia/Kolkata')::date < ${T}::date)::int overdue,
+        (SELECT count(*)::int FROM crm_calls c JOIN crm_leads l2 ON l2.id=c.lead_id WHERE c.outcome='callback' AND l2.status NOT IN ('booked','lost') AND (l2.next_followup_at AT TIME ZONE 'Asia/Kolkata')::date <= ${T}::date AND c.${mine === 'TRUE' ? 'id>0' : mine}) callbacks
+      FROM crm_leads l WHERE ${sc}`, p);
+    const vt = await this.db.one(`SELECT count(*) FILTER (WHERE status='scheduled' AND (visit_at AT TIME ZONE 'Asia/Kolkata')::date = ${T}::date)::int today, count(*) FILTER (WHERE status='scheduled' AND (visit_at AT TIME ZONE 'Asia/Kolkata')::date > ${T}::date)::int upcoming FROM crm_visits WHERE ${mine}`);
+    const ov = await this.db.one(`SELECT count(*)::int total, count(*) FILTER (WHERE l.status='new')::int fresh, count(*) FILTER (WHERE l.status IN ('warm','cold','in_followup'))::int in_progress,
+        count(*) FILTER (WHERE l.status IN ('ready_to_visit','visit_done'))::int site_visit, count(*) FILTER (WHERE l.status IN ('very_interested','negotiation'))::int hot, count(*) FILTER (WHERE l.status IN ('booked','lost'))::int closed,
+        count(*) FILTER (WHERE l.owner_user_id=$${p.length + 1})::int mine, count(*) FILTER (WHERE l.status='booked')::int booked FROM crm_leads l WHERE ${sc}`, [...p, u.userId]);
+    const weekly = await this.db.q(`WITH w AS (SELECT generate_series(date_trunc('week', ${T}) - interval '4 weeks', date_trunc('week', ${T}), interval '1 week') s)
+      SELECT to_char(w.s, 'DD Mon') label,
+        (SELECT count(*)::int FROM crm_leads l WHERE ${sc} AND (l.created_at AT TIME ZONE 'Asia/Kolkata') >= w.s AND (l.created_at AT TIME ZONE 'Asia/Kolkata') < w.s + interval '1 week') leads,
+        (SELECT count(*)::int FROM crm_visits WHERE ${mine} AND status<>'scheduled' AND (visit_at AT TIME ZONE 'Asia/Kolkata') >= w.s AND (visit_at AT TIME ZONE 'Asia/Kolkata') < w.s + interval '1 week') visits,
+        (SELECT count(*)::int FROM crm_bookings b WHERE ${own} AND b.status='active' AND b.booked_on >= w.s::date AND b.booked_on < (w.s + interval '1 week')::date) bookings
+      FROM w ORDER BY w.s`, p);
+    const conv = await this.db.one(`SELECT count(*)::int leads, count(*) FILTER (WHERE l.status='booked')::int booked FROM crm_leads l WHERE ${sc} AND l.created_at > now() - interval '180 days'`, p);
+    const close = await this.db.one(`SELECT COALESCE(round(avg(b.booked_on - (l.created_at AT TIME ZONE 'Asia/Kolkata')::date)),0)::int days FROM crm_bookings b JOIN crm_leads l ON l.id=b.lead_id WHERE ${own} AND b.status='active' AND b.booked_on > ${T}::date - 365`);
+    return { month, prev, trend: { leads: pct(month.leads, prev.leads), calls: pct(month.calls, prev.calls), visits: pct(month.visits, prev.visits), bookings: pct(month.bookings, prev.bookings) },
+      tasks: { ...tasks, visits: vt.today, upcoming_visits: vt.upcoming, total: tasks.followups + tasks.overdue + vt.today + tasks.callbacks }, overview: ov, weekly,
+      conversion_pct: conv.leads ? Math.round(conv.booked / conv.leads * 1000) / 10 : 0, avg_closing_days: close.days };
+  }
   /** The "Add New Site Visit" form: an existing lead, or a new customer typed in. Saves the visit, the outcome and the next follow-up. */
   @Perm('crm.leads.own', 'crm.leads.all') @Post('crm/visits') async addVisit(@Body() b: any, @User() u: AuthUser) {
     const d = pick(b, { lead_id: 'int', name: 'string', phone: 'string', email: 'email', dob: 'date', profession: 'string', address: 'text', project_id: 'int', budget: { type: 'money', min: 0 }, interest: 'string',

@@ -17,6 +17,7 @@ import 'crm.dart';
 import 'crm_portal.dart';
 import 'common.dart';
 import 'loan_agent.dart';
+import 'sales.dart';
 import '../core/theme.dart';
 
 class Shell extends StatefulWidget { const Shell({super.key}); @override State<Shell> createState() => ShellState(); }
@@ -39,9 +40,10 @@ class ShellState extends State<Shell> with WidgetsBindingObserver {
     if (role == 'customer') return const CustomerApp();
     if (role == 'loan_agent') return const LoanAgentApp();
     if (!meReady) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    final pages = [owner ? OwnerHome(go: go) : HomeScreen(go: go), AttendanceScreen(start: i == 1 ? sub : null), LeaveScreen(start: i == 2 ? sub : null, perms: perms), MoneyScreen(start: i == 3 ? sub : null), MoreScreen(start: i == 4 ? sub : null), if (showAdmin) AdminScreen(perms: perms), if (showCrm) CrmScreen(perms: perms)];
+    final pages = [owner ? OwnerHome(go: go) : HomeScreen(go: go), AttendanceScreen(start: i == 1 ? sub : null), LeaveScreen(start: i == 2 ? sub : null, perms: perms), MoneyScreen(start: i == 3 ? sub : null), MoreScreen(start: i == 4 ? sub : null), if (showAdmin) AdminScreen(perms: perms), if (showCrm) SalesApp(perms: perms, onExit: () => go(0))];
+    final onSales = showCrm && i == pages.length - 1;
     return Scaffold(body: Stack(children: [IndexedStack(index: i.clamp(0, pages.length - 1), children: pages), ShreeBubble(goTab: go)]),
-      bottomNavigationBar: _BottomBar(index: i.clamp(0, pages.length - 1), onTap: go, items: [
+      bottomNavigationBar: onSales ? null : _BottomBar(index: i.clamp(0, pages.length - 1), onTap: go, items: [
         (Icons.home_outlined, Icons.home_rounded, L.t('Home')),
         (Icons.calendar_month_outlined, Icons.calendar_month, L.t('Attendance')),
         (Icons.flight_takeoff, Icons.flight_takeoff, L.t('Leave')),

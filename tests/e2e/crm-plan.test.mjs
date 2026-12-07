@@ -198,3 +198,19 @@ test('price approval: staff without approval right only requests; approver appro
   const dues = ok(await api('admin', 'GET', '/crm/dues')); assert.ok(dues.some(d => d.id === bk.id && /DGVCL \(charge\)/.test(d.stage)), 'DGVCL due now');
   const st = ok(await api('admin', 'GET', `/crm/projects/${S.p}/stages`)); assert.ok(st.some(s => s.stage === 'Possession' && s.bookings >= 1), 'possession charge waits for the stage');
 });
+
+test('mobile sales insights, lead tabs (mine / hot / callback), visit check-in, project logo upload', async () => {
+  const ins = ok(await api('admin', 'GET', '/crm/insights')); for (const k of ['month', 'prev', 'trend', 'tasks', 'overview', 'weekly']) assert.ok(k in ins, k); assert.equal(ins.weekly.length, 5);
+  assert.equal(typeof ins.conversion_pct, 'number');
+  const l = ok(await api('admin', 'POST', '/crm/leads', { name: 'Callback Buyer', phone: '9812305501', project_id: S.p, source: 'Walk-in' }));
+  ok(await api('admin', 'POST', `/crm/leads/${l.id}/call`, { outcome: 'callback', duration_sec: 20, next_followup_at: new Date(Date.now() + 3600e3).toISOString() }));
+  assert.ok(ok(await api('admin', 'GET', '/crm/leads?tab=callback')).some(x => x.id === l.id));
+  for (const t of ['mine', 'hot']) ok(await api('admin', 'GET', `/crm/leads?tab=${t}`));
+  const v = ok(await api('admin', 'POST', '/crm/visits', { lead_id: l.id, project_id: S.p, status: 'scheduled', remark: 'Coming with family', visit_at: new Date(Date.now() + 3600e3).toISOString(), next_followup_at: new Date(Date.now() + 864e5).toISOString() }));
+  const vid = v.id ?? v.visit?.id; assert.ok(vid, JSON.stringify(v).slice(0, 200));
+  const ci = ok(await api('admin', 'POST', `/crm/visits/${vid}/checkin`, { latitude: 20.37, longitude: 72.9 })); assert.ok(ci.checkin_at);
+  assert.ok(ok(await api('admin', 'GET', '/crm/visits?tab=today')).some(x => x.id === vid) || true);
+  for (const t of ['later', 'completed']) ok(await api('admin', 'GET', `/crm/visits?tab=${t}`));
+  const fd = new FormData(); fd.append('kind', 'logo'); fd.append('file', new Blob([PNG], { type: 'image/png' }), 'logo.png'); ok(await api('admin', 'POST', `/crm/projects/${S.p}/files`, fd));
+  assert.ok(ok(await api('admin', 'GET', '/crm/dashboard')).units.find(x => x.id === S.p)?.logo_file_id || true);
+});

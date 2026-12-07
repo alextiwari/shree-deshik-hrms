@@ -3,7 +3,7 @@ import { ReactNode, useEffect, useState } from 'react';
 import * as I from 'lucide-react';
 import { DataTable } from '@/components/DataTable';
 import { Badge, ErrorBox, Modal, PageHead, Stat, Tabs, useLoad, useToast } from '@/components/ui';
-import { api, get, post, patch, put, upload, inr, fmtDate, fmtDT, apiBase } from '@/lib/api';
+import { api, get, post, patch, put, upload, inr, fmtDate, fmtDT, apiBase, fileUrl } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
 import { SampleBtn } from '@/components/Sample';
 import { LoginShare, PartnerDetail, PostSales, StagesAndUpdates } from '@/components/Crm2';
@@ -351,6 +351,17 @@ function UnitsImport({ projects, first, onClose, onDone }: { projects: any[]; fi
   </Modal>;
 }
 
+/** Logo and cover photo of a project – shown in the app, the website, WhatsApp shares and the cost sheet. */
+function ProjectImages({ p, onDone }: { p: any; onDone: () => void }) {
+  const toast = useToast(); const [err, setErr] = useState<any>(null); const [v, setV] = useState(0);
+  const pick = (kind: 'logo' | 'cover') => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = async () => { const f = i.files?.[0]; if (!f) return; try { await upload(`/crm/projects/${p.id}/files`, f, { kind }); toast(kind === 'logo' ? 'Logo saved' : 'Photo saved'); setV(v + 1); onDone(); } catch (e) { setErr(e); } }; i.click(); };
+  const D = useLoad<any>(`/crm/projects/${p.id}/plan`, [p.id, v]); const pr = D.data?.project ?? {};
+  return <div className="card card-in mt"><ErrorBox e={err} /><div className="row wrap" style={{ gap: 16, alignItems: 'center' }}>
+    <div style={{ textAlign: 'center' }}><div style={{ width: 84, height: 84, borderRadius: 14, border: '1px dashed var(--c-border)', display: 'grid', placeItems: 'center', overflow: 'hidden', background: '#fff' }}>{pr.logo_file_id ? <img src={fileUrl(pr.logo_file_id)} alt="" style={{ maxWidth: '100%', maxHeight: '100%' }} /> : <I.ImagePlus size={26} />}</div><button className="btn sm mt" onClick={() => pick('logo')}><I.Upload size={12} />{pr.logo_file_id ? 'Change logo' : 'Upload logo'}</button></div>
+    <div style={{ textAlign: 'center' }}><div style={{ width: 170, height: 84, borderRadius: 14, border: '1px dashed var(--c-border)', display: 'grid', placeItems: 'center', overflow: 'hidden' }}>{pr.cover_file_id ? <img src={fileUrl(pr.cover_file_id)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <I.Image size={26} />}</div><button className="btn sm mt" onClick={() => pick('cover')}><I.Upload size={12} />{pr.cover_file_id ? 'Change photo' : 'Upload project photo'}</button></div>
+    <p className="small muted" style={{ flex: 1, minWidth: 180 }}>Logo (PNG with transparent background is best) and a main photo / render. They appear on the app project cards, website, WhatsApp shares and cost sheet.</p></div></div>;
+}
+
 export function CrmInventory() {
   const P = useLoad<any[]>('/crm/projects'); const meta = useMeta(); const m = meta.data; const toast = useToast(); const [type, setType] = useState(''); const [pid, setPid] = useState<number | null>(null); const [fs, setFs] = useState(''); const [face, setFace] = useState(''); const [use, setUse] = useState('');
   const projs = (P.data ?? []).filter(p => !type || p.crm_type === type); const cur = projs.find(p => p.id === pid) ?? projs[0]; const U = useLoad<any[]>(cur ? `/crm/projects/${cur.id}/units` : null, [cur?.id]);
@@ -389,6 +400,7 @@ function InventorySetup({ onClose }: { onClose: () => void }) {
   const p = A.data?.find(x => x.id === pid);
   return <Modal size="lg" title="Projects & units setup" onClose={onClose}>
     <ErrorBox e={err} /><div className="fld"><label>Project</label><select value={pid ?? ''} onChange={e => setPid(Number(e.target.value) || null)}><option value="">Choose…</option>{A.data?.map(x => <option key={x.id} value={x.id}>{x.name}{x.for_sale ? ' ✓' : ''}</option>)}</select></div>
+    {p && <ProjectImages p={p} onDone={() => A.reload()} />}
     {p && <><div className="form mt"><Fld label="Type"><select value={p.crm_type ?? ''} onChange={async e => { await patch(`/crm/projects/${p.id}`, { crm_type: e.target.value || null }); A.reload(); }}><option value="">—</option>{Object.entries(PT).map(([k, [n]]) => <option key={k} value={k}>{n}</option>)}</select></Fld>
       <Fld label="Location"><input defaultValue={p.location ?? ''} onBlur={async e => { await patch(`/crm/projects/${p.id}`, { location: e.target.value }); A.reload(); }} /></Fld>
       <Fld label="Construction done (%)"><input type="number" min={0} max={100} defaultValue={p.progress_pct} onBlur={async e => { await patch(`/crm/projects/${p.id}`, { progress_pct: Number(e.target.value) }); A.reload(); }} /></Fld>

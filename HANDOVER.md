@@ -140,3 +140,12 @@ Android screens: `android-app/lib/screens/` (`home.dart` punch flow, `shree.dart
 - POST loan/files/import (xlsx, project_id, dry_run) + sample "loans". Printable report /loan/print?from&to&project_id&agent_id.
 - crm_project_charges.collect separate|booking|agreement(+30 days)|possession → crm_booking_schedule rows with is_charge (possession: trigger 'stage', trigger_stage 'Possession'; stage-done matches COALESCE(trigger_stage, stage)).
 - Price approvals: perm crm.price.approve (admin/founder/director/sales_manager). priceChange() in crm-lib – others' rate changes (unit edit, bulk, plan units, Excel) become crm_price_requests; page /crm/prices; POST crm/price-requests/decide {ids, decision}.
+
+## Mobile Sales app (dark navy + gold) – preview.65
+- `android-app/lib/screens/sales.dart`: `SalesApp` replaces `CrmScreen` on the Sales tab; own bottom menu Home · Leads · Tasks · Projects · Reports · More (global HRMS bar hidden there; drawer / More → "Back to HRMS").
+- Home: hero, greeting + date, 4 KPI cards with month-vs-last-month %, Quick Actions, Lead Pipeline funnel, Today's Tasks, Projects & Inventory, Sales Performance.
+- Leads: KPI tiles, chips (All/My/Today Visit/Overdue/Fresh/Hot/Warm/Cold), cards with WhatsApp + call, gold + FAB.
+- Tasks: Follow-ups / Site Visits / Call Back (new leads tab `callback` = latest call outcome callback) / Overdue.
+- Site visits: Today / Upcoming / Completed, GPS Check-in (`POST crm/visits/:id/checkin`, migration 026), then outcome update.
+- Projects: cover + logo per project; camera button (crm.inventory.manage) uploads logo / project photo. Website: Projects & inventory → Projects & units setup → logo / cover.
+- Reports: Sales (weekly bars + bookings line), Team, Projects, Activity (pipeline, conversion %, average closing days) from `GET crm/insights`.
