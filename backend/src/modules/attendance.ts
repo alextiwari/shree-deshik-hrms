@@ -405,7 +405,9 @@ export class AttendanceController implements OnModuleInit {
     const P = pts.map(x => ({ lat: Number(x.latitude), lng: Number(x.longitude), accuracy_m: x.accuracy_m, at: new Date(x.recorded_at) }));
     const visits = detectSiteVisits(P, sites).map(v => ({ ...v, site_name: sites.find(s => s.id === v.site_id)?.name }));
     await this.audit.log(u, 'gps.view_route', 'employees', eid, null, { date });
-    return { employee_id: eid, date, points: pts, ...routeDistance(P), site_visits: visits };
+    const punches = await this.db.q(`SELECT s.seq, s.in_at, s.out_at, s.in_lat::float, s.in_lng::float, s.out_lat::float, s.out_lng::float, s.in_accuracy_m::float, s.out_accuracy_m::float, s.in_within_geofence, s.out_within_geofence
+      FROM attendance_sessions s JOIN attendance a ON a.id=s.attendance_id WHERE a.employee_id=$1 AND a.work_date=$2 ORDER BY s.seq`, [eid, date]);
+    return { employee_id: eid, date, points: pts, ...routeDistance(P), site_visits: visits, punches };
   }
 
   @Perm('gps.view') @Get('gps/report') async report(@Query('date') date: string, @User() u: AuthUser) {

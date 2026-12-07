@@ -63,6 +63,16 @@ export function StagesAndUpdates({ projectId }: { projectId: number }) {
 }
 
 /** Channel partner: login and commission statement / payouts (inside the Partners page). */
+function PartnerProjects({ p }: { p: any }) {
+  const P = useLoad<any[]>('/crm/all-projects'); const toast = useToast(); const [ids, setIds] = useState<number[] | null>(p.project_ids ?? null); const [err, setErr] = useState<any>(null);
+  const save = async (x: number[] | null) => { setErr(null); try { await api(`/crm/partners/${p.id}/projects`, { method: 'PATCH', body: { project_ids: x } }); setIds(x); toast('Saved – the partner sees only these projects'); } catch (e) { setErr(e); } };
+  const list = (P.data ?? []).filter((x: any) => x.for_sale !== false);
+  return <><h3>Projects this partner can see</h3><ErrorBox e={err} />
+    <div className="row wrap" style={{ gap: 12 }}><label className="check"><input type="radio" checked={!ids} onChange={() => save(null)} /> All projects for sale</label><label className="check"><input type="radio" checked={!!ids} onChange={() => save(list.slice(0, 1).map((x: any) => x.id))} /> Only selected</label></div>
+    {ids && <div className="row wrap mt" style={{ gap: 12 }}>{list.map((x: any) => <label key={x.id} className="check"><input type="checkbox" checked={ids.includes(x.id)} onChange={e => { const n = e.target.checked ? [...ids, x.id] : ids.filter(i => i !== x.id); if (n.length) save(n); }} /> {x.name}</label>)}</div>}
+    <p className="small muted">The partner app shows inventory (available / sold) only of these projects.</p></>;
+}
+
 export function PartnerDetail({ p, onClose }: { p: any; onClose: () => void }) {
   const S = useLoad<any>(`/crm/partners/${p.id}/statement`); const toast = useToast(); const [login, setLogin] = useState<any>(null); const [pay, setPay] = useState<any>(null); const [err, setErr] = useState<any>(null); const s = S.data;
   const earned = s?.bookings.reduce((a: number, b: any) => a + b.commission, 0) ?? 0, paid = s?.payouts.reduce((a: number, b: any) => a + b.amount, 0) ?? 0;
@@ -70,6 +80,7 @@ export function PartnerDetail({ p, onClose }: { p: any; onClose: () => void }) {
     <div className="grid g3 mb"><Stat icon={<I.BadgeCheck size={18} />} label="Bookings" value={s?.bookings.length ?? '…'} /><Stat icon={<I.IndianRupee size={18} />} label="Commission earned" value={cr(earned)} color="#E4773C" /><Stat icon={<I.Wallet size={18} />} label="Paid" value={cr(paid)} sub={`Due ${cr(earned - paid)}`} color="var(--c-success)" /></div>
     <div className="kv"><span>Partner login: {s?.login ? <b>mobile {s.login.login_phone}{s.login.last_login_at ? ` · last seen ${fmtDT(s.login.last_login_at)}` : ''}</b> : <span className="muted">none yet – the partner can add leads and see inventory & commission in the app</span>}</span>
       <span className="row"><button className="btn sm primary" onClick={async () => { try { setLogin(await post(`/crm/partners/${p.id}/login`, {})); S.reload(); } catch (x) { setErr(x); } }}>{s?.login ? 'Check' : 'Create login'}</button>{s?.login && <button className="btn sm" onClick={async () => { if (!confirm('New password for this partner?')) return; try { setLogin(await post(`/crm/partners/${p.id}/login`, { reset: true })); } catch (x) { setErr(x); } }}>Reset password</button>}</span></div>
+    <PartnerProjects p={p} />
     <h3>Bookings & commission <button className="btn sm right" onClick={() => setPay({ amount: '', paid_on: new Date().toISOString().slice(0, 10) })}><I.Plus size={13} />Record payout</button></h3>
     {pay && <div className="card card-in mb"><div className="form"><div className="fld"><label>Booking</label><select value={pay.booking_id ?? ''} onChange={e => setPay({ ...pay, booking_id: Number(e.target.value) || undefined })}><option value="">General</option>{s?.bookings.map((b: any) => <option key={b.id} value={b.id}>{b.buyer_name} – {b.unit}</option>)}</select></div><div className="fld"><label>Amount (₹)</label><input type="number" value={pay.amount} onChange={e => setPay({ ...pay, amount: e.target.value })} /></div><div className="fld"><label>Date</label><input type="date" value={pay.paid_on} onChange={e => setPay({ ...pay, paid_on: e.target.value })} /></div><div className="fld"><label>Reference</label><input value={pay.reference ?? ''} onChange={e => setPay({ ...pay, reference: e.target.value })} /></div></div>
       <div className="row mt"><button className="btn primary" onClick={async () => { try { await post(`/crm/partners/${p.id}/payouts`, { ...pay, amount: Number(pay.amount) }); toast('Payout recorded – partner notified'); setPay(null); S.reload(); } catch (x) { setErr(x); } }}>Save</button><button className="btn" onClick={() => setPay(null)}>Cancel</button></div></div>}

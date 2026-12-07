@@ -113,3 +113,22 @@ test('bookings from the Excel register: preview, then import with pending as pri
   const f = ok(await api('admin', 'POST', `/crm/bookings/${d.id}/followup`, { note: 'Will pay after loan', next_at: new Date(Date.now() + 3 * 864e5).toISOString() })); assert.equal(f.history[0].note, 'Will pay after loan');
   assert.equal((await api('ravi', 'POST', '/crm/bookings/import', new FormData())).status, 403);
 });
+
+test('sample Excel files, brokers bulk upload, clients with birthday / anniversary', async () => {
+  const { default: ExcelJS } = await import('exceljs');
+  for (const k of ['employees', 'leads', 'bookings', 'partners']) { const r = await fetch(`${API}/samples/${k}`, { headers: { Authorization: `Bearer ${T.admin}` } }); assert.equal(r.status, 200, k); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(Buffer.from(await r.arrayBuffer())); assert.ok(wb.worksheets.length === 2, k); }
+  assert.equal((await fetch(`${API}/samples/employees`, { headers: { Authorization: `Bearer ${T.ravi}` } })).status, 403);
+  const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('P'); ws.addRow(['Name', 'Contact person', 'Mobile', 'Email', 'RERA no.', 'Commission %', 'Projects allowed']);
+  const pn = ok(await api('admin', 'GET', '/crm/all-projects')).find(x => x.id === S.p).name;
+  ws.addRow(['Bulk Realty', 'Mahesh', '9812309901', '', '', 1.5, pn]); ws.addRow(['Bad Realty', '', '9812309902', '', '', 50, '']); ws.addRow(['Ghost Realty', '', '9812309903', '', '', 1, 'No Such Project']);
+  const fd = new FormData(); fd.append('file', new Blob([Buffer.from(await wb.xlsx.writeBuffer())]), 'p.xlsx');
+  const r = ok(await api('admin', 'POST', '/crm/partners/import', fd)); assert.equal(r.added, 1); assert.equal(r.errors.length, 2);
+  const bp = ok(await api('admin', 'GET', '/crm/partners')).find(x => x.name === 'Bulk Realty'); assert.deepEqual(bp.project_ids, [S.p]);
+  // clients
+  const c = ok(await api('admin', 'GET', `/crm/clients?project_id=${S.p}`)); assert.ok(c.rows.length >= 1);
+  const one = c.rows[0]; const t = new Date(Date.now() + 330 * 60000); const md = t.toISOString().slice(5, 10);
+  ok(await api('admin', 'PATCH', `/crm/clients/${one.id}`, { buyer_dob: `1988-${md}`, buyer_anniversary: '2015-01-01', buyer_email: 'buyer@example.com' }));
+  const c2 = ok(await api('admin', 'GET', `/crm/clients?project_id=${S.p}`)); assert.ok(c2.events.some(e => e.id === one.id && e.kind === 'birthday' && e.today));
+  ok(await api('admin', 'POST', `/crm/clients/${one.id}/wished`, { kind: 'birthday' }));
+  assert.equal((await api('admin', 'PATCH', `/crm/clients/${one.id}`, { buyer_dob: '12-12' })).status, 400);
+});

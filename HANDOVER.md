@@ -112,3 +112,11 @@ Android screens: `android-app/lib/screens/` (`home.dart` punch flow, `shree.dart
 ## Bookings from Excel + payment follow-ups (migration 020)
 - Bookings & buyers → "Import from Excel" (POST crm/bookings/import, multipart file + project_id + dry_run). Reads the sheet whose header row has a column starting UNIT/FLAT/SHOP and one starting CUSTOMER/BUYER. Booked rows (name not blank/NA/Available) → booking with price = TOTAL PENDING (price_pending_only=true), one schedule row "Pending as per Excel (date)" due today, plan "Opening balance (Excel)", loan amount parsed ("15 lacs"), remarks into note + first follow-up. Missing units are created. Already-booked units skipped. Comments in openpyxl-made files are stripped before ExcelJS reads them (cleanXlsx).
 - Payment follow-up: crm_booking_followups + crm_bookings.pay_followup_at; POST crm/bookings/:id/followup {note, next_at}. Dues page shows last remark, next date, "N units" badge, filters "Follow-up due" and "Buyers with 2+ units".
+
+## Department menu, samples, clients, broker projects, faster punch (migration 021)
+- Website menu grouped by department: Overview, HR, Accounts, Pre-sales (leads), Sales, Post-sales & clients, Brokers & CP, Construction, My account, Administration (still filtered by permissions).
+- GET samples/:kind (employees | leads | bookings | partners) → ready Excel with example row + "How to fill" sheet (perm per kind). Buttons next to every Excel upload. POST crm/partners/import (name, contact, mobile, email, RERA, commission %, projects allowed).
+- Brokers/CP: crm_partners.project_ids (NULL = all for sale); PATCH crm/partners/:id/projects; partner/inventory filtered.
+- Clients page (/crm/clients): GET crm/clients?project_id (buyers, login status, birthday/anniversary events next 7 days), PATCH crm/clients/:id (buyer_dob, buyer_anniversary, buyer_email), POST crm/clients/:id/wished. CRM daily job notifies owner + sales heads (clientWishes).
+- GPS route: gps/route also returns punches (in/out lat/lng); map shows IN / OUT pins with "Open in Google Maps".
+- App: Tracker.warmUp() keeps a fresh GPS fix in memory while Home is open (permission already given; nothing sent) → punch uses it at once; otherwise waits max ~10 s.

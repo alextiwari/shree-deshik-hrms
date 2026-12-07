@@ -13,13 +13,30 @@ class Tracker {
   /// True when the last [accurate] call saw only fake (mock) locations — a fake-GPS app is running.
   static bool mockDetected = false;
 
+  /// Punch speed-up: while the Home screen is open (and location permission is ALREADY given) the phone keeps a fresh GPS fix
+  /// in memory for up to 3 minutes. Nothing is sent to the server – it is only used when the person presses Punch.
+  static Position? _warm; static StreamSubscription<Position>? _warmSub; static Timer? _warmStop;
+  static Future<void> warmUp() async {
+    try {
+      if (_warmSub != null || !await Geolocator.isLocationServiceEnabled()) return;
+      final p = await Geolocator.checkPermission(); if (p != LocationPermission.always && p != LocationPermission.whileInUse) return;
+      _warmSub = Geolocator.getPositionStream(locationSettings: AndroidSettings(accuracy: LocationAccuracy.best, distanceFilter: 0, intervalDuration: const Duration(seconds: 2)))
+        .listen((pos) { if (!pos.isMocked && (_warm == null || pos.accuracy <= _warm!.accuracy + 5 || DateTime.now().difference(_warm!.timestamp).inSeconds > 20)) _warm = pos; }, onError: (_) {});
+      _warmStop?.cancel(); _warmStop = Timer(const Duration(minutes: 3), coolDown);
+    } catch (_) {}
+  }
+  static void coolDown() { _warmSub?.cancel(); _warmSub = null; _warmStop?.cancel(); }
+
   /// Best possible fix for a punch: high-accuracy GPS, waiting up to [maxWait] for accuracy ≤ [goodEnoughM] metres.
   /// Returns the most accurate reading received (never a fake / cached location older than 2 minutes).
-  static Future<Position?> accurate({double goodEnoughM = 30, Duration maxWait = const Duration(seconds: 15), void Function(double accuracy)? onProgress}) async {
+  static Future<Position?> accurate({double goodEnoughM = 30, Duration maxWait = const Duration(seconds: 10), void Function(double accuracy)? onProgress}) async {
     if (!await Geolocator.isLocationServiceEnabled()) { await Geolocator.openLocationSettings(); if (!await Geolocator.isLocationServiceEnabled()) return null; }
     var p = await Geolocator.checkPermission();
     if (p == LocationPermission.denied) p = await Geolocator.requestPermission();
     if (p == LocationPermission.denied || p == LocationPermission.deniedForever) return null;
+    // fresh fix already in hand → punch at once
+    final w = _warm; if (w != null && !w.isMocked && DateTime.now().difference(w.timestamp).inSeconds <= 45 && w.accuracy <= goodEnoughM * 1.5) { onProgress?.call(w.accuracy); return w; }
+    final t0 = DateTime.now();
     Position? best; var mocks = 0; mockDetected = false;
     try {
       final stream = Geolocator.getPositionStream(locationSettings: AndroidSettings(accuracy: LocationAccuracy.best, distanceFilter: 0, intervalDuration: const Duration(seconds: 1)));
@@ -27,9 +44,11 @@ class Tracker {
         if (pos.isMocked) { mocks++; continue; } // ignore fake-GPS apps
         if (best == null || pos.accuracy < best.accuracy) { best = pos; onProgress?.call(pos.accuracy); }
         if (pos.accuracy <= goodEnoughM) break;
+        // after 5 s a reasonable fix is good enough – do not keep the person waiting
+        if (DateTime.now().difference(t0).inSeconds >= 5 && (best?.accuracy ?? 9999) <= goodEnoughM * 1.7) break;
       }
     } catch (_) {}
-    best ??= await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 15))).then<Position?>((v) => v).catchError((_) => null);
+    best ??= _warm ?? await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 8))).then<Position?>((v) => v).catchError((_) => null);
     if (best != null && best.isMocked) best = null;
     if (best == null && mocks > 0) mockDetected = true;
     if (best != null && DateTime.now().difference(best.timestamp).inMinutes > 2) return null;

@@ -1,4 +1,5 @@
 'use client';
+import { SampleBtn } from '@/components/Sample';
 import { useEffect, useState } from 'react';
 import * as I from 'lucide-react';
 import { AdminPage } from '@/components/AdminPage';
@@ -105,6 +106,7 @@ function Employees() {
   return <>
     <PageHead title="Employees" sub="Master records, organisation, hours, salary structure and self-service access">
       <button className="btn" onClick={() => download('/employees-export.xlsx')}><I.FileSpreadsheet size={15} />Export Excel</button>
+      {can('employees.write') && <SampleBtn kind="employees" />}
       {can('employees.write') && <label className="btn"><I.Upload size={15} />Import Excel<input hidden type="file" accept=".xlsx" onChange={async e => { const f = e.target.files?.[0]; if (!f) return; try { const r = await upload('/employees-import', f); toast(`Imported ${r.imported}, failed ${r.failed}`); reload(); } catch (er: any) { toast(er.message, true); } }} /></label>}
       {can('employees.write') && <button className="btn" onClick={() => setIns(true)}><I.HeartPulse size={15} />Insurance & family import</button>}
       {can('employees.write') && <button className="btn primary" onClick={() => setCreating(true)}><I.UserPlus size={15} />Add employee</button>}

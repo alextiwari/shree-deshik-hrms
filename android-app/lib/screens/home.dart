@@ -20,14 +20,14 @@ class HomeScreen extends StatefulWidget { final void Function(int, [String?]) go
 class _S extends State<HomeScreen> with WidgetsBindingObserver {
   Map? me, today, month; List ann = []; bool busy = false; String busyText = ''; late final player = AudioPlayer(); Map<String, String> sounds = {}; Set<String> muted = {}; Timer? tick;
 
-  @override void initState() {
+  @override void initState() { Tracker.warmUp();
     super.initState(); WidgetsBinding.instance.addObserver(this); load();
     tick = Timer.periodic(const Duration(seconds: 30), (_) { if (mounted) setState(() {}); });
     Reminders.pendingAction.addListener(_onAlarmAction);
     WidgetsBinding.instance.addPostFrameCallback((_) => _onAlarmAction());
   }
   @override void dispose() { WidgetsBinding.instance.removeObserver(this); tick?.cancel(); Reminders.pendingAction.removeListener(_onAlarmAction); super.dispose(); }
-  @override void didChangeAppLifecycleState(AppLifecycleState s) { if (s == AppLifecycleState.resumed) { Reminders.stopAlarmSound(); load(); } }
+  @override void didChangeAppLifecycleState(AppLifecycleState s) { if (s == AppLifecycleState.resumed) { Reminders.stopAlarmSound(); load(); Tracker.warmUp(); } else if (s == AppLifecycleState.paused) { Tracker.coolDown(); } }
 
   Future<void> load() async {
     try { final n = await OfflinePunch.sync(); if (n > 0 && mounted) toast(context, '$n offline punch भेज दिए ✓'); } catch (_) {}

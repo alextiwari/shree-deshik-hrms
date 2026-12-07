@@ -1,3 +1,4 @@
+import { clientWishes } from './crm-clients';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Param, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Db, Q } from '../core/db';
@@ -30,6 +31,7 @@ export class CrmDaily implements OnModuleInit, OnModuleDestroy {
     const last = await this.db.one(`SELECT value->>'day' d FROM system_settings WHERE key='job_crm_daily'`); if (last?.d === day) return;
     await this.db.q(`INSERT INTO system_settings(key, value) VALUES ('job_crm_daily', $1) ON CONFLICT (key) DO UPDATE SET value=$1`, [{ day }]);
     await this.run();
+    await clientWishes(this.db, this.notify).catch(e => this.log.warn(String(e)));
   }
   /** Raise "days" instalments that fall due today and remind late payers (1, 7, 15, 30 … days late). Returns counts (used by tests). */
   async run() {
@@ -218,10 +220,10 @@ export class PortalController {
     return { id: r.lead.id, name: r.lead.name, status: r.lead.status };
   }
   @Perm('partner.portal') @Get('partner/inventory') async pinv(@User() u: AuthUser) {
-    await this.partner(u);
+    const pt: any = await this.partner(u); const allow: number[] | null = pt?.project_ids?.length ? pt.project_ids.map(Number) : null;
     const projects = await this.db.q(`SELECT p.id, p.name, p.location, p.crm_type, p.progress_pct, count(x.id) FILTER (WHERE x.status='available')::int available, count(x.id)::int total, min(x.rate) FILTER (WHERE x.status='available')::float price_from
-      FROM projects p JOIN crm_units x ON x.project_id=p.id WHERE p.for_sale GROUP BY p.id ORDER BY p.name`);
-    const units = await this.db.q(`SELECT x.id, x.project_id, x.label, x.config, x.area_sqft::float, x.rate::float, x.facing, x.floor, CASE WHEN x.status IN ('available','hold') THEN x.status ELSE 'sold' END status FROM crm_units x JOIN projects p ON p.id=x.project_id WHERE p.for_sale ORDER BY x.project_id, x.floor NULLS FIRST, length(x.label), x.label`);
+      FROM projects p JOIN crm_units x ON x.project_id=p.id WHERE p.for_sale AND ($1::int[] IS NULL OR p.id = ANY($1)) GROUP BY p.id ORDER BY p.name`, [allow]);
+    const units = await this.db.q(`SELECT x.id, x.project_id, x.label, x.config, x.area_sqft::float, x.rate::float, x.facing, x.floor, CASE WHEN x.status IN ('available','hold') THEN x.status ELSE 'sold' END status FROM crm_units x JOIN projects p ON p.id=x.project_id WHERE p.for_sale AND ($1::int[] IS NULL OR p.id = ANY($1)) ORDER BY x.project_id, x.floor NULLS FIRST, length(x.label), x.label`, [allow]);
     return { projects, units };
   }
   @Perm('partner.portal') @Get('partner/bookings') async pbook(@User() u: AuthUser) {

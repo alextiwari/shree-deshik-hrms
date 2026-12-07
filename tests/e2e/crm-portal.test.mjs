@@ -41,6 +41,13 @@ test('channel partner gets a mobile login, submits leads, sees inventory and onl
   const dup = await api('cp', 'POST', '/partner/leads', { name: 'Again', phone: ph(51) }); assert.equal(dup.status, 409); assert.doesNotMatch(dup.body.message, /Ravi|Amit|assigned/i, 'does not reveal the sales person');
   const mine = ok(await api('cp', 'GET', '/partner/leads')); assert.equal(mine.length, 1); assert.equal(mine[0].status, 'new');
   const full = ok(await api('admin', 'GET', `/crm/leads/${L.id}`)); assert.equal(full.source, 'Channel partner'); assert.equal(full.partner, 'Test Realty ' + base);
+  // project permission: only selected projects' inventory
+  const other = ok(await api('admin', 'GET', '/crm/all-projects')).find(x => x.id !== S.project && x.for_sale);
+  ok(await api('admin', 'PATCH', `/crm/partners/${p.id}/projects`, { project_ids: [S.project] }));
+  const inv2 = ok(await api('cp', 'GET', '/partner/inventory')); assert.ok(inv2.projects.every(x => x.id === S.project)); assert.ok(inv2.units.every(x => x.project_id === S.project));
+  if (other) assert.ok(!inv2.projects.some(x => x.id === other.id));
+  ok(await api('admin', 'PATCH', `/crm/partners/${p.id}/projects`, { project_ids: null }));
+  assert.equal((await api('cp', 'PATCH', `/crm/partners/${p.id}/projects`, { project_ids: null })).status, 403);
 });
 
 test('booking → payment schedule from the plan, buyer login, stage done raises demand, buyer app shows everything, partner commission', async () => {
