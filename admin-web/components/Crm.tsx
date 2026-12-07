@@ -18,7 +18,7 @@ export const Score = ({ v }: { v: number }) => <span className={`crm-score ${v >
 const cr = (n: any) => { const x = Number(n || 0); return x >= 1e7 ? `₹${(x / 1e7).toFixed(2)} Cr` : x >= 1e5 ? `₹${(x / 1e5).toFixed(1)} L` : inr(x); };
 const localDT = (d = new Date(Date.now() + 864e5)) => { const z = new Date(d.getTime() - d.getTimezoneOffset() * 6e4); return z.toISOString().slice(0, 16); };
 const iso = (v: string) => v ? new Date(v).toISOString() : undefined;
-const PT: Record<string, [string, string]> = { plot: ['Plot', '📍'], row_house: ['Row House', '🏘'], apartment: ['Apartment', '🏢'], farm_land: ['Farm-Land', '🌄'], commercial: ['Commercial', '🏭'] };
+const PT: Record<string, [string, string]> = { plot: ['Plot', '📍'], row_house: ['Row House', '🏘'], apartment: ['Apartment', '🏢'], mixed: ['Residential + Commercial', '🏙'], commercial: ['Commercial / shops', '🏬'], industrial: ['Industrial', '🏭'], farm_land: ['Farm-Land', '🌄'] };
 const tel = (p: string) => `tel:+91${p}`; const wa = (p: string, t = '') => `https://wa.me/91${p}${t ? '?text=' + encodeURIComponent(t) : ''}`;
 function useMeta() { return useLoad<any>('/crm/meta'); }
 const BUDGETS: [number, string][] = [[1000000, '10 Lacs'], [2000000, '20 Lacs'], [3000000, '30 Lacs'], [4000000, '40 Lacs'], [5000000, '50 Lacs'], [7500000, '75 Lacs'], [10000000, '1 Cr+']];
@@ -213,7 +213,8 @@ export function CostSheet({ b, onChanged }: { b: any; onChanged?: () => void }) 
     {cs.charges.map((x: any, i: number) => <div key={i} className="kv"><span>{x.name} <span className="muted small">· {calc(x)} · {PT[x.paid_to] ?? x.paid_to}</span></span><span>{inr(x.amount)}</span></div>)}
     {!cs.charges.length && <div className="muted small">No extra charges. Set them once per project in Sales → Project charges, then press Recalculate.</div>}
     <div className="kv" style={{ borderTop: '2px solid var(--c-border)' }}><b>Total cost to buyer</b><b style={{ color: '#E4773C' }}>{inr(cs.total)}</b></div>
-    {cs.charges.length > 0 && <div className="small muted">To builder {inr(cs.builder_charges)} · to government {inr(cs.government_charges)}{cs.other_charges ? ` · other ${inr(cs.other_charges)}` : ''} <button className="btn sm ghost" onClick={() => navigator.clipboard?.writeText(text).then(() => toast('Cost sheet copied – paste on WhatsApp'))}><I.Copy size={12} />Copy</button></div>}</>;
+    {cs.charges.length > 0 && <div className="small muted">To builder {inr(cs.builder_charges)} · to government {inr(cs.government_charges)}{cs.other_charges ? ` · other ${inr(cs.other_charges)}` : ''} <button className="btn sm ghost" onClick={() => navigator.clipboard?.writeText(text).then(() => toast('Cost sheet copied – paste on WhatsApp'))}><I.Copy size={12} />Copy</button></div>}
+    <a className="btn sm mt" href={`/crm/costsheet/?id=${b.id}`} target="_blank" rel="noreferrer"><I.Printer size={13} />Print / PDF</a></>;
 }
 
 export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged?: () => void }) {
@@ -351,10 +352,12 @@ function UnitsImport({ projects, first, onClose, onDone }: { projects: any[]; fi
 }
 
 export function CrmInventory() {
-  const P = useLoad<any[]>('/crm/projects'); const meta = useMeta(); const m = meta.data; const toast = useToast(); const [type, setType] = useState(''); const [pid, setPid] = useState<number | null>(null); const [fs, setFs] = useState(''); const [face, setFace] = useState('');
+  const P = useLoad<any[]>('/crm/projects'); const meta = useMeta(); const m = meta.data; const toast = useToast(); const [type, setType] = useState(''); const [pid, setPid] = useState<number | null>(null); const [fs, setFs] = useState(''); const [face, setFace] = useState(''); const [use, setUse] = useState('');
   const projs = (P.data ?? []).filter(p => !type || p.crm_type === type); const cur = projs.find(p => p.id === pid) ?? projs[0]; const U = useLoad<any[]>(cur ? `/crm/projects/${cur.id}/units` : null, [cur?.id]);
   const [unit, setUnit] = useState<any>(null); const [book, setBook] = useState<any>(null); const [setup, setSetup] = useState(false); const [imp, setImp] = useState(false);
-  const units = (U.data ?? []).filter(u => (!fs || u.status === fs) && (!face || u.facing === face)); const floors = [...new Set(units.map(u => u.floor).filter(x => x != null))].sort((a, b) => b - a);
+  const COMM = ['Shop', 'Office', 'Showroom', 'Industrial plot', 'Shed']; const isComm = (u: any) => COMM.includes(u.category) || /shop|office/i.test(u.config ?? '');
+  const units = (U.data ?? []).filter(u => (!fs || u.status === fs) && (!face || u.facing === face) && (!use || (use === 'c' ? isComm(u) : !isComm(u))));
+  const mixCount = { r: (U.data ?? []).filter(u => !isComm(u)), c: (U.data ?? []).filter(isComm) }; const floors = [...new Set(units.map(u => u.floor).filter(x => x != null))].sort((a, b) => b - a);
   const act = async (b: any, msg: string) => { try { await patch(`/crm/units/${unit.id}`, b); toast(msg); setUnit(null); U.reload(); P.reload(); } catch (e: any) { toast(e.message, true); } };
   const cell = (u: any) => <button key={u.id} className={`crm-unit ${u.status}`} onClick={() => setUnit(u)} title={`${u.config ?? ''} ${u.area_sqft ?? ''} sq ft ${u.facing ?? ''}`}>{u.label}<small>{u.rate ? cr(u.rate) : u.area_sqft ? u.area_sqft + ' ft²' : ''}</small></button>;
   return <><PageHead title="Projects & inventory" sub="Live unit status for every project. Tap a unit to hold, book or see the buyer."><a className="btn" href="/crm/plans/"><I.Box size={15} />3D & site plan</a>{m?.me.manage_inventory && <><button className="btn" onClick={() => setImp(true)}><I.FileSpreadsheet size={15} />Excel upload</button><button className="btn" onClick={() => setSetup(true)}><I.Settings2 size={15} />Projects & units setup</button></>}</PageHead>
@@ -362,6 +365,7 @@ export function CrmInventory() {
     <div className="crm-types">{Object.entries(PT).map(([k, [n, ic]]) => { const c = (P.data ?? []).filter(p => p.crm_type === k).length; return <button key={k} className={type === k ? 'on' : ''} onClick={() => { setType(type === k ? '' : k); setPid(null); }}><span>{ic}</span>{n}<small>{c ? `${c} project${c > 1 ? 's' : ''}` : '—'}</small></button>; })}</div>
     {!projs.length ? <div className="card empty" style={{ padding: 40 }}>No project for sale yet.{m?.me.manage_inventory ? ' Press “Projects & units setup” to add units.' : ''}</div> : <div className="card">
       <div className="toolbar"><select value={cur?.id ?? ''} onChange={e => setPid(Number(e.target.value))}>{projs.map(p => <option key={p.id} value={p.id}>{p.name}{p.location ? ' – ' + p.location : ''}</option>)}</select>
+        {mixCount.r.length > 0 && mixCount.c.length > 0 && <div className="seg">{([['', `All ${(U.data ?? []).length}`], ['r', `🏠 Residential ${mixCount.r.length} (${mixCount.r.filter(u => u.status === 'available').length} free)`], ['c', `🏬 Commercial ${mixCount.c.length} (${mixCount.c.filter(u => u.status === 'available').length} free)`]] as const).map(([k, l]) => <button key={k} className={use === k ? 'on' : ''} onClick={() => setUse(k)}>{l}</button>)}</div>}
         <select value={fs} onChange={e => setFs(e.target.value)}><option value="">All units</option>{['available', 'hold', 'booked', 'sold', 'blocked'].map(s => <option key={s} value={s}>{ST_LABEL[s]}</option>)}</select>
         <select value={face} onChange={e => setFace(e.target.value)}><option value="">All facing</option>{['East', 'West', 'North', 'South'].map(s => <option key={s}>{s}</option>)}</select>
         {cur && <span className="crm-legend right">{['available', 'hold', 'booked', 'sold', 'blocked'].map(s => <span key={s}><i className={s} />{ST_LABEL[s]} {cur[s]}</span>)}</span>}</div>

@@ -36,7 +36,7 @@ Future<void> waNo(String p, [String text = '']) async { try { await launchUrl(Ur
 Future<T?> open<T>(BuildContext c, Widget w) => Navigator.push<T>(c, MaterialPageRoute(builder: (_) => w));
 const _budgets = {1000000: '10 Lacs', 2000000: '20 Lacs', 3000000: '30 Lacs', 4000000: '40 Lacs', 5000000: '50 Lacs', 7500000: '75 Lacs', 10000000: '1 Cr+'};
 const _interest = ['PLOT', 'VILLA', 'ROW HOUSE', '2BHK', '3BHK', '4BHK', 'SHOP', 'INDUSTRIAL'];
-const _ptypes = {'plot': ['Plot', Icons.location_on_outlined, Color(0xFFC9D6FB)], 'row_house': ['Row House', Icons.holiday_village_outlined, Color(0xFFCFE3EA)], 'apartment': ['Apartment', Icons.apartment, Color(0xFFE3CDF3)], 'farm_land': ['Farm-Land', Icons.landscape_outlined, Color(0xFFECECEC)], 'commercial': ['Commercial', Icons.factory_outlined, Color(0xFFF6DEAC)]};
+const _ptypes = {'plot': ['Plot', Icons.location_on_outlined, Color(0xFFC9D6FB)], 'row_house': ['Row House', Icons.holiday_village_outlined, Color(0xFFCFE3EA)], 'apartment': ['Apartment', Icons.apartment, Color(0xFFE3CDF3)], 'farm_land': ['Farm-Land', Icons.landscape_outlined, Color(0xFFECECEC)], 'mixed': ['Residential + Commercial', Icons.location_city, Color(0xFFD8E8D0)], 'commercial': ['Commercial', Icons.storefront_outlined, Color(0xFFF6DEAC)], 'industrial': ['Industrial', Icons.factory_outlined, Color(0xFFE5DCCF)]};
 
 class CrmMeta { static Map? _m; static Future<Map> get({bool fresh = false}) async { if (fresh || _m == null) _m = Map.from(await Api.I.get('/crm/meta')); return _m!; } }
 

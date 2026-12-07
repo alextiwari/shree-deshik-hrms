@@ -74,6 +74,18 @@ export class CrmClientsController {
     await this.audit.log(u, 'crm.partner.projects', 'crm_partner', r.id, null, { project_ids: r.project_ids }); return r;
   }
 
+  /** Who sent which project to which customer on WhatsApp (from the lead history). */
+  @Perm('crm.leads.all') @Get('crm/reports/shares') async shares(@Query() q: any) {
+    const to = /^\d{4}-\d{2}-\d{2}$/.test(q.to ?? '') ? q.to : new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(q.from ?? '') ? q.from : new Date(Date.parse(to) - 29 * 864e5).toISOString().slice(0, 10);
+    const rows = await this.db.q(`SELECT a.id, a.at, a.text, l.id lead_id, l.name lead, l.phone, l.status, COALESCE(e.first_name || ' ' || COALESCE(e.last_name,''), u.email) by_name
+      FROM crm_activities a JOIN crm_leads l ON l.id=a.lead_id LEFT JOIN users u ON u.id=a.by_user LEFT JOIN employees e ON e.id=u.employee_id
+      WHERE a.kind='note' AND (a.text LIKE 'WhatsApp shared:%' OR a.text LIKE 'WhatsApp sent:%') AND (a.at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1 AND $2 ORDER BY a.at DESC LIMIT 3000`, [from, to]);
+    const out = rows.map((r: any) => { const m = String(r.text).match(/^WhatsApp (?:shared|sent): ([^(]*)(?:\((.*)\))?/); return { ...r, projects: (m?.[1] ?? '').split(',').map((x: string) => x.trim()).filter(Boolean), parts: m?.[2] ?? '' }; });
+    const by = (f: (r: any) => string[]) => { const o: Record<string, number> = {}; for (const r of out) for (const k of f(r)) o[k] = (o[k] ?? 0) + 1; return Object.entries(o).map(([k, n]) => ({ name: k, n })).sort((a, b) => b.n - a.n); };
+    return { from, to, rows: out, by_person: by(r => [r.by_name]), by_project: by(r => r.projects), customers: new Set(out.map((r: any) => r.lead_id)).size };
+  }
+
   /* ------------------------------------------------------------------ clients (buyers) */
   @Perm('crm.bookings', 'crm.receipts', 'crm.leads.all') @Get('crm/clients') async clients(@Query() q: any, @User() u: AuthUser) {
     const p: any[] = []; const w = [`b.status='active'`];

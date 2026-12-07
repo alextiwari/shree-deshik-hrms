@@ -6,18 +6,40 @@ import { idParam } from '../core/validate';
 
 /** Ready list the admin can start from – values are only suggestions, every project sets its own. */
 export const CHARGE_PRESETS = [
-  { name: 'GST', calc: 'pct', value: 5, paid_to: 'government', note: 'On agreement value. Usually 5% (1% affordable housing) for under-construction homes, 12%/18% commercial – confirm with CA.' },
-  { name: 'Stamp duty', calc: 'pct', value: 4.9, paid_to: 'government', note: 'On agreement value (Gujarat 4.9%).' },
-  { name: 'Registration fee', calc: 'pct', value: 1, paid_to: 'government', note: 'On agreement value.' },
-  { name: 'DGVCL / electricity connection', calc: 'fixed', value: 0, paid_to: 'builder' },
-  { name: 'Gram panchayat / local body', calc: 'fixed', value: 0, paid_to: 'builder' },
-  { name: 'Legal & documentation', calc: 'fixed', value: 0, paid_to: 'builder' },
-  { name: 'Maintenance deposit', calc: 'per_sqft', value: 0, paid_to: 'builder' },
-  { name: 'Advance maintenance (1 year)', calc: 'per_sqft', value: 0, paid_to: 'builder' },
-  { name: 'Car parking', calc: 'fixed', value: 0, paid_to: 'builder', optional: true },
-  { name: 'DG backup', calc: 'fixed', value: 0, paid_to: 'builder', optional: true },
-  { name: 'Water connection', calc: 'fixed', value: 0, paid_to: 'builder' },
-  { name: 'Club house membership', calc: 'fixed', value: 0, paid_to: 'builder', optional: true },
+  // Government & taxes
+  { grp: 'Government & taxes', name: 'GST (residential)', calc: 'pct', value: 5, paid_to: 'government', applies_to: 'Flat', note: 'Under-construction home: 5% (1% if affordable – carpet ≤ 60 m² metro / 90 m² non-metro and value ≤ ₹45 L). No GST after completion certificate. Confirm with CA.' },
+  { grp: 'Government & taxes', name: 'GST (row house / villa)', calc: 'pct', value: 5, paid_to: 'government', applies_to: 'Row house', note: 'Same rule as flats while under construction.' },
+  { grp: 'Government & taxes', name: 'GST (commercial / shop)', calc: 'pct', value: 12, paid_to: 'government', applies_to: 'Shop', note: 'Shops / offices under construction usually 12%. Confirm with CA.' },
+  { grp: 'Government & taxes', name: 'Stamp duty', calc: 'pct', value: 4.9, paid_to: 'government', note: 'Gujarat: 3.5% + 40% surcharge on it = 4.9%, on the higher of agreement value or jantri value.' },
+  { grp: 'Government & taxes', name: 'Registration fee', calc: 'pct', value: 1, paid_to: 'government', note: 'Gujarat 1% (exempt for women buyers in many cases – check current rule).' },
+  // Utility connections
+  { grp: 'Utility connections', name: 'DGVCL meter & deposit', calc: 'fixed', value: 25000, paid_to: 'builder', note: 'Electricity meter, cable & deposit – actual as per DGVCL estimate.' },
+  { grp: 'Utility connections', name: 'Transformer / sub-station share', calc: 'per_sqft', value: 30, paid_to: 'builder' },
+  { grp: 'Utility connections', name: 'Water connection', calc: 'fixed', value: 15000, paid_to: 'builder' },
+  { grp: 'Utility connections', name: 'Gas pipeline connection', calc: 'fixed', value: 10000, paid_to: 'builder', note: 'Gujarat Gas / GSPC connection & deposit.' },
+  { grp: 'Utility connections', name: 'Drainage / sewer connection', calc: 'fixed', value: 10000, paid_to: 'builder' },
+  // Local body
+  { grp: 'Local body', name: 'Gram panchayat / nagarpalika charges', calc: 'fixed', value: 10000, paid_to: 'builder', note: 'Property tax registration / NOC / development fee of the local body.' },
+  { grp: 'Local body', name: 'Development / infrastructure charges', calc: 'per_sqft', value: 50, paid_to: 'builder' },
+  { grp: 'Local body', name: 'Advance property tax (1 year)', calc: 'fixed', value: 3000, paid_to: 'builder' },
+  // Society & maintenance
+  { grp: 'Society & maintenance', name: 'Maintenance deposit (corpus fund)', calc: 'per_sqft', value: 50, paid_to: 'builder', note: 'One-time, handed over to the society.' },
+  { grp: 'Society & maintenance', name: 'Advance maintenance (12 months)', calc: 'per_sqft', value: 24, paid_to: 'builder', note: 'e.g. ₹2/sq ft per month × 12.' },
+  { grp: 'Society & maintenance', name: 'Society formation & share money', calc: 'fixed', value: 5000, paid_to: 'builder' },
+  { grp: 'Society & maintenance', name: 'Common area / amenity charges', calc: 'per_sqft', value: 75, paid_to: 'builder' },
+  // Amenities & extras
+  { grp: 'Amenities & extras', name: 'Car parking (covered)', calc: 'fixed', value: 150000, paid_to: 'builder', optional: true },
+  { grp: 'Amenities & extras', name: 'Two-wheeler parking', calc: 'fixed', value: 25000, paid_to: 'builder', optional: true },
+  { grp: 'Amenities & extras', name: 'DG power backup', calc: 'fixed', value: 30000, paid_to: 'builder', optional: true, note: 'Usually per kVA (e.g. ₹15,000 × 2 kVA).' },
+  { grp: 'Amenities & extras', name: 'Lift charges', calc: 'per_sqft', value: 40, paid_to: 'builder' },
+  { grp: 'Amenities & extras', name: 'Club house membership', calc: 'fixed', value: 50000, paid_to: 'builder', optional: true },
+  { grp: 'Amenities & extras', name: 'Preferential location (corner / garden facing)', calc: 'per_sqft', value: 100, paid_to: 'builder', optional: true },
+  { grp: 'Amenities & extras', name: 'Floor rise charges', calc: 'per_sqft', value: 25, paid_to: 'builder', optional: true, note: 'Per floor above the first – choose for the units it applies to.' },
+  { grp: 'Amenities & extras', name: 'Modular kitchen / upgrade', calc: 'fixed', value: 0, paid_to: 'builder', optional: true },
+  // Legal & documentation
+  { grp: 'Legal & documentation', name: 'Legal & documentation', calc: 'fixed', value: 15000, paid_to: 'builder', note: 'Agreement drafting, franking, notary.' },
+  { grp: 'Legal & documentation', name: 'Name transfer charges', calc: 'fixed', value: 0, paid_to: 'builder', optional: true, note: 'Only when the booking is transferred (booking form: free within 30 days).' },
+  { grp: 'Legal & documentation', name: 'Agreement / registration agent fee', calc: 'fixed', value: 5000, paid_to: 'other' },
 ];
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -61,13 +83,13 @@ export class CrmChargesController {
       if (names.has(name.toLowerCase())) throw new BadRequestException(`"${name}" is twice in the list`); names.add(name.toLowerCase());
       if (!['pct', 'fixed', 'per_sqft'].includes(x?.calc)) throw new BadRequestException(`${name}: choose %, fixed ₹ or ₹ per sq ft`);
       const value = Number(x?.value); if (!(value >= 0) || (x.calc === 'pct' && value > 100) || value > 1e9) throw new BadRequestException(`${name}: wrong value`);
-      return { name, calc: x.calc, value, paid_to: ['builder', 'government', 'other'].includes(x?.paid_to) ? x.paid_to : 'builder', applies_to: x?.applies_to ? String(x.applies_to).slice(0, 40) : null, optional: !!x?.optional, note: x?.note ? String(x.note).slice(0, 300) : null, is_active: x?.is_active !== false, sort: i };
+      return { name, calc: x.calc, value, paid_to: ['builder', 'government', 'other'].includes(x?.paid_to) ? x.paid_to : 'builder', applies_to: x?.applies_to ? String(x.applies_to).slice(0, 40) : null, optional: !!x?.optional, note: x?.note ? String(x.note).slice(0, 300) : null, grp: x?.grp ? String(x.grp).slice(0, 60) : null, is_active: x?.is_active !== false, sort: i };
     });
     await this.db.tx(async c => {
       await c.query(`DELETE FROM crm_project_charges WHERE project_id=$1 AND NOT (lower(name) = ANY($2::text[]))`, [p.id, [...names]]);
-      for (const x of clean) await c.query(`INSERT INTO crm_project_charges(project_id, name, calc, value, paid_to, applies_to, optional, note, is_active, sort) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-        ON CONFLICT (project_id, name) DO UPDATE SET calc=EXCLUDED.calc, value=EXCLUDED.value, paid_to=EXCLUDED.paid_to, applies_to=EXCLUDED.applies_to, optional=EXCLUDED.optional, note=EXCLUDED.note, is_active=EXCLUDED.is_active, sort=EXCLUDED.sort`,
-        [p.id, x.name, x.calc, x.value, x.paid_to, x.applies_to, x.optional, x.note, x.is_active, x.sort]);
+      for (const x of clean) await c.query(`INSERT INTO crm_project_charges(project_id, name, calc, value, paid_to, applies_to, optional, note, is_active, sort, grp) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        ON CONFLICT (project_id, name) DO UPDATE SET calc=EXCLUDED.calc, value=EXCLUDED.value, paid_to=EXCLUDED.paid_to, applies_to=EXCLUDED.applies_to, optional=EXCLUDED.optional, note=EXCLUDED.note, is_active=EXCLUDED.is_active, sort=EXCLUDED.sort, grp=EXCLUDED.grp`,
+        [p.id, x.name, x.calc, x.value, x.paid_to, x.applies_to, x.optional, x.note, x.is_active, x.sort, x.grp]);
     });
     await this.audit.log(u, 'crm.charges.update', 'project', p.id, null, { charges: clean.length });
     return this.list(String(p.id));

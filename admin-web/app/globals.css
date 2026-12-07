@@ -430,3 +430,26 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; }
 .tbl tbody tr:hover { background: color-mix(in srgb, #E4773C 6%, transparent); }
 .stat { transition: transform .15s; } .stat:hover { transform: translateY(-2px); }
 input:focus, select:focus, textarea:focus { outline: none; border-color: #E4773C !important; box-shadow: 0 0 0 3px color-mix(in srgb, #E4773C 18%, transparent); }
+
+/* ---- home loans */
+.loan-funnel { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.lf-st { display: flex; flex-direction: column; padding: 10px; border-radius: 12px; border: 1px solid var(--c-border); text-decoration: none; color: inherit; opacity: .55; }
+.lf-st.on { opacity: 1; border-color: #E4773C; background: color-mix(in srgb, #E4773C 7%, transparent); }
+.lf-st b { font-size: 22px; } .lf-st span { font-size: 11.5px; line-height: 1.25; }
+.loan-steps { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 6px; }
+.loan-steps .ls { min-width: 78px; text-align: center; opacity: .45; } .loan-steps .ls span { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--c-border); font-size: 12px; font-weight: 700; }
+.loan-steps .ls small { display: block; font-size: 10.5px; line-height: 1.2; margin-top: 3px; }
+.loan-steps .ls.done { opacity: .9; } .loan-steps .ls.done span { background: #16834A; border-color: #16834A; color: #fff; }
+.loan-steps .ls.cur { opacity: 1; } .loan-steps .ls.cur span { background: #E4773C; border-color: #E4773C; color: #fff; box-shadow: 0 0 0 4px color-mix(in srgb, #E4773C 25%, transparent); }
+.loan-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.loan-tiles .lt { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 14px; border: 1px solid; border-left-width: 4px; background: var(--c-surface); }
+.loan-tiles .lt b { font-size: 24px; } .loan-tiles .lt small { font-size: 12px; opacity: .8; }
+@media (max-width: 640px) { .loan-tiles { grid-template-columns: repeat(2, 1fr); } }
+
+/* ---- printable cost sheet */
+.cs-sheet { background: #fff; color: #111; max-width: 820px; margin: 0 auto; padding: 28px 32px; border-radius: 10px; box-shadow: 0 10px 30px -18px rgba(0,0,0,.4); }
+.cs-head { display: flex; gap: 14px; align-items: center; border-bottom: 3px solid #E4773C; padding-bottom: 12px; margin-bottom: 14px; } .cs-head img { width: 64px; height: 64px; object-fit: contain; } .cs-head h2 { margin: 0; color: #14264B; }
+.cs-info, .cs-tbl { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 13px; } .cs-info td { padding: 5px 6px; border: 1px solid #ddd; } .cs-info td:nth-child(odd) { background: #F6F7FA; width: 14%; color: #555; }
+.cs-tbl th { background: #14264B; color: #fff; padding: 7px; text-align: left; } .cs-tbl td { padding: 6px 7px; border-bottom: 1px solid #e5e5e5; } .cs-total td { font-weight: 800; font-size: 15px; background: #FFF4EC; border-top: 2px solid #E4773C; }
+.cs-notes { color: #555; padding-left: 18px; } .cs-sign { display: flex; justify-content: space-between; margin-top: 50px; font-size: 13px; } .cs-sign div { border-top: 1px solid #999; padding-top: 6px; min-width: 200px; text-align: center; }
+@media print { .no-print, .sidebar, .topbar, nav, header { display: none !important; } .cs-sheet { box-shadow: none; padding: 0; } body { background: #fff !important; } }

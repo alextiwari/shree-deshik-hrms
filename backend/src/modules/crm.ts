@@ -25,7 +25,7 @@ export const SOURCES = ['Facebook', 'Instagram', 'WhatsApp', 'Website', 'Google 
 const CALL_OUTCOMES = ['connected', 'interested', 'callback', 'not_reachable', 'not_interested', 'wrong_number'] as const;
 const UNIT_STATUSES = ['available', 'hold', 'booked', 'sold', 'blocked'] as const;
 const PAY_MODES = ['RTGS', 'NEFT', 'UPI', 'Cheque', 'Cash', 'Home loan', 'DD'] as const;
-const PTYPES = ['plot', 'row_house', 'apartment', 'farm_land', 'commercial'] as const;
+const PTYPES = ['plot', 'row_house', 'apartment', 'farm_land', 'commercial', 'mixed', 'industrial'] as const;
 const SKEY = 'crm_sources';
 
 const phone10 = (p: any) => String(p ?? '').replace(/\D/g, '').slice(-10);

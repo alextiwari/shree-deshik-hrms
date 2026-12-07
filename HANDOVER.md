@@ -126,3 +126,11 @@ Android screens: `android-app/lib/screens/` (`home.dart` punch flow, `shree.dart
 - POST crm/projects/:id/units/import (xlsx, dry_run) + sample "units". Booked units keep status.
 - Bookings import: optional "AGREEMENT VALUE" column → price = agreement, opening receipt = agreement − pending; charges applied.
 - POST approvals/bulk {decision approve|reject|close, ids | all}. close = reject with "Closed (removed) by …". Web: select / approve all / clear all, one-click approve on each card. App: one-tap approve, Approve all, Clear all.
+
+## Home loans (migration 023) + mixed projects / charge groups (024)
+- Roles: loan_manager (loan.manage/work/view), loan_team (loan.work/view), auditor (loan.view), loan_agent (outside login, perm loan.agent → website /loan/my, app LoanAgentApp). Accountant gets loan.view. Admin/founder/director get all via SYSTEM_ROLES sync.
+- Tables: loan_agents, loan_files (one per customer/unit, from bookings or manual), loan_stage_log, loan_docs (+ loan_doc_versions; checklist by salaried / self-employed + co-applicant + project docs), loan_apps (bank applications: legal/technical/sanction), loan_queries, loan_disbursements (reconciled → crm_receipts "Home loan"), loan_reports (trigger blocks UPDATE; corrections via correction_of), loan_commission_payouts.
+- API module backend/src/modules/loan.ts: loan/meta, agents (+invite/revoke/payouts), files (list, create, from-bookings, assign bulk with dates, detail, patch, stage), upload (purpose 'loan'; Files.open lets an agent open only files of his own loan files), docs (add, file version, status), apps, queries, disbursements, reconcile, reports (+ export xlsx, missing today), dashboard, loan/me. LoanDaily job after 20:00 IST: missing reports, overdue, expired assignments, open queries.
+- Fully disbursed only when every disbursement is reconciled and reconciled ≥ sanctioned.
+- Website: /loan (dashboard), /loan/files, /loan/reports, /loan/agents, /loan/my (agent). App: screens/loan_agent.dart.
+- Projects crm_type adds 'mixed' (residential + commercial) and 'industrial'; inventory toggles Residential / Commercial. crm_project_charges.grp + ~30 presets in 6 groups with suggested values and notes. Cost sheet print page /crm/costsheet?id=; WhatsApp share report /crm/shares (GET crm/reports/shares).

@@ -13,12 +13,14 @@ export const PERMISSIONS = {
   'purchase.manage': 'Suppliers, purchase orders, bills & payments', 'visitors.manage': 'Reception: visitor entry & check-out', 'meetings.request': 'Request a meeting time with Sir', 'meetings.host': 'Receive meeting requests (Founder / Director)',
   'crm.leads.own': 'Sales CRM: own leads, follow-ups & site visits', 'crm.leads.all': 'Sales CRM: all leads, assign leads to staff', 'crm.telecall': 'Sales CRM: telecalling queue',
   'crm.inventory': 'Sales CRM: projects, units & price list (view)', 'crm.inventory.manage': 'Sales CRM: add units, change prices, hold / block units', 'crm.bookings': 'Sales CRM: bookings & buyer accounts', 'crm.receipts': 'Sales CRM: record buyer payments',
+  'loan.manage': 'Home loans: all loan files, assign agents, banks, disbursements, commission', 'loan.work': 'Home loans: work on loan files (internal loan team)', 'loan.view': 'Home loans: see loan files & reports (read only)',
+  'loan.agent': 'Loan agent login: own assigned loan files, documents & daily report',
   'partner.portal': 'Channel partner login: own leads, inventory, bookings & commission', 'customer.portal': 'Customer login: own booking, payments, documents & construction updates',
   'reports.read': 'Reports & exports', 'roles.manage': 'Manage users, roles & permissions', 'settings.manage': 'System settings', 'audit.read': 'Audit logs',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 /** Portal rights belong only to outside logins (channel partners, buyers), never to staff roles. */
-export const PORTAL_PERMS = ['partner.portal', 'customer.portal'];
+export const PORTAL_PERMS = ['partner.portal', 'customer.portal', 'loan.agent'];
 const all = (Object.keys(PERMISSIONS) as Permission[]).filter(p => !PORTAL_PERMS.includes(p));
 const OWNER_EXCLUDED: string[] = ['employees.write', 'roles.manage', 'settings.manage', 'salary.edit', 'org.manage', 'branding.manage', 'workflows.manage', 'policies.manage', 'audio.manage'];
 export const SYSTEM_ROLES: Record<string, { name: string; permissions: string[] }> = {
@@ -38,6 +40,10 @@ export const SYSTEM_ROLES: Record<string, { name: string; permissions: string[] 
   telecaller: { name: 'Telecaller', permissions: ['crm.leads.own', 'crm.telecall', 'crm.inventory'] },
   channel_partner: { name: 'Channel Partner', permissions: ['partner.portal'] },
   customer: { name: 'Customer (buyer)', permissions: ['customer.portal'] },
+  loan_manager: { name: 'Loan Manager', permissions: ['loan.manage', 'loan.work', 'loan.view', 'crm.inventory', 'reports.read', 'meetings.request'] },
+  loan_team: { name: 'Loan Team (internal)', permissions: ['loan.work', 'loan.view', 'crm.inventory'] },
+  auditor: { name: 'Auditor (read only)', permissions: ['loan.view', 'reports.read', 'crm.inventory'] },
+  loan_agent: { name: 'Loan Agent (external)', permissions: ['loan.agent'] },
   employee: { name: 'Employee', permissions: [] },
 };
 /** Roles whose visibility is limited to their own scope (site / department / reports). */

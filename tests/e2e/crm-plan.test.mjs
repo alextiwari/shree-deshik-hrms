@@ -165,3 +165,14 @@ test('project charges → booking cost sheet; inventory Excel upload; bookings E
   assert.equal((await api('admin', 'POST', '/approvals/bulk', { decision: 'approve' })).status, 400);
   const bb = ok(await api('admin', 'POST', '/approvals/bulk', { decision: 'approve', ids: [99999999] })); assert.equal(bb.done, 0); assert.equal(bb.failed.length, 1);
 });
+
+test('mixed-use project type, charge groups with presets, WhatsApp share report', async () => {
+  ok(await api('admin', 'PATCH', `/crm/projects/${S.p}`, { crm_type: 'mixed' }));
+  const pr = ok(await api('admin', 'GET', `/crm/projects/${S.p}/charges`)); assert.ok(pr.presets.some(x => x.grp === 'Utility connections')); assert.ok(pr.presets.some(x => x.name === 'GST (commercial / shop)' && x.applies_to === 'Shop'));
+  const cur = pr.charges.map(c => ({ ...c })); cur.push({ grp: 'Local body', name: 'Gram panchayat / nagarpalika charges', calc: 'fixed', value: 10000, paid_to: 'builder' });
+  const saved = ok(await api('admin', 'PUT', `/crm/projects/${S.p}/charges`, { charges: cur })); assert.equal(saved.charges.find(x => x.name.startsWith('Gram')).grp, 'Local body');
+  const l = ok(await api('admin', 'POST', '/crm/leads', { name: 'Share Report Buyer', phone: '9812306601', project_id: S.p, source: 'Walk-in' }));
+  ok(await api('admin', 'POST', `/crm/leads/${l.id}/note`, { text: 'WhatsApp shared: Alpha, Beta (Brochure, Location)' }));
+  const r = ok(await api('admin', 'GET', '/crm/reports/shares')); const row = r.rows.find(x => x.lead_id === l.id); assert.deepEqual(row.projects, ['Alpha', 'Beta']); assert.ok(r.by_project.some(x => x.name === 'Alpha'));
+  assert.equal((await api('ravi', 'GET', '/crm/reports/shares')).status, 403);
+});

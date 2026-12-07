@@ -47,7 +47,7 @@ export async function buildSchedule(c: Q, bk: { id: number; price: any; discount
 }
 
 /** Create (or reset) the mobile-number login of a buyer or a channel partner. The password is shown once to the staff member. */
-export async function ensureOutsideLogin(c: Q, d: { phone: string; role: 'customer' | 'channel_partner'; partnerId?: number | null; reset?: boolean }) {
+export async function ensureOutsideLogin(c: Q, d: { phone: string; role: 'customer' | 'channel_partner' | 'loan_agent'; partnerId?: number | null; reset?: boolean }) {
   const p10 = phone10(d.phone); if (p10.length !== 10) throw new BadRequestException('A 10-digit mobile number is needed for the login');
   const emp = (await c.query(`SELECT 1 FROM employees WHERE right(regexp_replace(COALESCE(phone,''),'\\D','','g'),10)=$1 LIMIT 1`, [p10])).rows[0];
   if (emp) throw new ConflictException('This mobile number belongs to an employee – use another number for this login');
@@ -58,7 +58,7 @@ export async function ensureOutsideLogin(c: Q, d: { phone: string; role: 'custom
   const pw = tempPassword(); const hash = await bcrypt.hash(pw, 10);
   if (ex) { await c.query('UPDATE users SET password_hash=$2, must_change_password=true, is_active=true, failed_logins=0, locked_until=NULL WHERE id=$1', [ex.id, hash]); return { user_id: ex.id, login: p10, created: false, temporary_password: pw }; }
   const u = (await c.query(`INSERT INTO users(email, password_hash, role_id, must_change_password, login_phone, crm_partner_id) VALUES ($1,$2,$3,true,$4,$5) RETURNING id`,
-    [`${d.role === 'customer' ? 'buyer' : 'partner'}-${p10}@sdihrms.local`, hash, role.id, p10, d.partnerId ?? null])).rows[0];
+    [`${d.role === 'customer' ? 'buyer' : d.role === 'loan_agent' ? 'loanagent' : 'partner'}-${p10}@sdihrms.local`, hash, role.id, p10, d.partnerId ?? null])).rows[0];
   return { user_id: u.id, login: p10, created: true, temporary_password: pw };
 }
 export const loginText = (name: string, login: string, pw: string, site = 'https://sdihrms.com') => `Namaste ${name.split(' ')[0]} ji, Shree Deshik Infra app / website login:\nMobile: ${login}\nPassword: ${pw}\n(Change it after the first login)\nApp: ${site}/download/  Website: ${site}`;

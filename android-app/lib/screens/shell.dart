@@ -16,6 +16,7 @@ import 'mydetails.dart';
 import 'crm.dart';
 import 'crm_portal.dart';
 import 'common.dart';
+import 'loan_agent.dart';
 import '../core/theme.dart';
 
 class Shell extends StatefulWidget { const Shell({super.key}); @override State<Shell> createState() => ShellState(); }
@@ -36,6 +37,7 @@ class ShellState extends State<Shell> with WidgetsBindingObserver {
     // channel partners and buyers (mobile-number logins) get their own app, not the employee app
     if (role == 'channel_partner') return const PartnerApp();
     if (role == 'customer') return const CustomerApp();
+    if (role == 'loan_agent') return const LoanAgentApp();
     if (!meReady) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     final pages = [owner ? OwnerHome(go: go) : HomeScreen(go: go), AttendanceScreen(start: i == 1 ? sub : null), LeaveScreen(start: i == 2 ? sub : null, perms: perms), MoneyScreen(start: i == 3 ? sub : null), MoreScreen(start: i == 4 ? sub : null), if (showAdmin) AdminScreen(perms: perms), if (showCrm) CrmScreen(perms: perms)];
     return Scaffold(body: Stack(children: [IndexedStack(index: i.clamp(0, pages.length - 1), children: pages), ShreeBubble(goTab: go)]),

@@ -6,8 +6,9 @@ import { ErrorBox, PageHead, useLoad, useToast } from '@/components/ui';
 import { api, inr } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
 
-type Ch = { name: string; calc: 'pct' | 'fixed' | 'per_sqft'; value: number | string; paid_to: string; applies_to?: string | null; optional?: boolean; note?: string | null; is_active?: boolean };
+type Ch = { grp?: string | null; name: string; calc: 'pct' | 'fixed' | 'per_sqft'; value: number | string; paid_to: string; applies_to?: string | null; optional?: boolean; note?: string | null; is_active?: boolean };
 const CATS = ['', 'Flat', 'Shop', 'Office', 'Row house', 'Villa', 'Plot', 'Industrial plot', 'Shed'];
+const GROUPS = ['Government & taxes', 'Utility connections', 'Local body', 'Society & maintenance', 'Amenities & extras', 'Legal & documentation', 'Other'];
 export function ProjectCharges() {
   const P = useLoad<any[]>('/crm/all-projects'); const { can } = useApp(); const edit = can('crm.inventory.manage', 'settings.manage'); const toast = useToast();
   const [pid, setPid] = useState(''); const [rows, setRows] = useState<Ch[] | null>(null); const [presets, setPresets] = useState<any[]>([]); const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState(false);
@@ -23,12 +24,12 @@ export function ProjectCharges() {
       <select value={pid} onChange={e => setPid(e.target.value)} style={{ minWidth: 220 }}>{(P.data ?? []).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></PageHead>
     <ErrorBox e={err} />
     {!rows ? <div className="empty">Loading…</div> : <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 320px', gap: 16 }}>
-      <div className="card"><div className="card-h"><h3>Charges of this project ({rows.length})</h3>{edit && <button className="btn sm" onClick={() => setRows([...rows, { name: '', calc: 'fixed', value: 0, paid_to: 'builder' }])}><I.Plus size={13} />Add your own</button>}</div>
+      <div className="card"><div className="card-h"><h3>Charges of this project ({rows.length})</h3>{edit && <span className="row" style={{ gap: 6 }}><select id="newgrp" defaultValue="Other" style={{ width: 170 }}>{GROUPS.map(g => <option key={g}>{g}</option>)}</select><button className="btn sm" onClick={() => setRows([...rows, { grp: (document.getElementById('newgrp') as HTMLSelectElement)?.value ?? 'Other', name: '', calc: 'fixed', value: 0, paid_to: 'builder' }])}><I.Plus size={13} />Add your own</button></span>}</div>
         <div className="card-b" style={{ overflowX: 'auto' }}>
           {!rows.length && <p className="muted">No charges yet. Add from the ready list below or make your own.</p>}
           {rows.length > 0 && <table className="tbl"><thead><tr><th>Name</th><th>How</th><th>Value</th><th>Paid to</th><th>Only for</th><th title="Optional – added only if the buyer takes it (parking, DG backup …)">Optional</th><th>On</th><th>On ₹{(ex.price / 1e5).toFixed(0)} L</th><th /></tr></thead><tbody>
             {rows.map((r, i) => <tr key={i} style={{ opacity: r.is_active === false ? .5 : 1 }}>
-              <td><input value={r.name} disabled={!edit} onChange={e => set(i, { name: e.target.value })} style={{ minWidth: 170 }} placeholder="e.g. Gram panchayat" />{r.note && <div className="small muted" style={{ maxWidth: 220 }}>{r.note}</div>}</td>
+              <td>{r.grp && <div className="small muted">{r.grp}</div>}<input value={r.name} disabled={!edit} onChange={e => set(i, { name: e.target.value })} style={{ minWidth: 170 }} placeholder="e.g. Gram panchayat" />{r.note && <div className="small muted" style={{ maxWidth: 220 }}>{r.note}</div>}</td>
               <td><select value={r.calc} disabled={!edit} onChange={e => set(i, { calc: e.target.value as any })}><option value="pct">% of agreement</option><option value="fixed">Fixed ₹</option><option value="per_sqft">₹ per sq ft</option></select></td>
               <td><input type="number" step="0.01" value={r.value} disabled={!edit} onChange={e => set(i, { value: e.target.value })} style={{ width: 100 }} /></td>
               <td><select value={r.paid_to} disabled={!edit} onChange={e => set(i, { paid_to: e.target.value })}><option value="builder">Builder</option><option value="government">Government</option><option value="other">Other</option></select></td>
@@ -37,7 +38,8 @@ export function ProjectCharges() {
               <td style={{ textAlign: 'center' }}><input type="checkbox" checked={r.is_active !== false} disabled={!edit} onChange={e => set(i, { is_active: e.target.checked })} /></td>
               <td className="num">{inr(Math.round(amt(r)))}</td>
               <td>{edit && <button className="btn sm ghost" onClick={() => setRows(rows.filter((_, k) => k !== i))}>✕</button>}</td></tr>)}</tbody></table>}
-          {edit && unused.length > 0 && <><div className="small muted mt">Ready list – click to add (change the value for this project):</div><div className="row wrap mt" style={{ gap: 6 }}>{unused.map(p => <button key={p.name} className="btn sm" onClick={() => setRows([...rows, { ...p }])}><I.Plus size={12} />{p.name}{p.value ? ` ${p.calc === 'pct' ? p.value + '%' : '₹' + p.value}` : ''}</button>)}</div></>}
+          {edit && unused.length > 0 && <><div className="row mt" style={{ alignItems: 'center' }}><span className="small muted">Ready list with suggested values – click to add, then change the value for this project.</span><button className="btn sm" style={{ marginLeft: 'auto' }} onClick={() => setRows([...rows, ...unused.filter(p => !p.optional).map(p => ({ ...p }))])}><I.ListPlus size={12} />Add all usual ones</button></div>
+            {[...new Set(unused.map(p => p.grp ?? 'Other'))].map(g => <div key={g} className="mt"><b className="small">{g}</b><div className="row wrap" style={{ gap: 6, marginTop: 4 }}>{unused.filter(p => (p.grp ?? 'Other') === g).map(p => <button key={p.name} className="btn sm" title={p.note ?? ''} onClick={() => setRows([...rows, { ...p }])}><I.Plus size={12} />{p.name}{p.value ? ` · ${p.calc === 'pct' ? p.value + '%' : p.calc === 'per_sqft' ? '₹' + p.value + '/ft²' : '₹' + Number(p.value).toLocaleString('en-IN')}` : ''}{p.optional ? ' (optional)' : ''}</button>)}</div></div>)}</>}
           {edit && <div className="row mt"><button className="btn primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save charges'}</button></div>}
         </div></div>
       <div className="card"><div className="card-h"><h3>Example cost sheet</h3></div><div className="card-b">
