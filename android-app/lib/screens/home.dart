@@ -60,6 +60,8 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
     }
     return fi?.add(const Duration(hours: 9));
   }
+  /// Real work time today: finished sessions + the running one (breaks between punch out and punch in are not counted).
+  int get realWorked { final closed = (num.tryParse('${today?['worked_closed_minutes'] ?? 0}') ?? 0).toInt(); final o = today?['open_session']; final run = o == null ? 0 : DateTime.now().difference(DateTime.parse('${o['in_at']}').toLocal()).inMinutes; return closed + (run < 0 ? 0 : run); }
   int get workedMinutes => firstIn == null ? 0 : (punchedIn ? DateTime.now() : DateTime.parse(today!['attendance']['punch_out_at'] ?? DateTime.now().toIso8601String()).toLocal()).difference(firstIn!).inMinutes;
   bool get shiftOver => punchedIn && shiftEnd != null && DateTime.now().isAfter(shiftEnd!);
 
@@ -180,7 +182,7 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
       } else {
         final r = await Api.I.post('/me/attendance/punch-out', body); Tracker.I.stop(); Reminders.cancelPunchOutAlarms(); play('checkout_thanks');
         if (mounted) Greeter.show(context, inn: false, name: _fullName, workedMinutes: (r['worked_minutes'] ?? 0) as int);
-        if (mounted) toast(context, 'Punched out ✓ · worked ${hm((r['worked_minutes'] ?? 0) as int)} · you can punch in again today if needed');
+        if (mounted) toast(context, 'Punched out ✓ · total work today ${hm((r['worked_minutes'] ?? 0) as int)}');
       }
       await load();
     } catch (e) {
@@ -224,7 +226,7 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
         child: busy ? const Center(child: SizedBox(width: 30, height: 30, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3)))
           : Column(mainAxisAlignment: MainAxisAlignment.center, children: [const Icon(Icons.fingerprint, color: Colors.white, size: 34), const SizedBox(height: 2),
             Text(punchedIn ? 'PUNCH OUT' : done ? 'PUNCH IN\nAGAIN' : 'PUNCH IN', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13.5, letterSpacing: .4, height: 1.1)),
-            if (punchedIn) Text('${hm(workedMinutes)} worked', style: const TextStyle(color: Colors.white70, fontSize: 10))]))))]));
+            if (punchedIn) Text('${hm(realWorked)} worked', style: const TextStyle(color: Colors.white70, fontSize: 10))]))))]));
 
     final punchCard = Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Today · ${DateFormat('EEE, d MMM').format(DateTime.now())}', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)), Text(shiftTxt, style: TextStyle(fontSize: 12, color: muted))])),
@@ -234,6 +236,7 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
         _timeBox(c, Icons.login, 'First punch in', a?['punch_in_at'] == null ? '— : —' : hhmm(a['punch_in_at'])),
         const SizedBox(height: 8),
         _timeBox(c, Icons.logout, punchedIn ? 'Punch out' : 'Last punch out', punchedIn || a?['punch_out_at'] == null ? '— : —' : hhmm(a['punch_out_at']))]))]),
+      if (a?['punch_in_at'] != null) _workSummary(c, a!, muted),
       if (busy && busyText.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(busyText, textAlign: TextAlign.center, style: TextStyle(color: muted, fontSize: 12.5))),
       const SizedBox(height: 12),
       Container(padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9), decoration: BoxDecoration(color: (lastGeo == true ? Brand.ok : lastGeo == false ? Brand.warn : Colors.blueGrey).withValues(alpha: dark ? .18 : .1), borderRadius: BorderRadius.circular(12)),
@@ -280,6 +283,18 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
     ]));
   }
   String _t(dynamic s) { if (s == null) return '--'; final p = '$s'.split(':'); final d = DateTime(2000, 1, 1, int.parse(p[0]), int.parse(p[1])); return DateFormat('hh:mm a').format(d); }
+  Widget _workSummary(BuildContext c, Map a, Color muted) {
+    final ss = List.from(today?['sessions'] ?? []); final ot = (num.tryParse('${a['overtime_minutes'] ?? 0}') ?? 0).toInt(); final early = (num.tryParse('${a['early_minutes'] ?? 0}') ?? 0).toInt();
+    final st = '${a['day_status'] ?? ''}'.replaceAll('_', ' ');
+    Widget cell(String t, String v, {Color? col}) => Expanded(child: Column(children: [Text(v, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: col)), const SizedBox(height: 2), Text(t, style: TextStyle(fontSize: 11, color: muted))]));
+    return Container(margin: const EdgeInsets.only(top: 12), padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6), decoration: BoxDecoration(color: Brand.orange.withValues(alpha: .08), borderRadius: BorderRadius.circular(14), border: Border.all(color: Brand.orange.withValues(alpha: .25))),
+      child: Column(children: [
+        Row(children: [cell(punchedIn ? 'Worked so far' : 'Total work today', hm(realWorked), col: Brand.orange), cell('Punches', '${ss.length}'),
+          if (!punchedIn && ot > 0) cell('Overtime', hm(ot), col: Brand.ok) else if (!punchedIn && early > 0) cell('Left early', hm(early), col: Brand.warn) else cell('Status', st.isEmpty ? (punchedIn ? 'working' : '—') : st)]),
+        if (ss.length > 1) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 6, runSpacing: 4, alignment: WrapAlignment.center, children: [for (final x in ss) Text('${hhmm(x['in_at'])}–${x['out_at'] == null ? 'now' : hhmm(x['out_at'])}', style: TextStyle(fontSize: 11.5, color: muted, fontWeight: FontWeight.w600))])),
+      ]));
+  }
+
   Widget _timeBox(BuildContext c, IconData i, String l, String v) { final t = Theme.of(c); return Container(width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8), decoration: BoxDecoration(border: Border.all(color: t.colorScheme.outline), borderRadius: BorderRadius.circular(14)),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [Icon(i, size: 13, color: t.colorScheme.onSurfaceVariant), const SizedBox(width: 5), Text(l, style: TextStyle(fontSize: 11, color: t.colorScheme.onSurfaceVariant))]), Text(v, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5))])); }
 }
