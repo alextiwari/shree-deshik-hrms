@@ -1,4 +1,5 @@
 import { clientWishes } from './crm-clients';
+import { costSheet } from './crm-charges';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Param, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Db, Q } from '../core/db';
@@ -247,7 +248,8 @@ export class PortalController {
       const updates = await this.db.q('SELECT id, text, photo_file_id, created_at FROM crm_project_updates WHERE project_id=$1 ORDER BY id DESC LIMIT 20', [b.project_id]);
       const requests = await this.db.q('SELECT id, subject, message, status, reply, created_at, replied_at FROM crm_requests WHERE booking_id=$1 ORDER BY id DESC', [b.id]);
       const received = receipts.reduce((a: number, r: any) => a + r.amount, 0);
-      out.push({ ...b, received, balance: b.net - received, due_now: schedule.filter((s: any) => ['due', 'overdue', 'part'].includes(s.state)).reduce((a: number, s: any) => a + s.balance, 0), next: schedule.find((s: any) => s.state !== 'paid') ?? null, schedule, receipts, documents, updates, requests });
+      const cost_sheet = await costSheet(this.db.pool, b.id);
+      out.push({ ...b, cost_sheet, received, balance: b.net - received, due_now: schedule.filter((s: any) => ['due', 'overdue', 'part'].includes(s.state)).reduce((a: number, s: any) => a + s.balance, 0), next: schedule.find((s: any) => s.state !== 'paid') ?? null, schedule, receipts, documents, updates, requests });
     }
     return { phone: ph, bookings: out };
   }

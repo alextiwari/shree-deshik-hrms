@@ -145,6 +145,10 @@ class _CustS extends State<CustomerApp> {
       Section('${L.t('Payment schedule')} – ${b['plan']}'),
       for (final s in sch) Card(child: ListTile(title: Text('${s['seq']}. ${s['stage']}', style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text('${inr(s['amount'])} · ${s['due_date'] != null ? dmy(s['due_date']) : L.t('when this construction stage is done')}${(s['paid'] as num) > 0 && s['state'] != 'paid' ? '\n${L.t('Paid')} ${inr(s['paid'])}' : ''}'),
         trailing: SizedBox(width: 100, child: Align(alignment: Alignment.centerRight, child: _pill(_schL(s), _sch('${s['state']}')))))),
+      if (b['cost_sheet'] != null && (b['cost_sheet']['charges'] as List).isNotEmpty) ...[Section(L.t('Cost sheet')), Card(child: Column(children: [
+        ListTile(dense: true, title: Text(L.t('Agreement value')), trailing: Text(inr(b['cost_sheet']['agreement_value']), style: const TextStyle(fontWeight: FontWeight.w800))),
+        for (final x in b['cost_sheet']['charges']) ListTile(dense: true, title: Text('${x['name']}'), subtitle: Text(x['calc'] == 'pct' ? '${x['value']}%' : x['calc'] == 'per_sqft' ? '₹${x['value']}/sq ft' : ''), trailing: Text(inr(x['amount']))),
+        ListTile(dense: true, title: Text(L.t('Total cost'), style: const TextStyle(fontWeight: FontWeight.w900)), trailing: Text(inr(b['cost_sheet']['total']), style: const TextStyle(fontWeight: FontWeight.w900, color: Brand.orange)))]))],
       Section(L.t('Receipts')),
       if ((b['receipts'] as List).isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(L.t('No payment yet'))),
       for (final x in b['receipts']) Card(child: ListTile(dense: true, leading: const Icon(Icons.receipt_long, color: Brand.ok), title: Text(inr(x['amount']), style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text('${x['receipt_no']} · ${dmy(x['paid_on'])} · ${x['mode']}'))),

@@ -424,6 +424,17 @@ export class LeaveController implements OnModuleInit {
     return this.files.save(file, purpose as Purpose, requireEmployee(u), u);
   }
   @Get('approvals/inbox') inbox(@Query('status') s: string, @User() u: AuthUser) { return this.approvals.inbox(u, ['pending', 'approved', 'rejected'].includes(s) ? s : 'pending'); }
+  /** One click for many: approve / reject / close (remove) the chosen approvals – or all waiting for me (all=true). No reason needed to approve. */
+  @Post('approvals/bulk') async bulk(@Body() b: any, @User() u: AuthUser) {
+    const d = pick(b, { decision: { type: 'string', required: true, enum: ['approve', 'reject', 'close'] }, ids: 'int[]', all: 'bool', comment: 'text' });
+    let ids: number[] = d.ids ?? [];
+    if (d.all) ids = (await this.approvals.inbox(u, 'pending') as any[]).map((t: any) => t.id);
+    if (!ids.length) throw new BadRequestException('Nothing selected'); if (ids.length > 300) throw new BadRequestException('At most 300 at a time');
+    const comment = d.decision === 'approve' ? (d.comment ?? null) : (d.comment || (d.decision === 'close' ? `Closed (removed) by ${u.email}` : `Rejected by ${u.email}`));
+    const done: number[] = []; const failed: { id: number; error: string }[] = [];
+    for (const id of ids) { try { await this.approvals.decide(id, u, d.decision === 'approve' ? 'approve' : 'reject', comment, {}); done.push(id); } catch (e: any) { failed.push({ id, error: e?.message ?? 'failed' }); } }
+    return { done: done.length, failed };
+  }
   @Post('approvals/:id/decide') decide(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
     const d = pick(b, { decision: { type: 'string', required: true, enum: ['approve', 'reject'] }, comment: 'text', approved_amount: { type: 'money', min: 0 } });
     return this.approvals.decide(idParam(id), u, d.decision, d.comment ?? null, { approved_amount: d.approved_amount });

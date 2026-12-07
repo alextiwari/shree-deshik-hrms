@@ -134,3 +134,34 @@ test('sample Excel files, brokers bulk upload, clients with birthday / anniversa
   ok(await api('admin', 'POST', `/crm/clients/${one.id}/wished`, { kind: 'birthday' }));
   assert.equal((await api('admin', 'PATCH', `/crm/clients/${one.id}`, { buyer_dob: '12-12' })).status, 400);
 });
+
+test('project charges → booking cost sheet; inventory Excel upload; bookings Excel with agreement value; bulk approvals', async () => {
+  const { default: ExcelJS } = await import('exceljs');
+  const pres = ok(await api('admin', 'GET', `/crm/projects/${S.p}/charges`)); assert.ok(pres.presets.some(x => x.name === 'Stamp duty'));
+  assert.equal((await api('admin', 'PUT', `/crm/projects/${S.p}/charges`, { charges: [{ name: 'GST', calc: 'pct', value: 150 }] })).status, 400);
+  ok(await api('admin', 'PUT', `/crm/projects/${S.p}/charges`, { charges: [{ name: 'GST', calc: 'pct', value: 5, paid_to: 'government' }, { name: 'Stamp duty', calc: 'pct', value: 4.9, paid_to: 'government' }, { name: 'Registration fee', calc: 'pct', value: 1, paid_to: 'government' },
+    { name: 'DGVCL', calc: 'fixed', value: 25000 }, { name: 'Maintenance deposit', calc: 'per_sqft', value: 50 }, { name: 'Car parking', calc: 'fixed', value: 150000, optional: true }] }));
+  assert.equal((await api('ravi', 'PUT', `/crm/projects/${S.p}/charges`, { charges: [] })).status, 403);
+  // inventory upload
+  const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Inv'); ws.addRow(['UNIT NO.', 'CATEGORY', 'TYPE', 'BLOCK / WING', 'FLOOR', 'CARPET AREA (SQ.FT.)', 'SALEABLE AREA (SQ.FT.)', 'PRICE (₹)', 'FACING', 'STATUS']);
+  ws.addRow(['8801', 'Flat', '2BHK', 'Z', 8, 600, 1000, 3000000, 'East', 'Available']); ws.addRow(['8802', 'Flat', '3BHK', 'Z', 8, 800, 1300, 4000000, 'north west', 'Hold']); ws.addRow(['8801', 'Flat', '2BHK', 'Z', 8, 600, 1000, 3000000, 'East', '']);
+  const up = async (path, dry, extra = {}) => { const fd = new FormData(); fd.append('dry_run', String(dry)); for (const [k, v] of Object.entries(extra)) fd.append(k, v); fd.append('file', new Blob([Buffer.from(await wb.xlsx.writeBuffer())]), 'x.xlsx'); return api('admin', 'POST', path, fd); };
+  const pv = ok(await up(`/crm/projects/${S.p}/units/import`, true)); assert.equal(pv.will_add, 2); assert.equal(pv.skipped, 1);
+  const sv = ok(await up(`/crm/projects/${S.p}/units/import`, false)); assert.equal(sv.added, 2);
+  const units = ok(await api('admin', 'GET', `/crm/projects/${S.p}/units`)); const u2 = units.find(x => x.label === '8802'); assert.equal(u2.status, 'hold'); assert.equal(u2.facing, 'North-West'); assert.equal(Number(u2.rate), 4000000);
+  // bookings with agreement value → opening receipt, balance = pending, cost sheet
+  const wb2 = new ExcelJS.Workbook(); const w2 = wb2.addWorksheet('Pending Report'); w2.addRow(['UNIT NO.', 'FLOOR', 'TYPE', 'CARPET AREA (SQ.FT.)', 'SALEABLE AREA (SQ.FT.)', 'CUSTOMER / BOOKING NAME', 'CONTACT NO.', 'AGREEMENT VALUE (₹)', 'TOTAL PENDING (₹)']);
+  w2.addRow(['8801', 8, '2BHK', 600, 1000, 'Agree Buyer', '9812307701', 3000000, 1000000]);
+  const fd = new FormData(); fd.append('project_id', String(S.p)); fd.append('dry_run', 'false'); fd.append('file', new Blob([Buffer.from(await wb2.xlsx.writeBuffer())]), 'b.xlsx');
+  assert.equal(ok(await api('admin', 'POST', '/crm/bookings/import', fd)).booked, 1);
+  const bl = ok(await api('admin', 'GET', '/crm/bookings')).find(x => x.unit === '8801'); const bk = ok(await api('admin', 'GET', `/crm/bookings/${bl.id}`));
+  assert.equal(bk.net, 3000000); assert.equal(bk.received, 2000000); assert.equal(bk.price_pending_only, false);
+  const cs = bk.cost_sheet; const get = n => cs.charges.find(x => x.name === n)?.amount;
+  assert.equal(get('GST'), 150000); assert.equal(get('Stamp duty'), 147000); assert.equal(get('Registration fee'), 30000); assert.equal(get('DGVCL'), 25000); assert.equal(get('Maintenance deposit'), 50000); assert.equal(get('Car parking'), undefined, 'optional not added');
+  assert.equal(cs.total, 3000000 + 150000 + 147000 + 30000 + 25000 + 50000);
+  const pk = ok(await api('admin', 'GET', `/crm/projects/${S.p}/charges`)).charges.find(x => x.name === 'Car parking');
+  const cs2 = ok(await api('admin', 'PUT', `/crm/bookings/${bl.id}/charges`, { optional_ids: [pk.id] })); assert.equal(cs2.charges.find(x => x.name === 'Car parking').amount, 150000);
+  // bulk approvals
+  assert.equal((await api('admin', 'POST', '/approvals/bulk', { decision: 'approve' })).status, 400);
+  const bb = ok(await api('admin', 'POST', '/approvals/bulk', { decision: 'approve', ids: [99999999] })); assert.equal(bb.done, 0); assert.equal(bb.failed.length, 1);
+});

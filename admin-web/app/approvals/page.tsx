@@ -30,15 +30,27 @@ function Decide({ t, onClose, onDone }: any) {
 function Approvals() {
   const toast = useToast(); const [status, setStatus] = useState('pending');
   const { data, reload, loading } = useLoad<any[]>(`/approvals/inbox?status=${status}`, [status]); const [open, setOpen] = useState<any>(null);
+  const [sel, setSel] = useState<number[]>([]); const [busy, setBusy] = useState(false);
+  const bulk = async (decision: 'approve' | 'reject' | 'close', ids: number[] | 'all') => {
+    let comment: string | undefined;
+    if (decision === 'reject') { const c = prompt('Reason for rejecting (the employee sees it)'); if (!c) return; comment = c; }
+    if (decision === 'close' && !confirm(`Remove ${ids === 'all' ? 'ALL waiting' : ids.length} approval(s)? The requests are closed (not approved) and the employees are told.`)) return;
+    setBusy(true); try { const r = await post('/approvals/bulk', ids === 'all' ? { decision, all: true, comment } : { decision, ids, comment }); toast(`${r.done} ${decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'closed'}${r.failed.length ? ` · ${r.failed.length} could not: ${r.failed[0].error}` : ''}`, r.failed.length > 0); setSel([]); reload(); } catch (e: any) { toast(e.message, true); } finally { setBusy(false); } };
   return <>
     <PageHead title="My Approvals" sub="One approval system for leave, permissions, expenses, attendance corrections and policy changes — single, multi-level, sequential or parallel" />
     <Tabs tabs={[['pending', 'Waiting for me'], ['approved', 'Approved by me'], ['rejected', 'Rejected by me']]} value={status} onChange={setStatus} />
+    {status === 'pending' && (data?.length ?? 0) > 0 && <div className="card mb"><div className="toolbar" style={{ flexWrap: 'wrap', gap: 8 }}>
+      <label className="check"><input type="checkbox" checked={sel.length === data!.length} onChange={e => setSel(e.target.checked ? data!.map(t => t.id) : [])} /> Select all ({data!.length})</label>
+      {sel.length > 0 && <><button className="btn success" disabled={busy} onClick={() => bulk('approve', sel)}><I.CheckCheck size={15} />Approve {sel.length}</button><button className="btn" disabled={busy} onClick={() => bulk('reject', sel)}><I.X size={15} />Reject {sel.length}</button><button className="btn danger" disabled={busy} onClick={() => bulk('close', sel)}><I.Trash2 size={15} />Remove {sel.length}</button></>}
+      <span style={{ marginLeft: 'auto' }} /><button className="btn success" disabled={busy} onClick={() => confirm(`Approve all ${data!.length} waiting approvals?`) && bulk('approve', 'all')}><I.CheckCheck size={15} />Approve all</button><button className="btn danger" disabled={busy} onClick={() => bulk('close', 'all')}><I.Trash2 size={15} />Clear all</button></div></div>}
     {loading ? <div className="empty">Loading…</div> : !data?.length ? <div className="card empty"><I.CheckCircle2 size={34} style={{ color: 'var(--c-success)' }} /><div className="mt">Nothing here — you are all caught up.</div></div> :
       <div className="grid g2">{data.map(t => { const Ico = ICON[t.request_type] ?? I.Inbox; return <div key={t.id} className="card" style={{ cursor: status === 'pending' ? 'pointer' : 'default' }} onClick={() => status === 'pending' && setOpen(t)}>
         <div className="card-b row" style={{ alignItems: 'flex-start' }}><div className="stat" style={{ padding: 0 }}><div className="ic" style={{ background: 'var(--tint)', color: 'var(--c-primary)' }}><Ico size={19} /></div></div>
           <div style={{ flex: 1, minWidth: 0 }}><b>{t.title}</b><div className="small muted mt" style={{ marginTop: 4 }}>{t.summary?.reason ?? t.summary?.purpose ?? ''}</div>
             <div className="row wrap mt" style={{ marginTop: 8 }}><Badge c="b-navy">{t.request_type.replace('_', ' ')}</Badge><Badge c="plain">Level {t.step_index + 1}: {t.approver_kind.replace('_', ' ')}</Badge>{t.summary?.amount && <Badge c="b-orange">{inr(t.summary.amount)}</Badge>}{t.summary?.from && <Badge c="b-blue">{fmtDate(t.summary.from)}{t.summary.to !== t.summary.from ? ` → ${fmtDate(t.summary.to)}` : ''}</Badge>}{status !== 'pending' && <Badge s={t.status} />}</div></div>
-          {status === 'pending' && <button className="btn primary sm">Review</button>}</div></div>; })}</div>}
+          {status === 'pending' && <div className="col" style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end' }} onClick={e => e.stopPropagation()}>
+            <input type="checkbox" style={{ width: 18, height: 18 }} checked={sel.includes(t.id)} onChange={e => setSel(e.target.checked ? [...sel, t.id] : sel.filter(x => x !== t.id))} />
+            <button className="btn success sm" disabled={busy} onClick={() => bulk('approve', [t.id])}><I.Check size={13} />Approve</button><button className="btn sm" onClick={() => setOpen(t)}>Review</button></div>}</div></div>; })}</div>}
     {open && <Decide t={open} onClose={() => setOpen(null)} onDone={(d: string) => { setOpen(null); toast(`Request ${d === 'approve' ? 'approved' : 'rejected'}`); reload(); }} />}
   </>;
 }

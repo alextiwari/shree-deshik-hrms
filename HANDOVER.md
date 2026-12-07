@@ -120,3 +120,9 @@ Android screens: `android-app/lib/screens/` (`home.dart` punch flow, `shree.dart
 - Clients page (/crm/clients): GET crm/clients?project_id (buyers, login status, birthday/anniversary events next 7 days), PATCH crm/clients/:id (buyer_dob, buyer_anniversary, buyer_email), POST crm/clients/:id/wished. CRM daily job notifies owner + sales heads (clientWishes).
 - GPS route: gps/route also returns punches (in/out lat/lng); map shows IN / OUT pins with "Open in Google Maps".
 - App: Tracker.warmUp() keeps a fresh GPS fix in memory while Home is open (permission already given; nothing sent) → punch uses it at once; otherwise waits max ~10 s.
+
+## Project charges, inventory Excel, agreement value import, bulk approvals (migration 022)
+- crm_project_charges (per project: name, calc pct|fixed|per_sqft, value, paid_to builder|government|other, applies_to category, optional) – page Sales → Project charges (presets: GST, stamp duty 4.9%, registration 1%, DGVCL, gram panchayat, legal, maintenance, parking, DG backup, water, club). New bookings get crm_booking_charges via applyCharges(); costSheet() in booking detail + buyer app; PUT crm/bookings/:id/charges {optional_ids} recalculates.
+- POST crm/projects/:id/units/import (xlsx, dry_run) + sample "units". Booked units keep status.
+- Bookings import: optional "AGREEMENT VALUE" column → price = agreement, opening receipt = agreement − pending; charges applied.
+- POST approvals/bulk {decision approve|reject|close, ids | all}. close = reject with "Closed (removed) by …". Web: select / approve all / clear all, one-click approve on each card. App: one-tap approve, Approve all, Clear all.

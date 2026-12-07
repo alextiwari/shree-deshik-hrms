@@ -95,6 +95,11 @@ class TeamToday extends StatelessWidget {
 class ApprovalsPage extends StatefulWidget { const ApprovalsPage({super.key}); @override State<ApprovalsPage> createState() => _ApprovalsState(); }
 class _ApprovalsState extends State<ApprovalsPage> {
   int k = 0;
+  Future<void> bulk(String decision, {List<int>? ids, bool all = false}) async {
+    String? reason;
+    if (decision != 'approve') { final ctl = TextEditingController(); final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text(decision == 'close' ? L.t('Remove all waiting approvals?') : L.t('Reject?')), content: TextField(controller: ctl, decoration: InputDecoration(hintText: L.t('Reason (optional)'))), actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(L.t('Cancel'))), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(L.t('Yes')))])); if (ok != true) return; reason = ctl.text.trim().isEmpty ? null : ctl.text.trim(); }
+    try { final r = await Api.I.post('/approvals/bulk', {'decision': decision, if (all) 'all': true, if (ids != null) 'ids': ids, if (reason != null) 'comment': reason}); if (mounted) { toast(context, '${r['done']} ${decision == 'approve' ? 'approved ✓' : 'done'}${(r['failed'] as List).isNotEmpty ? ' · ${(r['failed'] as List).length} failed' : ''}'); setState(() => k++); } } catch (e) { if (mounted) toast(context, e.toString(), error: true); }
+  }
   Future<void> decide(Map t, String decision) async {
     final ctl = TextEditingController();
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text(decision == 'approve' ? 'Approve?' : 'Reject?'), content: TextField(controller: ctl, decoration: InputDecoration(hintText: decision == 'approve' ? 'Comment (optional)' : 'Reason')), actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(L.t('Cancel'))), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(decision == 'approve' ? 'Approve' : 'Reject'))]));
@@ -103,12 +108,14 @@ class _ApprovalsState extends State<ApprovalsPage> {
   }
   @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('Approvals'))), body: Loader<List>(key: ValueKey(k), load: () async => List.from(await Api.I.get('/approvals/inbox')), builder: (c, d, _) => ListView(padding: const EdgeInsets.all(12), children: [Constrained(child: Column(children: [
     if (d.isEmpty) Padding(padding: EdgeInsets.all(30), child: Text(L.t('Nothing waiting for you ✓'))),
+    if (d.length > 1) Padding(padding: const EdgeInsets.only(bottom: 10), child: Row(children: [Expanded(child: FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Brand.ok, minimumSize: const Size(0, 44)), onPressed: () async { final ok = await showDialog<bool>(context: c, builder: (s) => AlertDialog(content: Text('${L.t('Approve all')} (${d.length})?'), actions: [TextButton(onPressed: () => Navigator.pop(s, false), child: Text(L.t('Cancel'))), FilledButton(onPressed: () => Navigator.pop(s, true), child: Text(L.t('Approve all')))])); if (ok == true) bulk('approve', all: true); }, icon: const Icon(Icons.done_all), label: Text('${L.t('Approve all')} (${d.length})'))),
+      const SizedBox(width: 8), OutlinedButton.icon(style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44), foregroundColor: Brand.err), onPressed: () => bulk('close', all: true), icon: const Icon(Icons.delete_sweep_outlined), label: Text(L.t('Clear all')))])),
     for (final t in d) Padding(padding: const EdgeInsets.only(bottom: 10), child: Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [IconBox(t['request_type'] == 'leave' ? Icons.flight_takeoff : t['request_type'] == 'expense' ? Icons.receipt_long : Icons.fact_check_outlined, Brand.orange, size: 40), const SizedBox(width: 10),
         Expanded(child: Text('${t['title'] ?? t['request_type']}', style: const TextStyle(fontWeight: FontWeight.w800)))]),
       if (t['summary'] is Map) Padding(padding: const EdgeInsets.only(top: 8), child: Text((t['summary'] as Map).entries.where((e) => e.value != null && '${e.value}'.isNotEmpty).map((e) => '${e.key.replaceAll('_', ' ')}: ${e.value}').join('\n'), style: const TextStyle(fontSize: 12.5))),
       const SizedBox(height: 10),
-      Row(children: [Expanded(child: OutlinedButton.icon(onPressed: () => decide(t, 'reject'), icon: const Icon(Icons.close, color: Brand.err), label: Text(L.t('Reject')))), const SizedBox(width: 8), Expanded(child: FilledButton.icon(style: FilledButton.styleFrom(minimumSize: const Size(0, 46)), onPressed: () => decide(t, 'approve'), icon: const Icon(Icons.check), label: Text(L.t('Approve'))))]),
+      Row(children: [Expanded(child: OutlinedButton.icon(onPressed: () => decide(t, 'reject'), icon: const Icon(Icons.close, color: Brand.err), label: Text(L.t('Reject')))), const SizedBox(width: 8), Expanded(child: FilledButton.icon(style: FilledButton.styleFrom(minimumSize: const Size(0, 46)), onPressed: () => bulk('approve', ids: [t['id'] as int]), icon: const Icon(Icons.check), label: Text(L.t('Approve'))))]),
     ]))))]))])));
 }
 

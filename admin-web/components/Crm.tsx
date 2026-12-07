@@ -3,7 +3,7 @@ import { ReactNode, useEffect, useState } from 'react';
 import * as I from 'lucide-react';
 import { DataTable } from '@/components/DataTable';
 import { Badge, ErrorBox, Modal, PageHead, Stat, Tabs, useLoad, useToast } from '@/components/ui';
-import { get, post, patch, put, upload, inr, fmtDate, fmtDT, apiBase } from '@/lib/api';
+import { api, get, post, patch, put, upload, inr, fmtDate, fmtDT, apiBase } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
 import { SampleBtn } from '@/components/Sample';
 import { LoginShare, PartnerDetail, PostSales, StagesAndUpdates } from '@/components/Crm2';
@@ -201,6 +201,21 @@ export function BookModal({ lead, unit, onClose, onDone }: { lead?: any; unit?: 
   </Modal>;
 }
 
+/** Agreement value + project charges (GST, stamp duty, registration, DGVCL …) = total cost to the buyer. */
+export function CostSheet({ b, onChanged }: { b: any; onChanged?: () => void }) {
+  const cs = b.cost_sheet; const toast = useToast(); const { can } = useApp(); const [err, setErr] = useState<any>(null);
+  if (!cs) return null;
+  const PT: Record<string, string> = { builder: 'to builder', government: 'to government', other: 'other' };
+  const calc = (x: any) => x.calc === 'pct' ? `${x.value}%` : x.calc === 'per_sqft' ? `₹${x.value}/sq ft` : 'fixed';
+  const text = `Cost sheet – ${b.project} ${b.unit}\nAgreement value: ${inr(cs.agreement_value)}\n${cs.charges.map((x: any) => `${x.name} (${calc(x)}): ${inr(x.amount)}`).join('\n')}\nTOTAL COST: ${inr(cs.total)}`;
+  return <><h3>Cost sheet {can('crm.bookings') && <button className="btn sm right" onClick={async () => { try { await api(`/crm/bookings/${b.id}/charges`, { method: 'PUT', body: { optional_ids: [] } }); toast('Charges worked out again from the project list'); onChanged?.(); } catch (e) { setErr(e); } }}><I.RefreshCw size={13} />Recalculate</button>}</h3><ErrorBox e={err} />
+    <div className="kv"><span>Agreement value</span><b>{inr(cs.agreement_value)}</b></div>
+    {cs.charges.map((x: any, i: number) => <div key={i} className="kv"><span>{x.name} <span className="muted small">· {calc(x)} · {PT[x.paid_to] ?? x.paid_to}</span></span><span>{inr(x.amount)}</span></div>)}
+    {!cs.charges.length && <div className="muted small">No extra charges. Set them once per project in Sales → Project charges, then press Recalculate.</div>}
+    <div className="kv" style={{ borderTop: '2px solid var(--c-border)' }}><b>Total cost to buyer</b><b style={{ color: '#E4773C' }}>{inr(cs.total)}</b></div>
+    {cs.charges.length > 0 && <div className="small muted">To builder {inr(cs.builder_charges)} · to government {inr(cs.government_charges)}{cs.other_charges ? ` · other ${inr(cs.other_charges)}` : ''} <button className="btn sm ghost" onClick={() => navigator.clipboard?.writeText(text).then(() => toast('Cost sheet copied – paste on WhatsApp'))}><I.Copy size={12} />Copy</button></div>}</>;
+}
+
 export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged?: () => void }) {
   const B = useLoad<any>(`/crm/bookings/${id}`); const meta = useMeta(); const toast = useToast(); const [r, setR] = useState<any>(null); const [err, setErr] = useState<any>(null); const b = B.data; const m = meta.data;
   if (!b) return <Modal title="Booking" onClose={onClose}><div className="empty">Loading…</div></Modal>;
@@ -210,6 +225,7 @@ export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: 
     <div className="progress mb"><div style={{ width: `${Math.min(100, b.received / b.net * 100)}%`, background: 'var(--c-success)' }} /></div>
     {[['Unit', `${b.project} · ${b.unit} · ${b.config ?? ''} ${b.area_sqft ? b.area_sqft + ' sq ft' : ''}`], ['Booked on', fmtDate(b.booked_on)], ['Price / discount', `${inr(b.price)} − ${inr(b.discount)}`], ['Plan', b.plan], ['Sales person', b.owner_name], ['Channel partner', b.partner ? `${b.partner} (${b.commission_pct}%)` : 'Direct'], ['Mobile', b.phone], ['Construction', `${b.progress_pct ?? 0}%`]].map(([k, v]) => <div key={k} className="kv"><span className="muted">{k}</span><b>{v}</b></div>)}
     <div className="kv"><span className="muted">Home loan</span><span className="row">{b.loan_bank ? <>{b.loan_bank} · {cr(b.loan_amount)}<select value={b.loan_status ?? 'docs_pending'} onChange={async e => { await patch(`/crm/bookings/${id}`, { loan_status: e.target.value }); B.reload(); }}>{['docs_pending', 'in_process', 'sanctioned', 'disbursed'].map(x => <option key={x} value={x}>{x.replace('_', ' ')}</option>)}</select></> : 'Self funded'}</span></div>
+    <CostSheet b={b} onChanged={() => B.reload()} />
     <h3>Receipts</h3><ErrorBox e={err} />
     {b.receipts.map((x: any) => <div key={x.id} className="kv"><span>{x.receipt_no} · {fmtDate(x.paid_on)} · {x.mode}{x.reference ? ' · ' + x.reference : ''}</span><b>{inr(x.amount)}</b></div>)}{!b.receipts.length && <div className="muted">No payment yet</div>}
     {m?.me.receipts && b.status === 'active' && (r ? <div className="card card-in mt"><div className="form"><Fld label="Date" req><input type="date" value={r.paid_on} onChange={e => setR({ ...r, paid_on: e.target.value })} /></Fld><Fld label="Amount (₹)" req><input type="number" value={r.amount} onChange={e => setR({ ...r, amount: e.target.value })} /></Fld>
@@ -320,14 +336,29 @@ export function CrmVisits() {
   </>;
 }
 
+function UnitsImport({ projects, first, onClose, onDone }: { projects: any[]; first?: number; onClose: () => void; onDone: () => void }) {
+  const A = useLoad<any[]>('/crm/all-projects'); const toast = useToast(); const [pid, setPid] = useState(first ? String(first) : ''); const [file, setFile] = useState<File | null>(null); const [pv, setPv] = useState<any>(null); const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState(false);
+  const list = A.data ?? projects;
+  const run = async (dry: boolean) => { if (!pid || !file) return; setErr(null); setBusy(true); try { const r = await upload(`/crm/projects/${pid}/units/import`, file, { dry_run: String(dry) }); if (dry) setPv(r); else { toast(`${r.added} units added, ${r.updated} updated`); onDone(); } } catch (e) { setErr(e); } finally { setBusy(false); } };
+  return <Modal title="Inventory from Excel" size="xl" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Close</button>{pv ? <button className="btn primary" disabled={busy || !(pv.will_add + pv.will_update)} onClick={() => run(false)}>{busy ? 'Saving…' : `Save ${pv.will_add} new + ${pv.will_update} updated`}</button> : <button className="btn primary" disabled={busy || !pid || !file} onClick={() => run(true)}>{busy ? 'Reading…' : 'Check the file'}</button>}</>}>
+    <ErrorBox e={err} /><p className="small muted" style={{ marginTop: 0 }}>One row per unit: <b>Unit no.</b>, Category, Type (BHK), Block, Floor, Carpet, Saleable, Price, Facing, Status. Same unit no. = updated. Booked units keep their booking. <SampleBtn kind="units" label="Download sample file" /></p>
+    <div className="form"><div className="fld"><label>Project *</label><select value={pid} onChange={e => { setPid(e.target.value); setPv(null); }}><option value="">Choose…</option>{list.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+      <div className="fld"><label>Excel file *</label><input type="file" accept=".xlsx" onChange={e => { setFile(e.target.files?.[0] ?? null); setPv(null); }} /></div></div>
+    {pv && <><div className="pl-note mt"><b>{pv.will_add}</b> new · <b>{pv.will_update}</b> updated{pv.skipped ? <> · <b style={{ color: 'var(--c-danger)' }}>{pv.skipped} skipped</b></> : ''} – {pv.project}</div>
+      <div style={{ maxHeight: 360, overflow: 'auto', marginTop: 10 }}><table className="tbl"><thead><tr><th>Unit</th><th>Category</th><th>Type</th><th>Floor</th><th>Carpet</th><th>Saleable</th><th>Price</th><th>Status</th><th /></tr></thead><tbody>
+        {pv.rows.map((r: any, i: number) => <tr key={i}><td><b>{r.unit}</b></td><td>{r.category ?? ''}</td><td>{r.config ?? ''}</td><td>{r.floor ?? ''}</td><td>{r.carpet_sqft ?? ''}</td><td>{r.saleable_sqft ?? ''}</td><td>{r.rate ? inr(r.rate) : ''}</td><td>{r.status ?? ''}</td><td><Badge c={r.action === 'add' ? 'b-green' : r.action === 'update' ? 'b-blue' : 'b-red'}>{r.action}</Badge>{(r.why || r.note) && <div className="small muted">{r.why ?? r.note}</div>}</td></tr>)}</tbody></table></div></>}
+  </Modal>;
+}
+
 export function CrmInventory() {
   const P = useLoad<any[]>('/crm/projects'); const meta = useMeta(); const m = meta.data; const toast = useToast(); const [type, setType] = useState(''); const [pid, setPid] = useState<number | null>(null); const [fs, setFs] = useState(''); const [face, setFace] = useState('');
   const projs = (P.data ?? []).filter(p => !type || p.crm_type === type); const cur = projs.find(p => p.id === pid) ?? projs[0]; const U = useLoad<any[]>(cur ? `/crm/projects/${cur.id}/units` : null, [cur?.id]);
-  const [unit, setUnit] = useState<any>(null); const [book, setBook] = useState<any>(null); const [setup, setSetup] = useState(false);
+  const [unit, setUnit] = useState<any>(null); const [book, setBook] = useState<any>(null); const [setup, setSetup] = useState(false); const [imp, setImp] = useState(false);
   const units = (U.data ?? []).filter(u => (!fs || u.status === fs) && (!face || u.facing === face)); const floors = [...new Set(units.map(u => u.floor).filter(x => x != null))].sort((a, b) => b - a);
   const act = async (b: any, msg: string) => { try { await patch(`/crm/units/${unit.id}`, b); toast(msg); setUnit(null); U.reload(); P.reload(); } catch (e: any) { toast(e.message, true); } };
   const cell = (u: any) => <button key={u.id} className={`crm-unit ${u.status}`} onClick={() => setUnit(u)} title={`${u.config ?? ''} ${u.area_sqft ?? ''} sq ft ${u.facing ?? ''}`}>{u.label}<small>{u.rate ? cr(u.rate) : u.area_sqft ? u.area_sqft + ' ft²' : ''}</small></button>;
-  return <><PageHead title="Projects & inventory" sub="Live unit status for every project. Tap a unit to hold, book or see the buyer."><a className="btn" href="/crm/plans/"><I.Box size={15} />3D & site plan</a>{m?.me.manage_inventory && <button className="btn" onClick={() => setSetup(true)}><I.Settings2 size={15} />Projects & units setup</button>}</PageHead>
+  return <><PageHead title="Projects & inventory" sub="Live unit status for every project. Tap a unit to hold, book or see the buyer."><a className="btn" href="/crm/plans/"><I.Box size={15} />3D & site plan</a>{m?.me.manage_inventory && <><button className="btn" onClick={() => setImp(true)}><I.FileSpreadsheet size={15} />Excel upload</button><button className="btn" onClick={() => setSetup(true)}><I.Settings2 size={15} />Projects & units setup</button></>}</PageHead>
+    {imp && <UnitsImport projects={P.data ?? []} first={cur?.id} onClose={() => setImp(false)} onDone={() => { setImp(false); U.reload(); P.reload(); }} />}
     <div className="crm-types">{Object.entries(PT).map(([k, [n, ic]]) => { const c = (P.data ?? []).filter(p => p.crm_type === k).length; return <button key={k} className={type === k ? 'on' : ''} onClick={() => { setType(type === k ? '' : k); setPid(null); }}><span>{ic}</span>{n}<small>{c ? `${c} project${c > 1 ? 's' : ''}` : '—'}</small></button>; })}</div>
     {!projs.length ? <div className="card empty" style={{ padding: 40 }}>No project for sale yet.{m?.me.manage_inventory ? ' Press “Projects & units setup” to add units.' : ''}</div> : <div className="card">
       <div className="toolbar"><select value={cur?.id ?? ''} onChange={e => setPid(Number(e.target.value))}>{projs.map(p => <option key={p.id} value={p.id}>{p.name}{p.location ? ' – ' + p.location : ''}</option>)}</select>
@@ -374,12 +405,12 @@ function BookingImport({ onClose, onDone }: { onClose: () => void; onDone: () =>
   const ACT: Record<string, string> = { book: 'b-green', 'new unit + book': 'b-green', skip: 'b-red', available: 'b-navy', 'new unit (available)': 'b-navy' };
   return <Modal title="Bookings from your Excel register" size="xl" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Close</button>{pv ? <button className="btn primary" disabled={busy || !pv.will_book} onClick={() => run(false)}>{busy ? 'Adding…' : `Add ${pv.will_book} bookings`}</button> : <button className="btn primary" disabled={busy || !pid || !file} onClick={() => run(true)}>{busy ? 'Reading…' : 'Check the file'}</button>}</>}>
     <ErrorBox e={err} />
-    <p className="small muted" style={{ marginTop: 0 }}>Use the unit-wise sheet with columns <b>Unit no., Customer name, Contact no., Total pending</b> (Floor, Type, Carpet, Saleable, Loan amount, Bank and Remarks are read too). For now each booking's price = the <b>pending amount</b>, due today, so it shows in Dues & demands for follow-up. Enter the real agreement value and past payments later. Units not yet in the software are created. <SampleBtn kind="bookings" label="Download sample file" /></p>
+    <p className="small muted" style={{ marginTop: 0 }}>Use the unit-wise sheet with columns <b>Unit no., Customer name, Contact no., Total pending</b> (Floor, Type, Carpet, Saleable, Loan amount, Bank and Remarks are read too). If the file has an <b>Agreement value</b> column, that is the price and the amount already paid goes in as one opening receipt; otherwise price = the <b>pending amount</b>. The pending amount is due today, so it shows in Dues & demands for follow-up. Project charges (GST, stamp duty …) are added to each cost sheet. Units not yet in the software are created. <SampleBtn kind="bookings" label="Download sample file" /></p>
     <div className="form"><div className="fld"><label>Project *</label><select value={pid} onChange={e => { setPid(e.target.value); setPv(null); }}><option value="">Choose…</option>{(P.data ?? []).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
       <div className="fld"><label>Excel file *</label><input type="file" accept=".xlsx" onChange={e => { setFile(e.target.files?.[0] ?? null); setPv(null); }} /></div></div>
     {pv && <><div className="pl-note mt"><b>{pv.will_book}</b> bookings will be added (total pending {inr(pv.total_pending)}) · {pv.available} units stay available · <b style={{ color: pv.skipped ? 'var(--c-danger)' : undefined }}>{pv.skipped} skipped</b> · sheet "{pv.sheet}"</div>
-      <div style={{ maxHeight: 360, overflow: 'auto', marginTop: 10 }}><table className="tbl"><thead><tr><th>Unit</th><th>Customer</th><th>Mobile</th><th>Pending</th><th>What happens</th><th>Remark</th></tr></thead><tbody>
-        {pv.rows.filter((r: any) => !r.action.includes('available')).map((r: any, i: number) => <tr key={i}><td><b>{r.unit}</b></td><td>{r.name}</td><td>{r.phone}</td><td>{r.pending ? inr(r.pending) : '—'}</td><td><Badge c={ACT[r.action] ?? 'b-navy'}>{r.action}</Badge>{r.why && <div className="small" style={{ color: 'var(--c-danger)' }}>{r.why}</div>}</td><td className="small muted">{r.remark}</td></tr>)}</tbody></table></div></>}
+      <div style={{ maxHeight: 360, overflow: 'auto', marginTop: 10 }}><table className="tbl"><thead><tr><th>Unit</th><th>Customer</th><th>Mobile</th><th>Agreement</th><th>Pending</th><th>What happens</th><th>Remark</th></tr></thead><tbody>
+        {pv.rows.filter((r: any) => !r.action.includes('available')).map((r: any, i: number) => <tr key={i}><td><b>{r.unit}</b></td><td>{r.name}</td><td>{r.phone}</td><td>{r.agreement ? inr(r.agreement) : '—'}</td><td>{r.pending ? inr(r.pending) : '—'}</td><td><Badge c={ACT[r.action] ?? 'b-navy'}>{r.action}</Badge>{r.why && <div className="small" style={{ color: 'var(--c-danger)' }}>{r.why}</div>}</td><td className="small muted">{r.remark}</td></tr>)}</tbody></table></div></>}
   </Modal>;
 }
 

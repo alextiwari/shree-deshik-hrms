@@ -1,4 +1,5 @@
 import { waItems, waShare } from './crm-plan';
+import { applyCharges, costSheet } from './crm-charges';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Param, Patch, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import ExcelJS from 'exceljs';
@@ -511,6 +512,7 @@ export class CrmController {
       await c.query(`UPDATE crm_units SET status='booked', hold_until=NULL, hold_by=NULL, updated_at=now() WHERE id=$1`, [x.id]);
       if (d.lead_id) { await c.query(`UPDATE crm_leads SET status='booked', score=99, next_followup_at=NULL, last_activity_at=now() WHERE id=$1`, [d.lead_id]); await this.act(c, d.lead_id, 'booking', `Booked unit ${x.label} – ₹${(price - (d.discount ?? 0)).toLocaleString('en-IN')}`, u, { booking_id: bk.id }); }
       await buildSchedule(c, { ...bk, plan_id: d.plan_id ?? null, plan: d.plan_id ? null : (d.plan ?? 'Construction linked') }, x.project_id);
+      await applyCharges(c, bk.id, Array.isArray(b?.optional_charge_ids) ? b.optional_charge_ids.map(Number).filter(Number.isInteger) : []);
       if (d.booking_amount) await this.addReceipt(c, bk.id, { paid_on: bk.booked_on, amount: d.booking_amount, mode: d.mode ?? 'RTGS', reference: d.reference }, u);
       // buyer gets a mobile-number login for the app / website (password shown once to send on WhatsApp)
       let login: any = null;
@@ -532,7 +534,7 @@ export class CrmController {
       FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id LEFT JOIN users ou ON ou.id=b.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id LEFT JOIN crm_partners cp ON cp.id=b.partner_id WHERE b.id=$1 AND ${sc}`, p);
     if (!b) throw new NotFoundException('Booking not found');
     const receipts = await this.db.q(`SELECT r.*, r.amount::float FROM crm_receipts r WHERE r.booking_id=$1 ORDER BY r.paid_on, r.id`, [b.id]);
-    return { ...b, receipts, received: receipts.reduce((s: number, r: any) => s + r.amount, 0) };
+    return { ...b, receipts, received: receipts.reduce((s: number, r: any) => s + r.amount, 0), cost_sheet: await costSheet(this.db.pool, b.id) };
   }
   @Perm('crm.receipts') @Post('crm/bookings/:id/receipts') async receipt(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
     const bk = await this.db.one(`SELECT * FROM crm_bookings WHERE id=$1 AND status='active'`, [idParam(id)]); if (!bk) throw new NotFoundException('Active booking not found');
