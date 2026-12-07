@@ -84,6 +84,8 @@ test('WhatsApp kit: admin sets brochure/links per project; lead gets message wit
   assert.match(k.message, /^Hi Kit, /); assert.equal(k.phone, '9812300088');
   const br = k.items.find(x => x.key === 'brochure'); assert.ok(br, 'brochure item');
   assert.ok(k.items.some(x => x.text.includes('youtu.be')) && !k.items.some(x => x.text.includes('javascript')));
+  const sh = ok(await api('admin', 'GET', `/crm/leads/${l.id}/wa-share`)); const sp = sh.projects.find(x => x.id === S.p); assert.ok(sp, 'project in share list'); assert.equal(sh.lead_project_id, S.p); assert.equal(sh.first_name, 'Kit');
+  assert.match(sp.parts.brochure, /public\/crm\/f\//); assert.match(sp.parts.location, /maps\.google/); assert.ok('rera' in sp.parts && 'tour' in sp.parts);
   const url = br.text.match(/https?:\/\/\S+/)[0]; const tok = url.split('/').pop();
   const r = await fetch(`${API}/public/crm/f/${tok}`); assert.equal(r.status, 200); assert.match(await r.text(), /%PDF/);
   assert.equal((await fetch(`${API}/public/crm/f/${tok.slice(0, -2)}xx`)).status, 404, 'forged signature refused');

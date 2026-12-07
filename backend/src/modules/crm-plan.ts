@@ -169,3 +169,37 @@ export class WaKitController {
     res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(f.original_name)}"`); res.sendFile(full);
   }
 }
+
+/** Multi-project WhatsApp share: for every project for sale, the ready text of each part (brochure, location, inventory, details, price & payment, floor plan, photos & videos, virtual tour, RERA & documents). Missing parts are null. */
+export async function waShare(db: Db, req: any) {
+  const kit = await waKit(db); const base = shareBase(req) + '/api/public/crm/f/'; const L = (id: string) => base + shareToken(id);
+  const inr = (n: number) => n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)} L` : `₹${Math.round(n).toLocaleString('en-IN')}`;
+  const ps = await db.q(`SELECT p.id, p.name, p.location, p.crm_type, p.brochure_file_id, p.plan_file_id, p.cover_file_id, p.logo_file_id, p.sale_info,
+      count(x.id)::int total, count(x.id) FILTER (WHERE x.status='available')::int available, min(x.rate) FILTER (WHERE x.status='available')::float rate_from,
+      string_agg(DISTINCT x.config, ', ') FILTER (WHERE x.status='available' AND x.config IS NOT NULL) configs,
+      min(COALESCE(x.saleable_sqft, x.area_sqft)) FILTER (WHERE x.status='available')::float a_min, max(COALESCE(x.saleable_sqft, x.area_sqft)) FILTER (WHERE x.status='available')::float a_max
+    FROM projects p LEFT JOIN crm_units x ON x.project_id=p.id WHERE p.for_sale GROUP BY p.id ORDER BY p.name`);
+  const plans = await db.q(`SELECT name, stages FROM crm_payment_plans WHERE is_active ORDER BY id LIMIT 3`);
+  return ps.map((p: any) => {
+    const c = kit.projects?.[String(p.id)] ?? {}; const si = p.sale_info ?? {}; const links = c.links ?? []; const files = c.files ?? [];
+    const addr = si.address || p.location; const loc = addr ? (/^https?:\/\//.test(p.location ?? '') ? p.location : 'https://maps.google.com/?q=' + encodeURIComponent(addr)) : null;
+    const vid = links.filter((l: any) => /video|youtube|youtu\.be|reel/i.test(l.label + l.url)); const tour = links.filter((l: any) => /tour|3d|360|walk/i.test(l.label + l.url));
+    const otherLinks = links.filter((l: any) => !vid.includes(l) && !tour.includes(l));
+    const docs = files.filter((f: any) => /rera|noc|approval|title|document|deed/i.test(f.label)); const priceFiles = files.filter((f: any) => /price|cost|payment|plan/i.test(f.label) && !docs.includes(f));
+    const photos = [p.cover_file_id && `🏡 Photo: ${L(p.cover_file_id)}`, ...files.filter((f: any) => /photo|image|render|progress|site/i.test(f.label)).map((f: any) => `📷 ${f.label}: ${L(f.file_id)}`), ...vid.map((v: any) => `🎬 ${v.label}: ${v.url}`)].filter(Boolean);
+    const am = (si.amenities ?? []).slice(0, 8).map((a: any) => typeof a === 'string' ? a : a?.name).filter(Boolean);
+    const parts: Record<string, string | null> = {
+      brochure: p.brochure_file_id ? `📄 Brochure: ${L(p.brochure_file_id)}` : null,
+      location: loc ? `📍 Location: ${loc}` : null,
+      inventory: p.total ? `🏘 Available: ${p.available} of ${p.total} units${p.configs ? ` (${p.configs})` : ''}` : null,
+      details: [si.type || p.crm_type, p.a_min ? `Area ${Math.round(p.a_min)}${p.a_max && p.a_max !== p.a_min ? `–${Math.round(p.a_max)}` : ''} sq ft` : null, am.length ? `Amenities: ${am.join(', ')}` : null].filter(Boolean).join(' · ') || null,
+      price: [p.rate_from ? `💰 Price from ${inr(p.rate_from)}` : null, ...priceFiles.map((f: any) => `${f.label}: ${L(f.file_id)}`), plans.length ? `Payment plans: ${plans.map((x: any) => x.name).join(' / ')}` : null].filter(Boolean).join('\n') || null,
+      floorplan: p.plan_file_id ? `🗺 Floor / layout plan: ${L(p.plan_file_id)}` : null,
+      photos: photos.length ? photos.join('\n') : null,
+      tour: tour.length ? tour.map((t: any) => `🔄 ${t.label}: ${t.url}`).join('\n') : null,
+      rera: [si.rera ? `RERA: ${si.rera}` : null, ...docs.map((f: any) => `📑 ${f.label}: ${L(f.file_id)}`), ...otherLinks.map((l: any) => `🔗 ${l.label}: ${l.url}`)].filter(Boolean).join('\n') || null,
+    };
+    if (parts.details) parts.details = `🏢 ${parts.details}`;
+    return { id: p.id, name: p.name, type: si.type || p.crm_type, cover_file_id: p.cover_file_id, total: p.total, available: p.available, note: c.note ?? null, parts };
+  });
+}

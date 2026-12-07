@@ -19,6 +19,19 @@ class L {
   /// English text used across the screens → Hindi / Gujarati.
   static const Map<String, Map<String, String>> _e = {
     // ---- Sales CRM
+    "Share Project Details on WhatsApp": {'hi': "व्हाट्सएप पर प्रोजेक्ट डिटेल भेजें", 'gu': "વોટ્સએપ પર પ્રોજેક્ટ વિગત મોકલો"},
+    "Send one or multiple projects to this client with all details": {'hi': "एक या ज़्यादा प्रोजेक्ट की पूरी डिटेल ग्राहक को भेजें", 'gu': "એક કે વધુ પ્રોજેક્ટની બધી વિગત ગ્રાહકને મોકલો"},
+    "Select Project(s) to Share": {'hi': "भेजने के लिए प्रोजेक्ट चुनें", 'gu': "મોકલવા પ્રોજેક્ટ પસંદ કરો"},
+    "Select Information to Send": {'hi': "क्या-क्या भेजना है चुनें", 'gu': "શું મોકલવું તે પસંદ કરો"},
+    "Message Template": {'hi': "मैसेज टेम्पलेट", 'gu': "મેસેજ ટેમ્પલેટ"},
+    "Single message": {'hi': "एक मैसेज में", 'gu': "એક મેસેજમાં"},
+    "One per project": {'hi': "हर प्रोजेक्ट अलग", 'gu': "દરેક પ્રોજેક્ટ અલગ"},
+    "Primary Interest": {'hi': "मुख्य रुचि", 'gu': "મુખ્ય રસ"},
+    "Preferred Projects": {'hi': "पसंदीदा प्रोजेक्ट", 'gu': "પસંદગીના પ્રોજેક્ટ"},
+    "Total Leads": {'hi': "कुल लीड", 'gu': "કુલ લીડ"},
+    "Select All": {'hi': "सब चुनें", 'gu': "બધું પસંદ કરો"},
+    "Send next project": {'hi': "अगला प्रोजेक्ट भेजें", 'gu': "આગળનો પ્રોજેક્ટ મોકલો"},
+    "Add note": {'hi': "नोट जोड़ें", 'gu': "નોંધ ઉમેરો"},
     "Payment dues & follow-up": {'hi': "पेमेंट बाकी और फॉलो-अप", 'gu': "પેમેન્ટ બાકી અને ફોલો-અપ"},
     "Follow-up due": {'hi': "आज फॉलो-अप", 'gu': "આજે ફોલો-અપ"},
     "2+ units": {'hi': "2+ यूनिट वाले", 'gu': "2+ યુનિટ વાળા"},

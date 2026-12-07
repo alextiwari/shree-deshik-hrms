@@ -1,4 +1,4 @@
-import { waItems } from './crm-plan';
+import { waItems, waShare } from './crm-plan';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Param, Patch, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import ExcelJS from 'exceljs';
@@ -240,6 +240,13 @@ export class CrmController {
     return r.lead;
   }
 
+  /** Share one or more projects with this lead on WhatsApp (mobile "Share project details"). */
+  @Perm('crm.leads.own', 'crm.leads.all') @Get('crm/leads/:id/wa-share') async waShareLead(@Param('id') id: string, @User() u: AuthUser, @Req() req: any) {
+    const l = await this.lead(u, idParam(id));
+    const me = await this.db.one(`SELECT ${NAME_SQL('')} n FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [u.userId]);
+    const wa = String(l.details?.whatsapp ?? '').replace(/\D/g, '').slice(-10) || String(l.phone ?? '');
+    return { phone: wa, first_name: String(l.name ?? '').split(' ')[0] || 'Sir', agent: me?.n ?? 'Shree Deshik Infra', lead_project_id: l.project_id, projects: await waShare(this.db, req) };
+  }
   /** WhatsApp kit for one lead: greeting with his name + the project's brochure / plan / location links, ready to tick and send. */
   @Perm('crm.leads.own', 'crm.leads.all') @Get('crm/leads/:id/wa-kit') async waKit(@Param('id') id: string, @User() u: AuthUser, @Req() req: any) {
     const l = await this.lead(u, idParam(id)); const k = await waItems(this.db, l.project_id, req);

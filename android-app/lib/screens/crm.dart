@@ -136,7 +136,7 @@ class _CrmHome extends State<CrmScreen> {
 /* ======================================================================== leads list */
 class LeadsPage extends StatefulWidget { final String tab; final String? status; const LeadsPage({super.key, this.tab = 'open', this.status}); @override State<LeadsPage> createState() => _LeadsS(); }
 class _LeadsS extends State<LeadsPage> {
-  late String tab = widget.tab; String? status; String q = ''; int k = 0; final qc = TextEditingController();
+  late String tab = widget.tab; String? status; String q = ''; int k = 0; final qc = TextEditingController(); Future? _kpi;
   @override void initState() { super.initState(); status = widget.status; }
   @override Widget build(BuildContext c) {
     final tabs = {'': 'All Lead', 'today_visit': 'Today Visit', 'pending_visit': 'Pending Visit', 'today': 'Today Followups', 'pending': 'Pending Followups'};
@@ -145,6 +145,15 @@ class _LeadsS extends State<LeadsPage> {
     return Scaffold(appBar: AppBar(title: TextField(controller: qc, decoration: InputDecoration(hintText: L.t('Search here'), border: InputBorder.none, prefixIcon: const Icon(Icons.search)), onSubmitted: (v) => setState(() => q = v.trim()))),
       floatingActionButton: FloatingActionButton(heroTag: 'lead_add', backgroundColor: Brand.orange, onPressed: () async { await open(c, const NewLeadPage()); setState(() => k++); }, child: const Icon(Icons.person_add_alt, color: Colors.white)),
       body: Column(children: [
+        FutureBuilder(future: _kpi ??= Api.I.get('/crm/dashboard'), builder: (c, sn) { final d = sn.data is Map ? sn.data as Map : null;
+          Widget t(IconData ic, String lbl, dynamic v, Color col, VoidCallback on) => Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: InkWell(borderRadius: BorderRadius.circular(14), onTap: on, child: Container(padding: const EdgeInsets.fromLTRB(8, 8, 6, 8),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), gradient: LinearGradient(colors: [col.withValues(alpha: .35), col.withValues(alpha: .12)]), border: Border.all(color: col.withValues(alpha: .6))),
+            child: Row(children: [Icon(ic, color: col, size: 22), const SizedBox(width: 6), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(L.t(lbl), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600)), Text('${v ?? '–'}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, height: 1.1))]))])))));
+          return Padding(padding: const EdgeInsets.fromLTRB(7, 8, 7, 2), child: Row(children: [
+            t(Icons.groups_outlined, 'Total Leads', d?['leads']?['total'], const Color(0xFF3B82F6), () => setState(() { tab = ''; status = ''; })),
+            t(Icons.event_available, 'Today Visit', d?['visits']?['today'], const Color(0xFF22B06B), () => setState(() => tab = 'today_visit')),
+            t(Icons.hourglass_bottom, 'Pending', d?['leads']?['followups_pending'], const Color(0xFFF5B301), () => setState(() => tab = 'pending')),
+            t(Icons.handshake_outlined, 'Booked', d?['leads']?['booked'], const Color(0xFF8E44AD), () => setState(() { tab = ''; status = 'booked'; }))])); }),
         SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(10, 6, 10, 0), child: Row(children: [for (final e in tabs.entries) Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(label: Text(L.t(e.value)), selected: tab == e.key, onSelected: (_) => setState(() => tab = e.key)))])),
         SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(10, 4, 10, 4), child: Row(children: [for (final s in chips) Padding(padding: const EdgeInsets.only(right: 6), child: FilterChip(label: Text(s.isEmpty ? L.t('All') : stl(s), style: const TextStyle(fontSize: 12)), selected: (status ?? '') == s, onSelected: (_) => setState(() => status = s)))])),
         Expanded(child: Loader<List>(key: ValueKey('$path$k'), load: () async => List.from(await Api.I.get(path)), builder: (c, list, reload) => list.isEmpty
@@ -172,7 +181,7 @@ class LeadCard extends StatelessWidget {
           const SizedBox(width: 8),
           FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFF2994A), padding: const EdgeInsets.symmetric(horizontal: 12), minimumSize: const Size(0, 34)), onPressed: () async { if (await followUpSheet(c, l) == true) onChanged(); }, child: Text(L.t('Add New'), style: const TextStyle(fontSize: 12))),
           const Spacer(),
-          SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF25D366)), onPressed: () => waKitSheet(c, l), icon: waIcon())), const SizedBox(width: 6), SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF1D5FE8)), onPressed: () async { if (await callAndFollowUp(c, l) == true) onChanged(); }, icon: const Icon(Icons.call, color: Colors.white))),
+          SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF25D366)), onPressed: () => waShareSheet(c, l), icon: waIcon())), const SizedBox(width: 6), SizedBox(width: 44, height: 44, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF1D5FE8)), onPressed: () async { if (await callAndFollowUp(c, l) == true) onChanged(); }, icon: const Icon(Icons.call, color: Colors.white))),
         ]),
       ]))));
   }
@@ -210,17 +219,45 @@ class _LeadS extends State<LeadPage> {
   }
   @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text('${L.t('Lead')} #${widget.id}')), body: Loader<Map>(key: ValueKey(k), load: () async => Map.from(await Api.I.get('/crm/leads/${widget.id}')), builder: (c, l, reload) {
     final muted = Theme.of(c).colorScheme.onSurfaceVariant;
-    Widget act(Object i, String t, Color col, VoidCallback f) => SizedBox(width: 104, child: OutlinedButton(style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 10), foregroundColor: col), onPressed: f, child: Column(children: [i is Widget ? i : Icon(i as IconData), const SizedBox(height: 2), Text(L.t(t), style: const TextStyle(fontSize: 11.5))])));
-    return ListView(padding: const EdgeInsets.all(14), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Card(child: Padding(padding: const EdgeInsets.all(14), child: Row(children: [Avatar(name: '${l['name']}', size: 52), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${l['name']}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)), Text('${l['phone']} · ${l['source']}', style: TextStyle(color: muted)), const SizedBox(height: 4), Row(children: [stChip('${l['status']}'), const SizedBox(width: 6), scoreChip(l['score'])])]))]))),
-      const SizedBox(height: 8),
-      Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
-        act(Icons.call, 'Call', const Color(0xFF1D5FE8), () async { if (await callAndFollowUp(c, l) == true) setState(() => k++); }),
-        act(waIcon(color: const Color(0xFF25D366)), 'WhatsApp', const Color(0xFF25D366), () => waKitSheet(c, l)),
-        act(Icons.edit_note, 'Follow-up', Brand.orange, () async { if (await followUpSheet(c, l) == true) setState(() => k++); }),
-        act(Icons.location_on_outlined, 'Site visit', Brand.blue, () async { await open(c, VisitFormPage(lead: l)); setState(() => k++); }),
-        if ('${l['status']}' != 'booked') act(Icons.verified_outlined, 'Book', Brand.ok, () async { await open(c, InventoryPage(bookFor: l)); setState(() => k++); }),
-      ]),
+    final d = Map.from(l['details'] ?? {}); final hist = List.from(l['history'] ?? []);
+    final score = leadScore(l);
+    Widget info(IconData ic, String t, String? v, {Color? col}) => Expanded(child: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Row(children: [Icon(ic, size: 22, color: muted), const SizedBox(width: 8),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(L.t(t), style: TextStyle(fontSize: 11, color: muted)), Text(v == null || v.isEmpty || v == 'null' ? '—' : v, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: col))]))])));
+    Widget act2(Widget icon, String t, VoidCallback f, {Color? bg, Color? fg}) => Padding(padding: const EdgeInsets.only(right: 7), child: Material(color: bg ?? Theme.of(c).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(14), child: InkWell(borderRadius: BorderRadius.circular(14), onTap: f, child: SizedBox(width: 74, height: 64, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [IconTheme(data: IconThemeData(color: fg ?? Theme.of(c).colorScheme.onSurface, size: 24), child: icon), const SizedBox(height: 3), Text(L.t(t), maxLines: 1, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: fg))])))));
+    return ListView(padding: const EdgeInsets.fromLTRB(12, 10, 12, 30), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Container(decoration: BoxDecoration(color: Theme.of(c).cardColor, borderRadius: BorderRadius.circular(18), border: Border(left: const BorderSide(color: Color(0xFFF5B301), width: 4), top: BorderSide(color: muted.withValues(alpha: .2)), right: BorderSide(color: muted.withValues(alpha: .2)), bottom: BorderSide(color: muted.withValues(alpha: .2)))),
+        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(width: 58, height: 58, decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFFF7C948), Color(0xFFD99A0B)]), borderRadius: BorderRadius.circular(14)), child: const Icon(Icons.person, color: Colors.white, size: 38)),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [Expanded(child: Text('${l['name']}'.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900))), stChip('${l['status']}')]),
+            const SizedBox(height: 2),
+            Row(children: [Text('${L.t('Lead')} #${l['id']}', style: TextStyle(color: muted, fontSize: 12.5)), const SizedBox(width: 6), Container(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1), decoration: BoxDecoration(border: Border.all(color: muted.withValues(alpha: .5)), borderRadius: BorderRadius.circular(8)), child: Text('${l['source'] ?? ''}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)))]),
+            const SizedBox(height: 4),
+            Row(children: [InkWell(onTap: () async { if (await callAndFollowUp(c, l) == true) setState(() => k++); }, child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.call, color: Color(0xFF22B06B), size: 18), const SizedBox(width: 4), Text('${l['phone']}', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800))])),
+              const SizedBox(width: 6), InkWell(onTap: () => waShareSheet(c, l), child: waIcon(color: const Color(0xFF25D366), size: 22)), const SizedBox(width: 8),
+              Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: const Color(0xFF22B06B).withValues(alpha: .15), borderRadius: BorderRadius.circular(8)), child: Text('${L.t('Score')} $score', style: const TextStyle(color: Color(0xFF22B06B), fontWeight: FontWeight.w800, fontSize: 12)))]),
+          ]))]),
+        const SizedBox(height: 8), Divider(height: 1, color: muted.withValues(alpha: .2)),
+        Row(children: [info(Icons.apartment, 'Primary Interest', '${l['interest'] ?? d['property_type'] ?? ''}'), info(Icons.home_outlined, 'Preferred Projects', '${l['project'] ?? ''}')]),
+        Row(children: [info(Icons.event_note, 'Next Followup Date', l['next_followup_at'] == null ? null : dts(l['next_followup_at']), col: const Color(0xFFF5B301)), info(Icons.sell_outlined, 'Budget', l['budget'] != null ? crs(l['budget']) : null)]),
+        Row(children: [info(Icons.person_outline, 'Assign to', '${l['owner_name'] ?? ''}'), info(Icons.location_on_outlined, 'Location', [l['city'], d['location_pref']].where((x) => x != null && '$x'.isNotEmpty).join(' – '))]),
+        const SizedBox(height: 8),
+        SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
+          act2(const Icon(Icons.call), 'Call', () async { if (await callAndFollowUp(c, l) == true) setState(() => k++); }, bg: const Color(0xFF15803D), fg: Colors.white),
+          act2(waIcon(size: 24), 'WhatsApp', () => waShareSheet(c, l), bg: const Color(0xFF16A34A), fg: Colors.white),
+          act2(const Icon(Icons.edit_calendar_outlined), 'Follow-up', () async { if (await followUpSheet(c, l) == true) setState(() => k++); }),
+          act2(const Icon(Icons.location_on_outlined), 'Site visit', () async { await open(c, VisitFormPage(lead: l)); setState(() => k++); }),
+          act2(const Icon(Icons.history), '${L.t('History')} (${hist.length})', () => showModalBottomSheet(context: c, isScrollControlled: true, builder: (s) => DraggableScrollableSheet(expand: false, initialChildSize: .7, builder: (s, sc) => ListView(controller: sc, padding: const EdgeInsets.all(16), children: [Text(L.t('History'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)), const SizedBox(height: 8),
+            for (final h in hist) Container(margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.only(left: 10), decoration: const BoxDecoration(border: Border(left: BorderSide(color: Brand.orange, width: 2))), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${dts(h['at'])} · ${h['by'] ?? ''}', style: TextStyle(fontSize: 11.5, color: muted)), Text('${h['text'] ?? h['kind'] ?? ''}')]))])))),
+          act2(const Icon(Icons.note_add_outlined), 'Notes', () async { final t = TextEditingController(); final ok = await showDialog<bool>(context: c, builder: (s) => AlertDialog(title: Text(L.t('Add note')), content: TextField(controller: t, maxLines: 3, autofocus: true, decoration: InputDecoration(suffixIcon: MicButton(controller: t))), actions: [TextButton(onPressed: () => Navigator.pop(s, false), child: Text(L.t('Cancel'))), FilledButton(onPressed: () => Navigator.pop(s, true), child: Text(L.t('Save')))]));
+            if (ok == true && t.text.trim().isNotEmpty) { try { await Api.I.post('/crm/leads/${l['id']}/note', {'text': t.text.trim()}); setState(() => k++); } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } } }),
+          if ('${l['status']}' != 'booked') act2(const Icon(Icons.verified_outlined), 'Book', () async { await open(c, InventoryPage(bookFor: l)); setState(() => k++); }),
+        ])),
+      ])),
+      const SizedBox(height: 12),
+      ShareProjectsPanel(lead: l),
       const SizedBox(height: 10),
       Card(child: Column(children: [for (final e in {'Project': l['project'], 'Interested In': l['interest'], 'Budget': l['budget'] != null ? crs(l['budget']) : null, 'Assign to': l['owner_name'], 'Next follow-up': dts(l['next_followup_at']), 'City': l['city'], 'Email': l['email'], 'Created': dts(l['created_at'])}.entries)
         ListTile(dense: true, title: Text(L.t(e.key)), trailing: SizedBox(width: 190, child: Text('${e.value ?? '—'}', textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w700))))])),
@@ -553,7 +590,7 @@ Future<bool?> afterCallSheet(BuildContext context, Map l, int sec) {
     return SafeArea(child: Padding(padding: EdgeInsets.fromLTRB(18, 8, 18, MediaQuery.of(s).viewInsets.bottom + 16), child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [Avatar(name: '${l['name']}', size: 44), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('${l['name']}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)), Text('${L.t('Call over')} · $mins${l['project'] != null ? ' · ${l['project']}' : ''}', style: TextStyle(color: Theme.of(s).colorScheme.onSurfaceVariant, fontSize: 12.5))])),
-        SizedBox(width: 44, height: 44, child: IconButton.filled(tooltip: 'WhatsApp', style: IconButton.styleFrom(backgroundColor: const Color(0xFF25D366)), onPressed: () => waKitSheet(s, l), icon: waIcon()))]),
+        SizedBox(width: 44, height: 44, child: IconButton.filled(tooltip: 'WhatsApp', style: IconButton.styleFrom(backgroundColor: const Color(0xFF25D366)), onPressed: () => waShareSheet(s, l), icon: waIcon()))]),
       const SizedBox(height: 12), Text(L.t('How did the call go?'), style: const TextStyle(fontWeight: FontWeight.w800)), const SizedBox(height: 6),
       Wrap(spacing: 6, runSpacing: 6, children: [for (final e in outs.entries) ChoiceChip(label: Text(L.t(e.value)), selected: o == e.key, onSelected: (_) => set(() { o = e.key; err = null; }))]),
       if (o == 'interested') ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.location_on_outlined), title: Text(L.t('Site visit (optional)')), subtitle: Text(visit == null ? L.t('Tap to fix date & time') : DateFormat('d MMM yyyy, hh:mm a').format(visit!)),
@@ -644,3 +681,89 @@ Future<bool?> payFollowUpSheet(BuildContext context, Map r, {int? sec}) {
       catch (e) { set(() { busy = false; err = e.toString(); }); } }, child: Text(L.t('Save'))),
   ])))));
 }
+
+
+/// Lead score 0–99 from stage, activity and how complete the details are (shown on the lead card).
+int leadScore(Map l) {
+  const base = {'new': 30, 'cold': 20, 'warm': 50, 'in_followup': 45, 'very_interested': 70, 'ready_to_visit': 75, 'visit_done': 80, 'negotiation': 85, 'booked': 99, 'lost': 5};
+  var s = base['${l['status']}'] ?? 40;
+  s += ((l['visits'] as List?)?.length ?? 0) * 5; if (l['budget'] != null) s += 4; if (l['project'] != null) s += 3; if (l['next_followup_at'] != null) s += 3;
+  return s.clamp(1, 99);
+}
+String? projArt(String name) { final n = name.toLowerCase(); if (n.contains('ayodhya')) return 'assets/projects/ayodhya_gate.jpg'; if (n.contains('divine')) return 'assets/projects/divine_render.jpg'; if (n.contains('industrial') || n.contains('ananta')) return 'assets/projects/industrial_gate.jpg'; return null; }
+
+const _parts = [['brochure', Icons.picture_as_pdf, 'Brochure', 'PDF / E-Brochure', Color(0xFFE53935)], ['location', Icons.location_on, 'Location', 'Google Map', Color(0xFF34A853)], ['inventory', Icons.layers, 'Inventory', 'Available Units', Color(0xFFF5B301)],
+  ['details', Icons.apartment, 'Project Details', 'Area, Plan, Amenities', Color(0xFF90A4AE)], ['price', Icons.currency_rupee, 'Price & Payment', 'Cost, plans', Color(0xFFF5B301)], ['floorplan', Icons.map_outlined, 'Floor Plan', 'Layout & Area', Color(0xFF90A4AE)],
+  ['photos', Icons.photo_library_outlined, 'Photos & Videos', 'Site / Progress', Color(0xFF42A5F5)], ['tour', Icons.threesixty, 'Virtual Tour', 'Walkthrough', Color(0xFF90A4AE)], ['rera', Icons.folder_outlined, 'RERA & Documents', 'RERA, NOC etc.', Color(0xFFF5B301)]];
+const _templates = {'single': 'Project details', 'multi': 'Multiple projects (comparison)', 'short': 'Short intro'};
+
+/// "Share Project Details on WhatsApp": pick one or more projects, tick what to send, send combined or one message per project.
+class ShareProjectsPanel extends StatefulWidget { final Map lead; final bool initiallyOpen; const ShareProjectsPanel({super.key, required this.lead, this.initiallyOpen = true}); @override State<ShareProjectsPanel> createState() => _ShareS(); }
+class _ShareS extends State<ShareProjectsPanel> {
+  Map? data; Object? err; final sel = <int>{}; final parts = <String>{'brochure', 'location', 'inventory', 'details', 'price', 'floorplan', 'photos'}; String tpl = 'single'; bool combined = true; late bool openP = widget.initiallyOpen; bool busy = false;
+  @override void initState() { super.initState(); _load(); }
+  Future<void> _load() async { try { final d = Map.from(await Api.I.get('/crm/leads/${widget.lead['id']}/wa-share')); final lp = d['lead_project_id']; if (lp != null) sel.add(lp as int); else if ((d['projects'] as List).isNotEmpty) sel.add((d['projects'] as List).first['id'] as int); if (mounted) setState(() { data = d; tpl = sel.length > 1 ? 'multi' : 'single'; }); } catch (e) { if (mounted) setState(() => err = e); } }
+  List<Map> get chosen => [for (final p in (data?['projects'] as List? ?? [])) if (sel.contains(p['id'])) Map.from(p)];
+  bool has(String k) => chosen.any((p) => p['parts'][k] != null);
+  String head() { final n = data?['first_name'] ?? ''; final a = data?['agent'] ?? ''; final names = chosen.map((p) => p['name']).join(', ');
+    if (tpl == 'short') return 'Namaste $n ji 🙏 – $a, Shree Deshik Infra. $names ki details:';
+    if (tpl == 'multi' || chosen.length > 1) return 'Namaste $n ji 🙏\nMain $a, Shree Deshik Infra se. Aapke liye hamare ${chosen.length} projects ki jaankari – compare karke bataiye kaunsa pasand aaya:';
+    return 'Namaste $n ji 🙏\nMain $a, Shree Deshik Infra se. Aapne $names ke baare mein poocha tha – details neeche hain:'; }
+  String body(Map p) => ['*${p['name']}*${p['type'] != null ? ' (${p['type']})' : ''}', for (final x in _parts) if (parts.contains(x[0]) && p['parts'][x[0]] != null) '${p['parts'][x[0]]}', if (p['note'] != null) '${p['note']}'].join('\n');
+  List<String> messages() => combined ? ['${head()}\n\n${chosen.map(body).join('\n\n')}\n\nKoi sawaal ho to isi number par message / call karein. 🙏'] : [for (final (i, p) in chosen.indexed) '${i == 0 ? '${head()}\n\n' : ''}${body(p)}'];
+  Future<void> send(BuildContext c) async {
+    if (chosen.isEmpty) { toast(c, L.t('Select at least one project'), error: true); return; }
+    setState(() => busy = true); final ms = messages(); final phone = '${data!['phone']}';
+    for (final (i, m) in ms.indexed) { if (i > 0) { if (!c.mounted) break; final go = await showDialog<bool>(context: c, builder: (s) => AlertDialog(content: Text('${L.t('Send next project')}: ${chosen[i]['name']}?'), actions: [TextButton(onPressed: () => Navigator.pop(s, false), child: Text(L.t('Stop'))), FilledButton(onPressed: () => Navigator.pop(s, true), child: Text(L.t('Send')))])); if (go != true) break; } await waNo(phone, m); }
+    try { await Api.I.post('/crm/leads/${widget.lead['id']}/note', {'text': 'WhatsApp shared: ${chosen.map((p) => p['name']).join(', ')} (${[for (final x in _parts) if (parts.contains(x[0])) x[2]].join(', ')})'}); } catch (_) {}
+    if (mounted) setState(() => busy = false);
+  }
+  @override Widget build(BuildContext c) {
+    final muted = Theme.of(c).colorScheme.onSurfaceVariant; const green = Color(0xFF25D366); final ps = List<Map>.from(data?['projects'] ?? []);
+    return Container(decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFFF5B301).withValues(alpha: .6)), gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [green.withValues(alpha: .12), Theme.of(c).cardColor])),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        InkWell(onTap: () => setState(() => openP = !openP), child: Padding(padding: const EdgeInsets.fromLTRB(12, 12, 8, 10), child: Row(children: [Container(width: 44, height: 44, decoration: const BoxDecoration(color: green, shape: BoxShape.circle), child: Center(child: waIcon(size: 26))), const SizedBox(width: 10),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(L.t('Share Project Details on WhatsApp'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)), Text(L.t('Send one or multiple projects to this client with all details'), style: TextStyle(fontSize: 12, color: muted))])),
+          Icon(openP ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down)]))),
+        if (openP) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: err != null ? Text('$err', style: TextStyle(color: Brand.err)) : data == null ? const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator())) : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _step(1, L.t('Select Project(s) to Share'), trailing: Text('${sel.length}/${ps.length}', style: TextStyle(color: muted, fontWeight: FontWeight.w700))),
+          SizedBox(height: 150, child: ListView(scrollDirection: Axis.horizontal, children: [for (final p in ps) _projCard(c, p)])),
+          const SizedBox(height: 10), _step(2, L.t('Select Information to Send')),
+          GridView.count(crossAxisCount: MediaQuery.of(c).size.width > 600 ? 3 : 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 6, crossAxisSpacing: 6, childAspectRatio: MediaQuery.of(c).size.width > 600 ? 3.4 : 2.7, children: [for (final x in _parts) _partTile(c, x)]),
+          const SizedBox(height: 10), _step(3, L.t('Message Template')),
+          Row(children: [Expanded(child: DropdownButtonFormField<String>(value: tpl, isExpanded: true, decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.description_outlined)), items: [for (final e in _templates.entries) DropdownMenuItem(value: e.key, child: Text(L.t(e.value), overflow: TextOverflow.ellipsis))], onChanged: (v) => setState(() => tpl = v ?? 'single'))),
+            const SizedBox(width: 8), OutlinedButton.icon(onPressed: () => showDialog(context: c, builder: (s) => AlertDialog(title: Text(L.t('Preview')), content: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final m in messages()) Container(margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDCF8C6), borderRadius: BorderRadius.circular(10)), child: Text(m, style: const TextStyle(color: Colors.black87, fontSize: 13)))])), actions: [TextButton(onPressed: () => Navigator.pop(s), child: Text(L.t('Close')))])), icon: const Icon(Icons.visibility_outlined, size: 18), label: Text(L.t('Preview')))]),
+          const SizedBox(height: 8),
+          Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, children: [
+            Row(mainAxisSize: MainAxisSize.min, children: [Checkbox(value: parts.length == _parts.length, onChanged: (v) => setState(() { if (v == true) { parts.addAll(_parts.map((x) => x[0] as String)); } else { parts.clear(); } })), Text(L.t('Select All'))]),
+            Row(mainAxisSize: MainAxisSize.min, children: [Radio<bool>(value: true, groupValue: combined, onChanged: (v) => setState(() => combined = true)), Text(L.t('Single message'), style: const TextStyle(fontSize: 12.5))]),
+            Row(mainAxisSize: MainAxisSize.min, children: [Radio<bool>(value: false, groupValue: combined, onChanged: (v) => setState(() => combined = false)), Text(L.t('One per project'), style: const TextStyle(fontSize: 12.5))])]),
+          const SizedBox(height: 4),
+          FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF16A34A), padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30))), onPressed: busy || sel.isEmpty ? null : () => send(c), icon: waIcon(size: 22), label: Text('${L.t('Send on WhatsApp')}${sel.length > 1 ? ' (${sel.length})' : ''}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+        ])),
+      ]));
+  }
+  Widget _step(int n, String t, {Widget? trailing}) => Padding(padding: const EdgeInsets.only(bottom: 8), child: Row(children: [Container(width: 24, height: 24, decoration: const BoxDecoration(color: Color(0xFFF5B301), shape: BoxShape.circle), child: Center(child: Text('$n', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w900, fontSize: 13)))), const SizedBox(width: 8), Expanded(child: Text(t, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5))), if (trailing != null) trailing]));
+  Widget _projCard(BuildContext c, Map p) {
+    final on = sel.contains(p['id']); final art = projArt('${p['name']}');
+    final img = p['cover_file_id'] != null ? NetworkImage(Api.I.fileUrl('${p['cover_file_id']}')) as ImageProvider : (art != null ? AssetImage(art) : null);
+    return GestureDetector(onTap: () => setState(() { on ? sel.remove(p['id']) : sel.add(p['id'] as int); if (sel.length > 1 && tpl == 'single') tpl = 'multi'; if (sel.length <= 1 && tpl == 'multi') tpl = 'single'; }),
+      child: Container(width: 150, margin: const EdgeInsets.only(right: 8), clipBehavior: Clip.antiAlias, decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: on ? const Color(0xFFF5B301) : Colors.grey.withValues(alpha: .35), width: on ? 2.5 : 1), color: Theme.of(c).cardColor),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Stack(children: [Container(height: 82, width: double.infinity, decoration: BoxDecoration(color: Brand.blue.withValues(alpha: .25), image: img == null ? null : DecorationImage(image: img, fit: BoxFit.cover)), child: img == null ? const Icon(Icons.apartment, size: 36, color: Colors.white70) : null),
+            Positioned(right: 6, top: 6, child: Container(width: 24, height: 24, decoration: BoxDecoration(color: on ? const Color(0xFF16A34A) : Colors.black45, borderRadius: BorderRadius.circular(6), border: Border.all(color: Colors.white, width: 1.5)), child: on ? const Icon(Icons.check, size: 18, color: Colors.white) : null))]),
+          Padding(padding: const EdgeInsets.fromLTRB(8, 5, 6, 0), child: Text('${p['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5))),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text((p['total'] ?? 0) > 0 ? '${p['available']}/${p['total']} ${L.t('available')}' : '${p['type'] ?? ''}', maxLines: 1, style: TextStyle(fontSize: 11.5, color: Theme.of(c).colorScheme.onSurfaceVariant))),
+        ])));
+  }
+  Widget _partTile(BuildContext c, List x) {
+    final k = x[0] as String; final ok = has(k); final on = parts.contains(k) && ok;
+    return Opacity(opacity: ok ? 1 : .45, child: InkWell(borderRadius: BorderRadius.circular(10), onTap: ok ? () => setState(() => parts.contains(k) ? parts.remove(k) : parts.add(k)) : () => toast(c, L.t('Not added for the selected project yet – admin can add it in WhatsApp kit')),
+      child: Container(padding: const EdgeInsets.symmetric(horizontal: 8), decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: on ? const Color(0xFF16A34A) : Colors.grey.withValues(alpha: .35)), color: on ? const Color(0xFF16A34A).withValues(alpha: .08) : null),
+        child: Row(children: [Icon(x[1] as IconData, color: x[4] as Color, size: 24), const SizedBox(width: 6), Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [Text(L.t(x[2] as String), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)), Text(L.t(x[3] as String), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, color: Theme.of(c).colorScheme.onSurfaceVariant))])),
+          Icon(on ? Icons.check_box : Icons.check_box_outline_blank, size: 20, color: on ? const Color(0xFF16A34A) : Colors.grey)]))));
+  }
+}
+
+/// Bottom sheet version (WhatsApp button on lists / after a call).
+Future<void> waShareSheet(BuildContext c, Map l) => showModalBottomSheet(context: c, isScrollControlled: true, builder: (s) => DraggableScrollableSheet(expand: false, initialChildSize: .9, builder: (s, sc) => ListView(controller: sc, padding: const EdgeInsets.all(10), children: [ShareProjectsPanel(lead: l)])));
