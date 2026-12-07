@@ -170,7 +170,9 @@ test('half-day, hourly permission, late-arrival permission, rejection, insuffici
 test('parallel approval workflow (configurable)', async () => {
   const wf = ok(await api('admin', 'POST', '/m/approval_workflows', { request_type: 'leave', name: 'Sales – parallel', scope_department_id: 5, mode: 'parallel', steps: [{ approver: 'reporting_manager' }, { approver: 'hr' }] }));
   const bal = ok(await api('anjali', 'GET', '/me/leave/balances'));
-  const l = ok(await api('anjali', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal.find(b => b.code === 'EL').leave_type_id, from_date: '2026-12-21', to_date: '2026-12-22', reason: 'Travel' }));
+  // EL needs 15 days' notice: two weekdays ~16 days ahead
+  const d0 = new Date(Date.now() + 16 * 864e5); while ([0, 6].includes(d0.getUTCDay())) d0.setUTCDate(d0.getUTCDate() + 1); const elFrom = d0.toISOString().slice(0, 10); d0.setUTCDate(d0.getUTCDate() + 1); const elTo = d0.toISOString().slice(0, 10);
+  const l = ok(await api('anjali', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal.find(b => b.code === 'EL').leave_type_id, from_date: elFrom, to_date: elTo, reason: 'Travel' }));
   assert.equal(l.workflow.mode, 'parallel'); assert.equal(l.workflow.pending_approvers, 2, 'both approvers notified at once');
   const a = ok(await api('admin', 'GET', '/approvals/inbox')).find(t => t.request_type === 'leave' && t.request_id === l.id);
   ok(await api('admin', 'POST', `/approvals/${a.id}/decide`, { decision: 'approve', comment: 'ok' }));

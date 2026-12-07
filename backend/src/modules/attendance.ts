@@ -150,6 +150,20 @@ export class AttendanceController implements OnModuleInit {
         if (!hasLoc) throw new BadRequestException('Location is required to mark attendance');
         if (!geo?.within) throw new BadRequestException(`You are ${geo ? geo.distance_m + ' m' : 'far'} from your assigned site. Move inside the site area or request field duty.`);
       }
+      // A punch-in left open from an earlier day (forgot to punch out) is not shown in the app any more – close it at that day's shift end so the person can punch in today.
+      const cur = (await c.query(`SELECT id FROM attendance WHERE employee_id=$1 AND (work_date=$2 OR (work_date=$2::date - 1 AND punch_in_at IS NOT NULL AND punch_out_at IS NULL)) ORDER BY work_date DESC LIMIT 1`, [eid, workDate])).rows[0];
+      const stale = (await c.query(`SELECT s.id, s.attendance_id, s.in_at, a.punch_out_at, GREATEST(s.in_at, LEAST(now(), ((a.work_date + COALESCE(sh.end_time, '19:00'::time))::timestamp AT TIME ZONE 'Asia/Kolkata'))) close_at
+          FROM attendance_sessions s JOIN attendance a ON a.id=s.attendance_id LEFT JOIN employees e ON e.id=a.employee_id LEFT JOIN shifts sh ON sh.id=e.shift_id
+          WHERE s.employee_id=$1 AND s.out_at IS NULL AND (a.id IS DISTINCT FROM $2 OR a.punch_out_at IS NOT NULL)`, [eid, cur?.id ?? null])).rows;
+      for (const x of stale) {
+        await c.query('UPDATE attendance_sessions SET out_at=$2 WHERE id=$1', [x.id, x.punch_out_at ?? x.close_at]);
+        if (!x.punch_out_at) {
+          await c.query('UPDATE attendance SET punch_out_at=$2, updated_at=now() WHERE id=$1 AND punch_out_at IS NULL', [x.attendance_id, x.close_at]);
+          await this.recompute(x.attendance_id, c);
+          await c.query(`INSERT INTO attendance_history(attendance_id, changed_by, change_type, after, reason) VALUES ($1,$2,'auto_close',$3,$4)`, [x.attendance_id, u.userId, JSON.stringify({ at: x.close_at }), 'Forgot to punch out – closed at shift end when punching in next time']);
+        }
+      }
+      if (stale.length) await c.query(`UPDATE gps_sessions SET status='ended', ended_at=now() WHERE employee_id=$1 AND status='active'`, [eid]);
       const open = (await c.query('SELECT 1 FROM attendance_sessions WHERE employee_id=$1 AND out_at IS NULL', [eid])).rowCount;
       if (open) throw new ConflictException('You are already punched in');
       const exist = (await c.query('SELECT * FROM attendance WHERE employee_id=$1 AND work_date=$2 FOR UPDATE', [eid, workDate])).rows[0];

@@ -210,6 +210,22 @@ test('WFH punch needs an approved WFH request; WFH is recorded separately', asyn
   const rep = ok(await api('hr', 'GET', `/leave/reports/wfh?from=${today}&to=${today}`)); assert.ok(rep.rows.some(x => x.employee_code && x.punched === 'Yes'));
 });
 
+test('a punch-in left open on an earlier day does not block today: it is closed at shift end and today punch-in works', async () => {
+  const eid = ids.kavita; const old = addDays(today, -3);
+  await sql(`DELETE FROM attendance_sessions WHERE attendance_id IN (SELECT id FROM attendance WHERE employee_id=$1 AND work_date IN ($2,$3))`, [eid, today, old]);
+  await sql(`DELETE FROM attendance_history WHERE attendance_id IN (SELECT id FROM attendance WHERE employee_id=$1 AND work_date IN ($2,$3))`, [eid, today, old]);
+  await sql(`DELETE FROM attendance WHERE employee_id=$1 AND work_date IN ($2,$3)`, [eid, today, old]);
+  await sql(`UPDATE attendance_sessions SET out_at=now() WHERE employee_id=$1 AND out_at IS NULL`, [eid]);
+  const a = (await sql(`INSERT INTO attendance(employee_id, work_date, punch_in_at) VALUES ($1,$2,($2::date + time '10:05') AT TIME ZONE 'Asia/Kolkata') RETURNING id`, [eid, old]))[0];
+  await sql(`INSERT INTO attendance_sessions(attendance_id, employee_id, seq, in_at) VALUES ($1,$2,1,($3::date + time '10:05') AT TIME ZONE 'Asia/Kolkata')`, [a.id, eid, old]);
+  const t = ok(await api('kavita', 'GET', '/me/attendance/today')); assert.equal(t.punched_in, false, 'app shows Punch in');
+  const p = await api('kavita', 'POST', '/me/attendance/punch-in', { duty_type: 'wfh' });
+  assert.ok([200, 201].includes(p.status), JSON.stringify(p.body));
+  const o = (await sql('SELECT punch_out_at FROM attendance WHERE id=$1', [a.id]))[0]; assert.ok(o.punch_out_at, 'old day closed');
+  assert.equal((await sql(`SELECT count(*)::int n FROM attendance_sessions WHERE employee_id=$1 AND out_at IS NULL`, [eid]))[0].n, 1, 'only today open');
+  assert.equal(ok(await api('kavita', 'GET', '/me/attendance/today')).punched_in, true);
+});
+
 // ------------------------------------------------------------------ unauthorized absence (policy §12)
 test('absence without information is marked, HR records explanation, converts to LWP; due process before disciplinary', async () => {
   const day = '2026-11-24';
