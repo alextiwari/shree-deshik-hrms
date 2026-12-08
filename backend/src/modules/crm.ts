@@ -218,12 +218,36 @@ export class CrmController {
     if (q.tab === 'callback') w.push(`l.status NOT IN ('booked','lost') AND (SELECT c.outcome FROM crm_calls c WHERE c.lead_id=l.id ORDER BY c.at DESC LIMIT 1) = 'callback'`);
     if (q.tab === 'hot') w.push(`l.status IN ('very_interested','ready_to_visit','negotiation')`);
     if (q.tab === 'today_visit') w.push(`EXISTS (SELECT 1 FROM crm_visits v WHERE v.lead_id=l.id AND v.status='scheduled' AND (v.visit_at AT TIME ZONE 'Asia/Kolkata')::date = ${today})`);
+    // pipeline stages (Lead Pipeline funnel on the app → tap a stage)
+    if (q.stage === 'qualified') w.push(`l.status NOT IN ('new','lost','cold')`);
+    if (q.stage === 'visits') w.push(`l.status IN ('ready_to_visit','visit_done','negotiation','booked')`);
+    if (q.stage === 'negotiation') w.push(`l.status IN ('negotiation','booked')`);
+    if (q.stage === 'booked') w.push(`l.status='booked'`);
+    if (q.wa === 'yes') w.push(`(l.details->>'wa_status'='yes' OR l.source ILIKE '%whatsapp%')`);
+    if (q.wa === 'no') w.push(`l.details->>'wa_status'='no'`);
     if (q.tab === 'pending_visit') w.push(`(l.status='ready_to_visit' OR EXISTS (SELECT 1 FROM crm_visits v WHERE v.lead_id=l.id AND v.status='scheduled' AND v.visit_at < now()))`);
     const order = q.tab === 'today' || q.tab === 'pending' ? 'l.next_followup_at' : q.sort === 'new' ? 'l.id DESC' : "(l.status IN ('booked','lost')), l.score DESC, l.id DESC";
     return this.db.q(`SELECT l.id, l.name, l.phone, l.email, l.city, l.project_id, pr.name project, l.source, l.status, l.budget::float, l.interest, l.owner_user_id, ${NAME_SQL('o')} owner_name, l.next_followup_at, l.score,
-        l.created_at, l.last_activity_at, cp.name partner, (SELECT count(*)::int FROM crm_activities a WHERE a.lead_id=l.id) history
+        l.created_at, l.last_activity_at, cp.name partner, (SELECT count(*)::int FROM crm_activities a WHERE a.lead_id=l.id) history,
+        CASE WHEN l.details->>'wa_status' IN ('yes','no') THEN l.details->>'wa_status' WHEN l.source ILIKE '%whatsapp%' THEN 'yes' END wa_status, l.details->>'whatsapp' wa_number
       FROM crm_leads l LEFT JOIN projects pr ON pr.id=l.project_id LEFT JOIN users ou ON ou.id=l.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id LEFT JOIN crm_partners cp ON cp.id=l.partner_id
       WHERE ${w.join(' AND ')} ORDER BY ${order} LIMIT ${Math.min(Number(q.limit) || 300, 1000)}`, p);
+  }
+
+  /** WhatsApp on this number? Marked by the sales person after opening WhatsApp (chat / WhatsApp call). Optional: log a WhatsApp call. */
+  @Perm('crm.leads.own', 'crm.leads.all') @Post('crm/leads/:id/wa-status') async waStatus(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const l = await this.lead(u, idParam(id));
+    const st = b?.status === 'yes' || b?.status === 'no' ? b.status : '';
+    const call = b?.call === 'answered' || b?.call === 'no_answer' ? b.call : null;
+    if (!st && !call) throw new BadRequestException('status (yes / no) or call is required');
+    const prev = l.details?.wa_status ?? null;
+    await this.db.tx(async c => {
+      if (st) await c.query(`UPDATE crm_leads SET details = COALESCE(details,'{}'::jsonb) || jsonb_build_object('wa_status', $2::text, 'wa_checked_at', now()::text) WHERE id=$1`, [l.id, st]);
+      if (call) await c.query('UPDATE crm_leads SET last_activity_at=now() WHERE id=$1', [l.id]);
+      const txt = call ? `WhatsApp call – ${call === 'answered' ? 'talked' : 'not answered'}` : st === 'yes' ? 'WhatsApp available on this number ✓' : 'No WhatsApp on this number';
+      if (call || st !== prev) await this.act(c, l.id, 'note', txt, u, { whatsapp: st || 'yes', call });
+    });
+    return { ok: true, wa_status: st || prev };
   }
 
   @Perm('crm.leads.own', 'crm.leads.all') @Get('crm/check-phone') async checkPhone(@Query('phone') ph: string) {

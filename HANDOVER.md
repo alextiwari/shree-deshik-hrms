@@ -149,3 +149,11 @@ Android screens: `android-app/lib/screens/` (`home.dart` punch flow, `shree.dart
 - Site visits: Today / Upcoming / Completed, GPS Check-in (`POST crm/visits/:id/checkin`, migration 026), then outcome update.
 - Projects: cover + logo per project; camera button (crm.inventory.manage) uploads logo / project photo. Website: Projects & inventory → Projects & units setup → logo / cover.
 - Reports: Sales (weekly bars + bookings line), Team, Projects, Activity (pipeline, conversion %, average closing days) from `GET crm/insights`.
+
+## WhatsApp call / "has WhatsApp", clickable Sales home, attendance from Sales, company logo (Dec 2026)
+- Icons: owner's social icon set cut into `android-app/assets/social/*.png` (whatsapp, whatsapp_business, facebook, instagram, youtube, linkedin, telegram …). `waIcon()` = white WhatsApp glyph (`whatsapp_glyph.png`, tinted), `waLogo()` = full-colour icon.
+- WhatsApp status per lead: `crm_leads.details.wa_status` = yes / no (no migration). `POST crm/leads/:id/wa-status {status, call?: answered|no_answer}` (activity kind `note`). Lead list returns `wa_status` (WhatsApp-source leads count as yes) and `wa_number`; filters `?wa=yes|no`.
+- There is no public way to know if a number has WhatsApp or to start a WhatsApp voice call directly from another app. So: **WhatsApp Call** (lead card, lead page "WA Call", Home quick action, More) opens the chat in WhatsApp (`whatsapp://send?phone=91…`, fallback wa.me); the person presses 📞 there. Back in the app a sheet asks: talked (→ normal "Call over" follow-up form) / not answered / not on WhatsApp → saved on the lead. **Check WhatsApp** (badge "WhatsApp ✓ / No WhatsApp / WhatsApp ?") does the same without a call.
+- Lead list `?stage=qualified|visits|negotiation|booked` (Lead Pipeline funnel rows open `SalesLeadList`). Everything on Sales Home / Reports is tappable (hero words, date, greeting, perf tiles, funnel, team rows, sources, project cards).
+- Attendance from Sales: green Attendance card on Sales Home (Punch → HRMS Home, calendar → Attendance tab), quick action, drawer, More, and tap on the name badge. `SalesApp(onHrmsTab: go)` in `shell.dart`.
+- Sales header uses the company logo `assets/logo.png` + "SHREE DESHIK / INFRA · SDI HRMS".

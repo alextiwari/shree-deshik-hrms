@@ -80,7 +80,7 @@ http.Client mockServer() {
   routes['/crm/insights'] = {'month': {'leads': 245, 'calls': 312, 'visits': 48, 'bookings': 12, 'value': 41500000}, 'trend': {'leads': 18, 'calls': 12, 'visits': 15, 'bookings': -8},
     'tasks': {'followups': 12, 'overdue': 3, 'callbacks': 5, 'visits': 4, 'total': 24}, 'overview': {'total': 1248, 'booked': 74, 'mine': 120},
     'weekly': [for (var w = 0; w < 5; w++) {'label': 'W${w + 1}', 'leads': 30 + w * 9, 'visits': 6 + w, 'bookings': 1 + w % 3}], 'conversion_pct': 6.2, 'avg_closing_days': 21};
-  routes['/crm/leads'] = [for (final (i, n) in [('Rahul Sharma', 'very_interested'), ('Priya Patel', 'warm'), ('Amit Desai', 'new'), ('Neha Joshi', 'cold')].indexed) {'id': i + 1, 'name': n.$1, 'phone': '98250${i}1234', 'project': i.isEven ? 'Ayodhya Villa' : 'Divine Enclave', 'status': n.$2, 'created_at': iso(today)}];
+  routes['/crm/leads'] = [for (final (i, n) in [('Rahul Sharma', 'very_interested'), ('Priya Patel', 'warm'), ('Amit Desai', 'new'), ('Neha Joshi', 'cold')].indexed) {'id': i + 1, 'name': n.$1, 'phone': '98250${i}1234', 'project': i.isEven ? 'Ayodhya Villa' : 'Divine Enclave', 'status': n.$2, 'created_at': iso(today), 'wa_status': i == 0 || i == 1 ? 'yes' : i == 3 ? 'no' : null}];
   return MockClient((req) async {
     if (req.url.path.endsWith('/auth/me')) { final m = Map<String, dynamic>.from(routes['/auth/me']); m['permissions'] = mePerms; return http.Response(jsonEncode(m), 200, headers: {'content-type': 'application/json; charset=utf-8'}); }
     final key = req.url.path.replaceFirst('/api', '') + (req.url.query.isEmpty ? '' : '?${req.url.query}');

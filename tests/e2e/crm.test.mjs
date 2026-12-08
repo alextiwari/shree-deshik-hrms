@@ -132,6 +132,24 @@ test('leads arrive by themselves: website form (JSON + HTML page), WhatsApp & Fa
   assert.equal((await api('ravi', 'POST', '/crm/leads/import', f)).status, 403);
 });
 
+test('WhatsApp on a number: mark yes / no, WhatsApp call logged, list shows it; pipeline stage filter', async () => {
+  const L = ok(await api('admin', 'POST', '/crm/leads', { name: 'WA Check', phone: ph(40), source: 'Website' }));
+  let row = ok(await api('admin', 'GET', `/crm/leads?q=${ph(40)}`))[0]; assert.equal(row.wa_status, null, 'unknown at first');
+  assert.equal((await api('admin', 'POST', `/crm/leads/${L.id}/wa-status`, {})).status, 400);
+  ok(await api('admin', 'POST', `/crm/leads/${L.id}/wa-status`, { status: 'no' }));
+  row = ok(await api('admin', 'GET', `/crm/leads?q=${ph(40)}`))[0]; assert.equal(row.wa_status, 'no');
+  assert.ok(ok(await api('admin', 'GET', '/crm/leads?wa=no')).some(x => x.id === L.id));
+  ok(await api('admin', 'POST', `/crm/leads/${L.id}/wa-status`, { status: 'yes', call: 'answered' }));
+  const d = ok(await api('admin', 'GET', `/crm/leads/${L.id}`)); assert.equal(d.details.wa_status, 'yes');
+  assert.ok(d.history.some(h => /WhatsApp call – talked/.test(h.text)));
+  assert.ok(ok(await api('admin', 'GET', '/crm/leads?wa=yes')).some(x => x.id === L.id));
+  // leads that came from WhatsApp count as "has WhatsApp"
+  const W = ok(await api('admin', 'GET', `/crm/leads?q=${ph(20)}`))[0]; if (W) assert.equal(W.wa_status, 'yes');
+  // stage filter: a fresh lead is not "qualified"; booked stage only has booked leads
+  assert.ok(!ok(await api('admin', 'GET', '/crm/leads?stage=qualified')).some(x => x.id === L.id));
+  assert.ok(ok(await api('admin', 'GET', '/crm/leads?stage=booked')).every(x => x.status === 'booked'));
+});
+
 test('removing extra roles takes CRM away again', async () => {
   ok(await api('admin', 'PUT', `/users/${U.ravi}/extra-roles`, { role_keys: [] }));
   assert.equal((await api('ravi', 'GET', '/crm/leads')).status, 403);

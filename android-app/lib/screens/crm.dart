@@ -29,9 +29,88 @@ Widget scoreChip(dynamic v) { final n = (v is num) ? v.toInt() : int.tryParse('$
 String crs(dynamic v) { final x = num.tryParse('${v ?? 0}') ?? 0; if (x >= 10000000) return '₹${(x / 10000000).toStringAsFixed(2)} Cr'; if (x >= 100000) return '₹${(x / 100000).toStringAsFixed(1)} L'; return inr(x); }
 String dts(dynamic d) => d == null ? '—' : DateFormat('d MMM, hh:mm a').format(DateTime.parse('$d').toLocal());
 Future<void> callNo(String p) async { try { await launchUrl(Uri.parse('tel:+91$p')); } catch (_) {} }
-/// WhatsApp-style mark (round chat bubble with a phone inside) – Flutter has no built-in WhatsApp icon.
-Widget waIcon({double size = 22, Color color = Colors.white}) => SizedBox(width: size, height: size, child: Stack(alignment: Alignment.center, children: [
-  Transform.flip(flipX: true, child: Icon(Icons.mode_comment_outlined, size: size, color: color)), Padding(padding: EdgeInsets.only(bottom: size * .1), child: Icon(Icons.call, size: size * .42, color: color))]));
+/// WhatsApp mark (glyph cut from the owner's social-icon set, assets/social/) – tinted with [color].
+Widget waIcon({double size = 22, Color color = Colors.white}) => Image.asset('assets/social/whatsapp_glyph.png', width: size, height: size, color: color, filterQuality: FilterQuality.medium,
+  errorBuilder: (_, __, ___) => Icon(Icons.chat, size: size, color: color));
+/// Full-colour WhatsApp app icon.
+Widget waLogo({double size = 26}) => Image.asset('assets/social/whatsapp.png', width: size, height: size, filterQuality: FilterQuality.medium, errorBuilder: (_, __, ___) => waIcon(size: size, color: const Color(0xFF25D366)));
+const kWaGreen = Color(0xFF25D366);
+
+/// 10-digit number to use on WhatsApp (separate WhatsApp number from the lead form, else the mobile).
+String waNumber(Map l) { final d = l['details'] is Map ? l['details'] as Map : const {}; final w = '${l['wa_number'] ?? d['whatsapp'] ?? ''}'.replaceAll(RegExp(r'\D'), '');
+  final x = w.length >= 10 ? w : '${l['phone'] ?? ''}'.replaceAll(RegExp(r'\D'), ''); return x.length > 10 ? x.substring(x.length - 10) : x; }
+/// 'yes' = WhatsApp is on this number, 'no' = not on WhatsApp, null = not checked yet.
+String? waStatus(Map l) { final d = l['details'] is Map ? l['details'] as Map : const {}; final s = '${l['wa_status'] ?? d['wa_status'] ?? ''}';
+  if (s == 'yes' || s == 'no') return s; return '${l['source'] ?? ''}'.toLowerCase().contains('whatsapp') ? 'yes' : null; }
+/// Small badge: "WhatsApp ✓" / "No WhatsApp" / "WhatsApp ?" – tap to check / change.
+Widget waBadge(BuildContext c, Map l, {VoidCallback? changed, bool dark = false}) { final s = waStatus(l);
+  final col = s == 'yes' ? kWaGreen : s == 'no' ? const Color(0xFFE5484D) : (dark ? Colors.white54 : Colors.blueGrey);
+  return InkWell(borderRadius: BorderRadius.circular(10), onTap: () async { if (await waCheck(c, l) == true) changed?.call(); },
+    child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), decoration: BoxDecoration(color: col.withValues(alpha: .15), borderRadius: BorderRadius.circular(10), border: Border.all(color: col.withValues(alpha: .7))),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [s == 'no' ? Icon(Icons.block, size: 12, color: col) : waIcon(size: 13, color: col), const SizedBox(width: 3),
+        Text(s == 'yes' ? '${L.t('WhatsApp')} ✓' : s == 'no' ? L.t('No WhatsApp') : '${L.t('WhatsApp')} ?', style: TextStyle(color: col, fontSize: 10.5, fontWeight: FontWeight.w800))]))); }
+
+/// Opens WhatsApp for this number and waits until the person comes back to the app. false = WhatsApp could not be opened.
+Future<bool> _openWaAndWait(String wn) async {
+  var left = false; final back = Completer<void>();
+  final lis = AppLifecycleListener(onHide: () => left = true, onPause: () => left = true, onResume: () { if (left && !back.isCompleted) back.complete(); });
+  var opened = false;
+  try { opened = await launchUrl(Uri.parse('whatsapp://send?phone=91$wn'), mode: LaunchMode.externalApplication); } catch (_) {}
+  if (!opened) { try { opened = await launchUrl(Uri.parse('https://wa.me/91$wn'), mode: LaunchMode.externalApplication); } catch (_) {} }
+  if (!opened) { lis.dispose(); return false; }
+  unawaited(Future.delayed(const Duration(seconds: 6), () { if (!left && !back.isCompleted) back.complete(); }));
+  await back.future.timeout(const Duration(hours: 2), onTimeout: () {});
+  lis.dispose(); return left;
+}
+Future<bool> _saveWa(BuildContext c, Map l, String status, {String? call}) async {
+  try { await Api.I.post('/crm/leads/${l['id']}/wa-status', {'status': status, if (call != null) 'call': call}); l['wa_status'] = status; return true; }
+  catch (e) { if (c.mounted) toast(c, e.toString(), error: true); return false; }
+}
+
+/// Check if this number has WhatsApp: opens WhatsApp; when the person comes back, asks what WhatsApp showed and saves it on the lead.
+Future<bool?> waCheck(BuildContext c, Map l) async {
+  final wn = waNumber(l); if (wn.length != 10) { toast(c, L.t('Mobile number is not complete'), error: true); return null; }
+  final go = await showModalBottomSheet<bool>(context: c, builder: (s) => SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(18, 14, 18, 14), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    Row(children: [waLogo(size: 34), const SizedBox(width: 10), Expanded(child: Text('${L.t('Check WhatsApp')} · +91 $wn', style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)))]),
+    const SizedBox(height: 10), Text(L.t('WhatsApp will open. If it says "not on WhatsApp", come back and press No. If the chat opens, press Yes.'), style: const TextStyle(fontSize: 13.5)),
+    const SizedBox(height: 14), FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: kWaGreen, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 13)), onPressed: () => Navigator.pop(s, true), icon: waIcon(size: 20), label: Text(L.t('Open WhatsApp'))),
+    if (waStatus(l) != null) TextButton(onPressed: () => Navigator.pop(s, false), child: Text(L.t('Change without opening')))]))));
+  if (go == null || !c.mounted) return null;
+  if (go && !await _openWaAndWait(wn)) { if (c.mounted) toast(c, L.t('WhatsApp is not installed on this phone'), error: true); return null; }
+  if (!c.mounted) return null;
+  final ans = await _askWa(c, l, call: false); if (ans == null || !c.mounted) return null;
+  final ok = await _saveWa(c, l, ans); if (ok && c.mounted) toast(c, ans == 'yes' ? L.t('Saved: WhatsApp is on this number ✓') : L.t('Saved: no WhatsApp on this number'));
+  return ok;
+}
+Future<String?> _askWa(BuildContext c, Map l, {required bool call}) => showModalBottomSheet<String>(context: c, isDismissible: true, builder: (s) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+  Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 6), child: Row(children: [waLogo(size: 30), const SizedBox(width: 10), Expanded(child: Text(call ? '${L.t('WhatsApp call')} · ${l['name']}' : '${L.t('Is WhatsApp on this number?')} · ${l['name']}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))])),
+  if (call) ...[
+    ListTile(leading: const Icon(Icons.call, color: kWaGreen), title: Text(L.t('Call done – talked')), onTap: () => Navigator.pop(s, 'answered')),
+    ListTile(leading: const Icon(Icons.phone_missed, color: Colors.orange), title: Text(L.t('WhatsApp is there – call not answered')), onTap: () => Navigator.pop(s, 'no_answer')),
+  ] else ListTile(leading: const Icon(Icons.check_circle, color: kWaGreen), title: Text(L.t('Yes – WhatsApp is on this number')), onTap: () => Navigator.pop(s, 'yes')),
+  ListTile(leading: const Icon(Icons.block, color: Color(0xFFE5484D)), title: Text(L.t('No – this number is not on WhatsApp')), onTap: () => Navigator.pop(s, 'no')),
+  ListTile(leading: const Icon(Icons.close), title: Text(L.t('Skip')), onTap: () => Navigator.pop(s))])));
+
+/// WhatsApp CALL: opens this number in WhatsApp (tap 📞 at the top there). When the person comes back:
+/// talked → the normal "Call over" follow-up form; not answered / no WhatsApp → saved on the lead.
+Future<bool?> waCall(BuildContext c, Map l) async {
+  final wn = waNumber(l); if (wn.length != 10) { toast(c, L.t('Mobile number is not complete'), error: true); return null; }
+  if (waStatus(l) == 'no') {
+    final again = await showDialog<bool>(context: c, builder: (s) => AlertDialog(title: Text(L.t('No WhatsApp on this number')), content: Text(L.t('Last time it was marked: this number is not on WhatsApp. Try again?')),
+      actions: [TextButton(onPressed: () => Navigator.pop(s, false), child: Text(L.t('Normal call'))), FilledButton(onPressed: () => Navigator.pop(s, true), child: Text(L.t('Try WhatsApp')))]));
+    if (again == null || !c.mounted) return null;
+    if (!again) return callAndFollowUp(c, l);
+  }
+  toast(c, L.t('WhatsApp opens – press 📞 at the top for a voice call'));
+  final t0 = DateTime.now();
+  if (!await _openWaAndWait(wn)) { if (c.mounted) toast(c, L.t('WhatsApp is not installed on this phone'), error: true); return null; }
+  if (!c.mounted) return null;
+  final ans = await _askWa(c, l, call: true); if (ans == null || !c.mounted) return null;
+  if (ans == 'no') { final ok = await _saveWa(c, l, 'no'); if (ok && c.mounted) toast(c, L.t('Saved: no WhatsApp on this number')); return ok; }
+  final ok = await _saveWa(c, l, 'yes', call: ans); if (!c.mounted) return ok;
+  if (ans == 'answered') { final r = await afterCallSheet(c, l, DateTime.now().difference(t0).inSeconds); return r ?? ok; }
+  return ok;
+}
 Future<void> waNo(String p, [String text = '']) async { try { await launchUrl(Uri.parse('https://wa.me/${p.isEmpty ? '' : '91$p'}${text.isEmpty ? '' : '?text=${Uri.encodeComponent(text)}'}'), mode: LaunchMode.externalApplication); } catch (_) {} }
 Future<T?> open<T>(BuildContext c, Widget w) => Navigator.push<T>(c, MaterialPageRoute(builder: (_) => w));
 const _budgets = {1000000: '10 Lacs', 2000000: '20 Lacs', 3000000: '30 Lacs', 4000000: '40 Lacs', 5000000: '50 Lacs', 7500000: '75 Lacs', 10000000: '1 Cr+'};
@@ -235,8 +314,9 @@ class _LeadS extends State<LeadPage> {
             const SizedBox(height: 2),
             Row(children: [Text('${L.t('Lead')} #${l['id']}', style: TextStyle(color: muted, fontSize: 12.5)), const SizedBox(width: 6), Container(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1), decoration: BoxDecoration(border: Border.all(color: muted.withValues(alpha: .5)), borderRadius: BorderRadius.circular(8)), child: Text('${l['source'] ?? ''}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)))]),
             const SizedBox(height: 4),
-            Row(children: [InkWell(onTap: () async { if (await callAndFollowUp(c, l) == true) setState(() => k++); }, child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.call, color: Color(0xFF22B06B), size: 18), const SizedBox(width: 4), Text('${l['phone']}', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800))])),
-              const SizedBox(width: 6), InkWell(onTap: () => waShareSheet(c, l), child: waIcon(color: const Color(0xFF25D366), size: 22)), const SizedBox(width: 8),
+            Wrap(crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 4, children: [InkWell(onTap: () async { if (await callAndFollowUp(c, l) == true) setState(() => k++); }, child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.call, color: Color(0xFF22B06B), size: 18), const SizedBox(width: 4), Text('${l['phone']}', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800))])),
+              const SizedBox(width: 6), InkWell(onTap: () => waShareSheet(c, l), child: waIcon(color: const Color(0xFF25D366), size: 22)), const SizedBox(width: 6),
+              waBadge(c, l, changed: () => setState(() => k++)), const SizedBox(width: 6),
               Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: const Color(0xFF22B06B).withValues(alpha: .15), borderRadius: BorderRadius.circular(8)), child: Text('${L.t('Score')} $score', style: const TextStyle(color: Color(0xFF22B06B), fontWeight: FontWeight.w800, fontSize: 12)))]),
           ]))]),
         const SizedBox(height: 8), Divider(height: 1, color: muted.withValues(alpha: .2)),
@@ -247,6 +327,7 @@ class _LeadS extends State<LeadPage> {
         SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
           act2(const Icon(Icons.call), 'Call', () async { if (await callAndFollowUp(c, l) == true) setState(() => k++); }, bg: const Color(0xFF15803D), fg: Colors.white),
           act2(waIcon(size: 24), 'WhatsApp', () => waShareSheet(c, l), bg: const Color(0xFF16A34A), fg: Colors.white),
+          act2(Stack(clipBehavior: Clip.none, children: [waIcon(size: 24), const Positioned(right: -6, bottom: -4, child: Icon(Icons.call, size: 14, color: Colors.white))]), 'WA Call', () async { if (await waCall(c, l) == true) setState(() => k++); }, bg: const Color(0xFF0E7C3A), fg: Colors.white),
           act2(const Icon(Icons.edit_calendar_outlined), 'Follow-up', () async { if (await followUpSheet(c, l) == true) setState(() => k++); }),
           act2(const Icon(Icons.location_on_outlined), 'Site visit', () async { await open(c, VisitFormPage(lead: l)); setState(() => k++); }),
           act2(const Icon(Icons.history), '${L.t('History')} (${hist.length})', () => showModalBottomSheet(context: c, isScrollControlled: true, builder: (s) => DraggableScrollableSheet(expand: false, initialChildSize: .7, builder: (s, sc) => ListView(controller: sc, padding: const EdgeInsets.all(16), children: [Text(L.t('History'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)), const SizedBox(height: 8),
