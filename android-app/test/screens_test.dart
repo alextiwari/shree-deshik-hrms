@@ -94,7 +94,9 @@ Future<void> shot(WidgetTester t, Widget home, String name, {Brightness br = Bri
   await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); });
   for (final e in find.byType(Image).evaluate()) { final w = e.widget as Image; await t.runAsync(() => precacheImage(w.image, e)); }
   await t.pump(const Duration(milliseconds: 500)); await t.pump(const Duration(milliseconds: 500));
-  if (then != null) { await then(); await t.pump(const Duration(milliseconds: 600)); await t.pump(const Duration(milliseconds: 600)); }
+  if (then != null) { await then(); await t.pump(const Duration(milliseconds: 600));
+    for (final e in find.byType(Image).evaluate()) { final w = e.widget as Image; await t.runAsync(() => precacheImage(w.image, e)); }
+    await t.pump(const Duration(milliseconds: 600)); }
   await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/$name.png'));
   await t.pumpWidget(const SizedBox()); await t.pump(const Duration(seconds: 1));
 }
