@@ -58,11 +58,11 @@ export class ProfileChangesController implements OnModuleInit {
     if (!Object.keys(changes).length) throw new BadRequestException('Select at least one profile field to change');
     if (!String(b.reason ?? '').trim()) throw new BadRequestException('Please enter a reason for this change');
     if (changes.ifsc && !/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(changes.ifsc)) throw new BadRequestException('IFSC format is invalid');
-    if (changes.pan && !/^[A-Za-z]{5}\\d{4}[A-Za-z]$/.test(changes.pan)) throw new BadRequestException('PAN format is invalid');
-    if (changes.aadhaar && !/^\\d{12}$/.test(String(changes.aadhaar).replace(/\\s/g,''))) throw new BadRequestException('Aadhaar must be 12 digits');
+    if (changes.pan && !/^[A-Za-z]{5}\d{4}[A-Za-z]$/.test(changes.pan)) throw new BadRequestException('PAN format is invalid');
+    if (changes.aadhaar && !/^\d{12}$/.test(String(changes.aadhaar).replace(/\s/g,''))) throw new BadRequestException('Aadhaar must be 12 digits');
     if (changes.ifsc) changes.ifsc=changes.ifsc.toUpperCase();
     if (changes.pan) changes.pan=changes.pan.toUpperCase();
-    if (changes.aadhaar) changes.aadhaar=String(changes.aadhaar).replace(/\\s/g,'');
+    if (changes.aadhaar) changes.aadhaar=String(changes.aadhaar).replace(/\s/g,'');
     const result=await this.db.tx(async c=>{
       const r=(await c.query(`INSERT INTO employee_profile_change_requests(employee_id,changes_enc,changed_fields,reason)
         VALUES($1,$2,$3,$4) RETURNING id,status,submitted_at`,[eid,encrypt(JSON.stringify(changes)),Object.keys(changes),String(b.reason).trim().slice(0,1000)])).rows[0];
