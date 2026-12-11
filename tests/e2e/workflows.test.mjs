@@ -687,8 +687,8 @@ test('family & insurance: Excel import with preview, policy PDF matched, self ed
   k.addRow([3, `${first} X ${last}`.toUpperCase(), 'EMPLOYEE NAME', 'RELATION', null, 'AGE', null, 'AADHAR NO']);
   k.addRow([4, 'NOBODY UNKNOWNPERSON', 'NOBODY UNKNOWNPERSON', 'SELF', new Date('1990-01-01'), 36, null, '111122223333']);
   const r = wb.addWorksheet('Policy Register'); r.addRow(['DETAILED']); r.addRow([]);
-  r.addRow(['Policyholder', 'Policy No.', 'Plan', 'Cover Type', 'Start Date', 'End Date', 'Premium (₹)', 'Sum Insured', 'Insured Members', 'Nominee', 'Nominee Share', 'Pre-existing / Medical Declaration', 'Other Medical History', 'Source PDF']);
-  r.addRow([`${last} ${first}`, 'T9990001', 'Ultimate Care', 'Family Floater', new Date('2026-09-04'), new Date('2027-09-03'), 13131, 700000, '', 'Sita Test', 'Wife – 100%', 'Self: Diabetes', 'None declared', 'DOC-TEST-WA0099.pdf']);
+  r.addRow(['Policyholder', 'Policy No.', 'Plan', 'Cover Type', 'Start Date', 'End Date', 'Premium (₹)', 'Sum Insured', 'Insured Members', 'Nominee', 'Nominee Share', 'Pre-existing / Medical Declaration', 'Other Medical History', 'Source PDF', 'Insurer', 'Premium Due Date', 'Premium Paid Date', 'Premium Status', 'Insurance Contact Name', 'Insurance Contact Phone', 'Insurance Email', 'Payment Mode']);
+  r.addRow([`${last} ${first}`, 'T9990001', 'Ultimate Care', 'Family Floater', new Date('2026-09-04'), new Date('2027-09-03'), 13131, 700000, '', 'Sita Test', 'Wife – 100%', 'Self: Diabetes', 'None declared', 'DOC-TEST-WA0099.pdf', 'Care Health Insurance', new Date('2027-08-20'), new Date('2026-09-04'), 'paid', 'Policy Desk', '9876543210', 'support@care.example', 'Annual']);
   const m = wb.addWorksheet('Insured Members'); m.addRow(['X']); m.addRow([]);
   m.addRow(['Policy No.', 'Employee / Policyholder', 'Insured Member', 'Relationship', 'DOB', 'Age at Policy Issue', 'Medical Declaration']);
   m.addRow(['T9990001', `${last} ${first}`, `${first} ${last}`, 'Self', new Date('1992-03-04'), 34, 'Diabetes']); m.addRow(['T9990001', `${last} ${first}`, 'Sita Test', 'Spouse', new Date('1995-06-07'), 31, 'None']);
@@ -703,7 +703,7 @@ test('family & insurance: Excel import with preview, policy PDF matched, self ed
   const fd = new FormData(); fd.append('files', new Blob([pdf], { type: 'application/pdf' }), 'DOC-TEST-WA0099.pdf'); fd.append('files', new Blob([pdf], { type: 'application/pdf' }), 'random.pdf');
   const up = ok(await api('hr', 'POST', '/insurance-pdfs', fd)); assert.equal(up.find(u => u.file === 'DOC-TEST-WA0099.pdf').ok, true); assert.equal(up.find(u => u.file === 'random.pdf').ok, false);
   const fi = ok(await api('acc', 'GET', `/employees/${ravi.id}/family-insurance`));
-  assert.equal(fi.family[0].aadhaar, '432143214321', 'accountant sees full Aadhaar'); assert.equal(fi.policies[0].members.length, 2); assert.ok(fi.policies[0].file_id); assert.match(fi.policies[0].medical_notes, /Diabetes/);
+  assert.equal(fi.family[0].aadhaar, '432143214321', 'accountant sees full Aadhaar'); assert.equal(fi.policies[0].members.length, 2); assert.ok(fi.policies[0].file_id); assert.match(fi.policies[0].medical_notes, /Diabetes/); assert.equal(String(fi.policies[0].premium_due_date).slice(0,10), '2027-08-20'); assert.equal(fi.policies[0].premium_status, 'paid'); assert.equal(fi.policies[0].insurer_contact_name, 'Policy Desk');
   const mine = ok(await api('ravi', 'GET', '/me/family-insurance')); assert.match(mine.family[0].aadhaar, /•+4321$/); assert.match(mine.policies[0].medical_notes, /Diabetes/, 'own record visible');
   const docs = ok(await api('admin', 'GET', `/employees/${ravi.id}`)); assert.equal(docs.aadhaar, '123412341234'); assert.equal(String(docs.date_of_birth).slice(0, 10), '1992-03-04');
   // employee edits own family + bank; HR / accountant are told
@@ -711,8 +711,11 @@ test('family & insurance: Excel import with preview, policy PDF matched, self ed
   assert.equal((await api('ravi', 'POST', '/me/family', { name: 'bad', relation: 'son', aadhaar: '123' })).status, 400);
   ok(await api('ravi', 'DELETE', `/me/family/${fam.id}`));
   assert.equal((await api('ravi', 'PATCH', '/me/profile', { ifsc: 'bad' })).status, 400);
-  ok(await api('ravi', 'PATCH', '/me/profile', { bank_name: 'SBI', ifsc: 'sbin0001234', bank_account: '000111222333', phone: '98765 43210', email: 'ravi.new@example.com' }));
-  assert.ok(ok(await api('acc', 'GET', '/me/notifications')).some(n => /bank/i.test(n.body)), 'accountant told about bank change');
+  ok(await api('ravi', 'PATCH', '/me/profile', { phone: '98765 43210', email: 'ravi.new@example.com' }));
+  const bankReq = ok(await api('ravi', 'POST', '/me/profile-change-requests', { bank_name: 'SBI', ifsc: 'SBIN0001234', bank_account: '000111222333', reason: 'Bank account update' }));
+  const bankTask = ok(await api('hr', 'GET', '/approvals/inbox?status=pending')).find(x => x.request_type === 'profile_change' && x.request_id === bankReq.id);
+  assert.ok(bankTask, 'bank changes go through HR approval');
+  ok(await api('hr', 'POST', `/approvals/${bankTask.id}/decide`, { decision: 'approve', comment: 'Verified' }));
   // login by mobile, name, nickname
   ok(await api(null, 'POST', '/auth/login', { email: '9876543210', password: PW }), 'login by mobile');
   ok(await api(null, 'POST', '/auth/login', { email: `${first} ${last}`, password: PW }), 'login by full name');
