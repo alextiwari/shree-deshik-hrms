@@ -6,7 +6,8 @@ import { Audit } from './core/audit';
 import { Files } from './core/files';
 import { Live, Notify } from './core/notify';
 import { Approvals } from './core/approvals';
-import { ErrorFilter } from './core/errors';
+import { ErrorFilter, ErrorTracker } from './core/errors';
+import { SystemErrorsController } from './modules/system-errors';
 import { Calc } from './modules/calc';
 import { AuthController } from './modules/auth';
 import { MastersController } from './modules/masters';
@@ -42,7 +43,7 @@ import { CrmPlanController, WaKitController } from './modules/crm-plan';
 import { ShreeAi, ShreeAiController } from './modules/shree-ai';
 
 @Module({
-  controllers: [AuthController, MastersController, EmployeesController, AttendanceController, LeaveController, LeaveReportsController, PayrollController, ExpensesController, AssetsController, StudioController, WorkController, DashboardController, WhatsAppController, MaterialsController, UpdatesController, SecurityController, TasksController, TeamController, FrontDeskController, AssistantController, SelfServiceController, OperationsController, PeopleController, CrmController, CrmPublicController, CrmPostSalesController, PortalController, CrmPlanController, WaKitController, CrmBookingImportController, CrmClientsController, CrmChargesController, LoanController, ShreeAiController],
-  providers: [LoanCore, LoanDaily, ShreeAi, Db, Audit, Files, Live, Notify, Approvals, Calc, LeaveEngine, WhatsAppReport, CrmCore, CrmDaily, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ErrorFilter }],
+  controllers: [AuthController, MastersController, EmployeesController, AttendanceController, LeaveController, LeaveReportsController, PayrollController, ExpensesController, AssetsController, StudioController, WorkController, DashboardController, WhatsAppController, MaterialsController, UpdatesController, SecurityController, TasksController, TeamController, FrontDeskController, AssistantController, SelfServiceController, OperationsController, PeopleController, CrmController, CrmPublicController, CrmPostSalesController, PortalController, CrmPlanController, WaKitController, CrmBookingImportController, CrmClientsController, CrmChargesController, LoanController, ShreeAiController, SystemErrorsController],
+  providers: [ErrorTracker, LoanCore, LoanDaily, ShreeAi, Db, Audit, Files, Live, Notify, Approvals, Calc, LeaveEngine, WhatsAppReport, CrmCore, CrmDaily, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ErrorFilter }],
 })
 export class AppModule {}

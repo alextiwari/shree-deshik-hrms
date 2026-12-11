@@ -9,6 +9,7 @@ import { config } from './core/config';
 import { migrate } from './db/migrate';
 import { Db } from './core/db';
 import { syncSystemRoles } from './modules/auth';
+import { ErrorTracker } from './core/errors';
 
 async function bootstrap() {
   await migrate();
@@ -27,6 +28,9 @@ async function bootstrap() {
   // Public downloads (e.g. the Android APK) at https://<domain>/download/<file>; files live in <storage>/public
   const pub = path.join(config.storageDir, 'public'); fs.mkdirSync(pub, { recursive: true });
   app.useStaticAssets(pub, { prefix: '/download/', index: false, setHeaders: (res: any, f: string) => { if (f.endsWith('.apk')) { res.setHeader('Content-Type', 'application/vnd.android.package-archive'); res.setHeader('Content-Disposition', 'attachment; filename="SDI-Employee.apk"'); } } });
+  // Errors outside a request (timers, daily jobs) are logged and alerted too; the server keeps running.
+  const tracker = app.get(ErrorTracker);
+  process.on('unhandledRejection', (e: any) => { console.error('Unhandled rejection', e); void tracker.record({ source: 'process', message: e?.message ?? String(e), stack: e?.stack }); });
   await app.listen(config.port, '0.0.0.0');
   console.log(`SDI HRMS API listening on :${config.port}`);
 }

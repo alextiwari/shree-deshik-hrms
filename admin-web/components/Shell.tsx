@@ -23,7 +23,7 @@ const NAV: [string, Item[]][] = [
   ['Construction', [{ href: '/projects/', label: 'Projects', icon: I.Building2, perm: ['org.manage', 'employees.read'] }, { href: '/sites/', label: 'Sites & Geofences', icon: I.MapPin, perm: ['org.manage', 'employees.read'] }, { href: '/materials/', label: 'Material Stock', icon: I.Boxes, perm: ['materials.read'] }, { href: '/operations/', label: 'Purchase & Site ops', icon: I.Truck, perm: ['materials.read', 'purchase.manage', 'tasks.manage'] }, { href: '/assets/', label: 'Asset Inventory', icon: I.Laptop, perm: ['assets.manage'] }]],
   ['Home loans', [{ href: '/loan/', label: 'Loan dashboard', icon: I.Landmark, perm: ['loan.manage', 'loan.work', 'loan.view'] }, { href: '/loan/files/', label: 'Loan files (unit-wise)', icon: I.FolderKanban, perm: ['loan.manage', 'loan.work', 'loan.view'] }, { href: '/loan/reports/', label: 'Agent daily reports', icon: I.ClipboardList, perm: ['loan.manage', 'loan.work', 'loan.view'] }, { href: '/loan/agents/', label: 'Loan agents & commission', icon: I.UserCog, perm: ['loan.manage', 'loan.view'] }]],
   ['My account', [{ href: '/portal/', label: 'My portal', icon: I.Home, roles: ['channel_partner', 'customer'] }, { href: '/loan/my/', label: 'My loan files', icon: I.FolderKanban, roles: ['loan_agent'] }]],
-  ['Administration', [{ href: '/reports/', label: 'Reports & Analytics', icon: I.BarChart3, perm: ['reports.read'] }, { href: '/users/', label: 'Users, Roles & Permissions', icon: I.ShieldCheck, perm: ['roles.manage', 'audit.read'] }, { href: '/settings/', label: 'System Settings', icon: I.Settings, perm: ['settings.manage', 'workflows.manage'] }, { href: '/audit/', label: 'Audit Logs', icon: I.ScrollText, perm: ['audit.read'] }, { href: '/branding/', label: 'Branding & Themes', icon: I.Palette, perm: ['branding.manage'] }, { href: '/audio/', label: 'Voice & Ringtone Studio', icon: I.Music, perm: ['audio.manage'] }]],
+  ['Administration', [{ href: '/reports/', label: 'Reports & Analytics', icon: I.BarChart3, perm: ['reports.read'] }, { href: '/users/', label: 'Users, Roles & Permissions', icon: I.ShieldCheck, perm: ['roles.manage', 'audit.read'] }, { href: '/settings/', label: 'System Settings', icon: I.Settings, perm: ['settings.manage', 'workflows.manage'] }, { href: '/audit/', label: 'Audit Logs', icon: I.ScrollText, perm: ['audit.read'] }, { href: '/errors/', label: 'System Errors', icon: I.AlertTriangle, perm: ['settings.manage'] }, { href: '/branding/', label: 'Branding & Themes', icon: I.Palette, perm: ['branding.manage'] }, { href: '/audio/', label: 'Voice & Ringtone Studio', icon: I.Music, perm: ['audio.manage'] }]],
 ];
 
 const ALL_HREFS = NAV.flatMap(([, items]) => items.map(i => i.href));
@@ -33,6 +33,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const [notes, setNotes] = useState<any[]>([]); const [open, setOpen] = useState(false); const [pwOpen, setPwOpen] = useState(false); const [pending, setPending] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
   useEffect(() => { startTranslator(); }, []);
+  // Report website crashes to Administration → System Errors (at most 10 per page visit)
+  useEffect(() => {
+    let sent = 0; const seen = new Set<string>();
+    const report = (message: string, stack?: string) => { if (!message || sent >= 10 || seen.has(message)) return; seen.add(message); sent++; post('/system/errors/client', { message, stack, page: location.pathname }).catch(() => {}); };
+    const onErr = (e: ErrorEvent) => report(e.message, e.error?.stack);
+    const onRej = (e: PromiseRejectionEvent) => { const r: any = e.reason; if (r?.status) return; report(r?.message ?? String(r), r?.stack); };
+    window.addEventListener('error', onErr); window.addEventListener('unhandledrejection', onRej);
+    return () => { window.removeEventListener('error', onErr); window.removeEventListener('unhandledrejection', onRej); };
+  }, []);
   const [ver, setVer] = useState<string | null>(null);
   useEffect(() => { get('/public/server-version').then(v => setVer(v?.version ?? (v?.commit ? v.commit : null))).catch(() => {}); }, []);
   useEffect(() => { try { setCollapsed(localStorage.getItem('sdi.menu') === 'mini'); } catch {} }, []);

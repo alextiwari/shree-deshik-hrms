@@ -137,10 +137,14 @@ test('attendance correction request → manager approval updates attendance', as
 
 // ---------------------------------------------------------------- Leave & approvals
 test('multi-level sequential leave approval, balance, attendance calendar, notifications', async () => {
+  // two working days in the last week (Casual Leave can be applied at most 7 days after the date) – not tied to a fixed date
+  const ist = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); const shift = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  let d1 = shift(ist, -5); while ([0, 6].includes(new Date(d1 + 'T00:00:00Z').getUTCDay()) || new Date(shift(d1, 1) + 'T00:00:00Z').getUTCDay() === 0 || d1.slice(5) === '12-24' || d1.slice(5) === '12-25') d1 = shift(d1, 1);
+  const d2 = shift(d1, 1);
   const bal0 = ok(await api('ravi', 'GET', '/me/leave/balances')).find(b => b.code === 'CL');
-  const l = ok(await api('ravi', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal0.leave_type_id, from_date: '2026-12-02', to_date: '2026-12-03', reason: 'Family function', is_emergency: true }));
+  const l = ok(await api('ravi', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal0.leave_type_id, from_date: d1, to_date: d2, reason: 'Family function', is_emergency: true }));
   assert.equal(l.days, 2); assert.equal(l.workflow.mode, 'sequential');
-  assert.equal((await api('ravi', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal0.leave_type_id, from_date: '2026-12-03', to_date: '2026-12-03', reason: 'x', is_emergency: true })).status, 409, 'overlap blocked');
+  assert.equal((await api('ravi', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal0.leave_type_id, from_date: d2, to_date: d2, reason: 'x', is_emergency: true })).status, 409, 'overlap blocked');
   assert.ok(!ok(await api('hr', 'GET', '/approvals/inbox')).some(t => t.request_type === 'leave' && t.request_id === l.id), 'HR waits for level 1');
   // Ravi is a Site Supervisor → policy §7: Project Manager first, then HR
   const t1 = ok(await api('pm', 'GET', '/approvals/inbox')).find(t => t.request_type === 'leave' && t.request_id === l.id);
@@ -151,7 +155,7 @@ test('multi-level sequential leave approval, balance, attendance calendar, notif
   const t2 = ok(await api('hr', 'GET', '/approvals/inbox')).find(t => t.request_type === 'leave' && t.request_id === l.id); assert.ok(t2, 'HR gets level 2');
   const res = ok(await api('hr', 'POST', `/approvals/${t2.id}/decide`, { decision: 'approve', comment: 'Approved' })); assert.equal(res.final_status, 'approved');
   const bal1 = ok(await api('ravi', 'GET', '/me/leave/balances')).find(b => b.code === 'CL'); assert.equal(bal1.used - bal0.used, 2);
-  const cal = ok(await api('ravi', 'GET', '/me/attendance?period=2026-12')); assert.equal(cal.days.find(d => d.date === '2026-12-02').status, 'on_leave', 'approved leave shown on calendar, not absent');
+  const cal = ok(await api('ravi', 'GET', `/me/attendance?period=${d1.slice(0, 7)}`)); assert.equal(cal.days.find(d => d.date === d1).status, 'on_leave', 'approved leave shown on calendar, not absent');
   const notes = ok(await api('ravi', 'GET', '/me/notifications')); assert.ok(notes.some(n => n.title.includes('APPROVED')));
 });
 

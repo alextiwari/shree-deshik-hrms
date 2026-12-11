@@ -34,7 +34,7 @@ So after every finished change tell Alex: *"Website par Settings → Updates →
 
 ## 3. Rules for changing code
 
-- **Never edit an existing migration.** Add a new file with the next number (latest: `019_crm_project_plans.sql`). Migrations must be safe to run on the live data (use `IF NOT EXISTS`, `ON CONFLICT`, guarded UPDATEs).
+- **Never edit an existing migration.** Add a new file with the next number (latest: `027_error_log.sql`). Migrations must be safe to run on the live data (use `IF NOT EXISTS`, `ON CONFLICT`, guarded UPDATEs).
 - System roles are refilled from `shared/src/index.ts` only when a role's permissions are empty; migrations that add permissions must use `WHERE cardinality(permissions) > 0`.
 - Effective permissions = role ∪ user grants − user revokes. Check permissions on the **server** for every endpoint (`@Perm(...)`, `scopeFilter`). The app/website only hides buttons.
 - Add or extend an e2e test for every feature (`tests/e2e/workflows.test.mjs`, `zz-leave-management.test.mjs`). `npm run test:e2e` must stay green. Local run: start Postgres, `node backend/dist/cli/seed-demo.js` (DEMO_PASSWORD), start `node backend/dist/main.js`, then `npm run test:e2e`.
@@ -149,3 +149,10 @@ Android screens: `android-app/lib/screens/` (`home.dart` punch flow, `shree.dart
 - Site visits: Today / Upcoming / Completed, GPS Check-in (`POST crm/visits/:id/checkin`, migration 026), then outcome update.
 - Projects: cover + logo per project; camera button (crm.inventory.manage) uploads logo / project photo. Website: Projects & inventory → Projects & units setup → logo / cover.
 - Reports: Sales (weekly bars + bookings line), Team, Projects, Activity (pipeline, conversion %, average closing days) from `GET crm/insights`.
+
+## System Errors + alerts (migration 027)
+- Every unexpected server error (HTTP 500), website crash (Shell.tsx reports `window` errors to POST `system/errors/client`, max 10 per page visit) and unhandled promise rejection in the server process goes to `error_log` via `ErrorTracker` (`core/errors.ts`). Grouped by fingerprint (source + method + path with ids → `:id` + message without numbers + first own stack line); message/stack masked with `core/redact.ts` (same masking as Shree AI).
+- Super Admin + Admin get an in-app notification (category `system_error`) at most once per hour per error. Marked fixed → reopens (and alerts again) if it happens again.
+- Website: Administration → **System Errors** (`/errors/`, perm `settings.manage`): open / fixed / all, details with stack, Mark fixed, Mark all fixed, Super Admin "Send test alert" (POST `system/errors/test` throws on purpose).
+- Test: `tests/e2e/system-errors.test.mjs`.
+- e2e tests must not use fixed calendar dates for rules with time windows (CL backdating 7 days, comp-off claim 30 days, next year's balance): use dates relative to today, as in `workflows.test.mjs` (leave approval) and `zz-leave-management.test.mjs` (`inYear`, comp-off).
