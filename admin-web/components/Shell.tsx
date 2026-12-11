@@ -9,6 +9,7 @@ import { useApp } from '@/lib/ctx';
 import { LeaveNewsWatcher } from '@/components/Leave';
 import { get, post, fmtDT, apiBase } from '@/lib/api';
 import { Modal, ErrorBox, useToast } from './ui';
+import { AskClaude } from './AskClaude';
 
 type Item = { href: string; label: string; icon: any; perm?: string[]; roles?: string[] };
 const OUTSIDE = ['channel_partner', 'customer', 'loan_agent'];
@@ -72,6 +73,7 @@ export function Shell({ children }: { children: ReactNode }) {
             {notes.length === 0 ? <div className="empty">No notifications</div> : notes.slice(0, 30).map(n => <div key={n.id} style={{ padding: '10px 16px', borderBottom: '1px solid var(--c-border)', background: n.is_read ? undefined : 'var(--tint)' }}><b style={{ fontSize: 13 }}>{n.title}</b><div className="small muted">{n.body}</div><div className="small muted">{fmtDT(n.created_at)}</div></div>)}
           </div>}</div>
         <div className="userchip"><div className="avatar">{name.split(' ').map(s => s[0]).slice(0, 2).join('')}</div><div><b style={{ fontSize: 13 }}>{name}</b><small>{OUTSIDE.includes(me.role) ? ((me as any).login_phone ?? me.role.replace('_', ' ')) : [me.role, ...((me as any).extra_roles ?? [])].map((r: string) => r.replace(/_/g, ' ')).join(' + ')}</small></div></div>
+        {can('settings.manage') && <AskClaude />}
         <button className="iconbtn" title="Change password" onClick={() => setPwOpen(true)}><I.KeyRound size={16} /></button>
         <button className="iconbtn" title="Log out" onClick={logout}><I.LogOut size={16} /></button>
       </header>

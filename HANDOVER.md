@@ -157,3 +157,7 @@ Android screens: `android-app/lib/screens/` (`home.dart` punch flow, `shree.dart
 - Website: Administration → **System Errors** (`/errors/`, perm `settings.manage`): open / fixed / all, details with stack, Mark fixed, Mark all fixed, Super Admin "Send test alert" (POST `system/errors/test` throws on purpose).
 - Test: `tests/e2e/system-errors.test.mjs`.
 - e2e tests must not use fixed calendar dates for rules with time windows (CL backdating 7 days, comp-off claim 30 days, next year's balance): use dates relative to today, as in `workflows.test.mjs` (leave approval) and `zz-leave-management.test.mjs` (`inYear`, comp-off).
+
+## Ask Claude (free) – Admin / Super Admin
+- Top bar button **Ask Claude** (perm `settings.manage`, `components/AskClaude.tsx`): the Admin types a question → website gets GET `help/claude-context` (`modules/help.ts`: app guide `modules/help-guide.ts` + live status: versions, last update result, up to 8 open System Errors, already masked) → copies guide + question to the clipboard and opens `https://claude.ai/new?q=…` in a new tab. No AI API is called by the server and nothing is paid (owner chose the free option). If the link is too long only the question is filled and the full text is pasted with Ctrl+V.
+- Keep `help-guide.ts` up to date when menus, rules or "not built yet" items change. Never put personal data in it.

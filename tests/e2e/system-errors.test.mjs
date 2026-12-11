@@ -58,3 +58,13 @@ test('system errors: test error is logged once, admin alerted once per hour, mas
   const all = ok(await api('admin', 'POST', '/system/errors/resolve-all')); assert.ok(all.count >= 2);
   assert.equal(ok(await api('admin', 'GET', '/system/errors')).open, 0);
 });
+
+test('Ask Claude (free): app guide + live status for admins only, no personal data', async () => {
+  assert.equal((await api('ravi', 'GET', '/help/claude-context')).status, 403);
+  ok(await api('ravi', 'POST', '/system/errors/client', { message: 'Help test crash for 9876543210', page: '/x/' }));
+  await new Promise(r => setTimeout(r, 300));
+  const { text } = ok(await api('admin', 'GET', '/help/claude-context'));
+  assert.match(text, /SDI HRMS/); assert.match(text, /LIVE STATUS/); assert.match(text, /Help test crash for \[PHONE\]|Help test crash for \[NUMBER\]/);
+  assert.ok(!/9876543210/.test(text), 'phone masked');
+  ok(await api('admin', 'POST', '/system/errors/resolve-all'));
+});
