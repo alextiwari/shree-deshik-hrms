@@ -32,11 +32,13 @@ function Login() {
   const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [show, setShow] = useState(false);
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [forgot, setForgot] = useState(false); const [otp, setOtp] = useState<string | null>(null);
   // server address is only needed in the Windows desktop app, or when the server can't be reached
+  const [help, setHelp] = useState<{ phone: string | null; tel: string | null } | null>(null);
   const [server, setServer] = useState(''); const [desktop, setDesktop] = useState(false); const [offline, setOffline] = useState(false); const [showServer, setShowServer] = useState(false);
   useEffect(() => {
     const u = new URLSearchParams(location.search).get('u'); if (u) setEmail(u.replace(/[^\d@.\w-]/g, '').slice(0, 80));
     setServer(localStorage.getItem('sdi.server') || '');
     setDesktop(location.protocol === 'tauri:' || location.hostname === 'tauri.localhost');
+    get('/public/login-support').then(setHelp).catch(() => {});
     get('/setup/status').then(s => s.needs_setup && (location.href = '/setup/')).catch(() => { setOffline(true); setShowServer(true); });
   }, []);
   const submit = async (e: any) => {
@@ -84,6 +86,7 @@ function Login() {
         {(desktop || offline) && <button type="button" className="btn ghost sm" style={{ alignSelf: 'center' }} onClick={() => setShowServer(s => !s)}><Server size={13} />Server connection</button>}
         {(desktop || offline) && showServer && <div className="fld"><label>Server URL</label><input value={server} placeholder="https://sdihrms.com" onChange={e => setServer(e.target.value)} /><div className="hint">{offline ? 'Server not reachable – check the address. ' : ''}Current: {apiBase()}</div>
           <button type="button" className="btn sm mt" onClick={() => { server ? localStorage.setItem('sdi.server', server) : localStorage.removeItem('sdi.server'); location.reload(); }}>Save &amp; reconnect</button></div>}
+        {help?.phone && <p className="legal" style={{ fontSize: 14 }}>Login me dikkat? Call karein: <a href={`tel:${help.tel}`} style={{ fontWeight: 700 }}>{help.phone}</a></p>}
         <p className="legal">For authorised {company} staff, channel partners and buyers. Activity is recorded for security.</p>
       </form>
     </div>

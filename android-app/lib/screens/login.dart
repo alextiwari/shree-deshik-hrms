@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../core/api.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
@@ -11,10 +12,12 @@ class LoginScreen extends StatefulWidget { const LoginScreen({super.key}); @over
 class _S extends State<LoginScreen> {
   final id = TextEditingController(), pw = TextEditingController(), srv = TextEditingController(text: Api.I.server);
   bool busy = false, showSrv = false, switched = false;
+  String? helpPhone, helpTel;
+  Future<void> loadHelp() async { try { final r = Map.from(await Api.I.get('/public/login-support')); if (mounted) setState(() { helpPhone = r['phone']; helpTel = r['tel']; }); } catch (_) {} }
   Session get s => Session.I;
   bool get returning => s.known && !switched;
 
-  @override void initState() { super.initState(); if (s.login != null) id.text = s.login!; if (returning && s.fingerprintOn) WidgetsBinding.instance.addPostFrameCallback((_) => fingerprint()); }
+  @override void initState() { super.initState(); loadHelp(); if (s.login != null) id.text = s.login!; if (returning && s.fingerprintOn) WidgetsBinding.instance.addPostFrameCallback((_) => fingerprint()); }
 
   Future<void> fingerprint() async {
     setState(() => busy = true);
@@ -115,6 +118,8 @@ class _S extends State<LoginScreen> {
           Align(alignment: Alignment.centerRight, child: TextButton(onPressed: forgot, child: Text(L.t('Forgot password?')))),
           FilledButton(onPressed: busy ? null : login, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Text(busy ? 'Please wait…' : 'Login'), if (!busy) ...[const SizedBox(width: 8), const Icon(Icons.arrow_forward, size: 19)]])),
           if (returning) TextButton(onPressed: () => setState(() { switched = true; id.clear(); pw.clear(); }), child: Text('Not ${(s.name ?? '').split(' ').first}? Switch account')),
+          if (helpPhone != null && helpTel != null && helpTel!.isNotEmpty) TextButton.icon(onPressed: () => launchUrl(Uri(scheme: 'tel', path: helpTel)), icon: const Icon(Icons.call, size: 16),
+            label: Text('${L.lang.value == 'en' ? 'Trouble logging in? Call' : 'Login me dikkat? Call karein'}: $helpPhone', textAlign: TextAlign.center)),
           TextButton(onPressed: () => setState(() => showSrv = !showSrv), child: Text(L.t('Server settings'), style: TextStyle(fontSize: 12, color: t.colorScheme.onSurfaceVariant))),
           if (showSrv) TextField(controller: srv, decoration: InputDecoration(labelText: L.t('Server URL'), hintText: 'https://sdihrms.com')),
           const SizedBox(height: 6), Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.verified_user_outlined, size: 13, color: t.colorScheme.onSurfaceVariant), const SizedBox(width: 4), Text('Secure login · ${Uri.tryParse(Api.I.server)?.host ?? ''}', style: TextStyle(fontSize: 11.5, color: t.colorScheme.onSurfaceVariant))]),

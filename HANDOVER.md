@@ -188,3 +188,7 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - Family form: relation chips (Hindi/English), "Aadhaar card ki photo se bharein" – on-device ML Kit text recognition (google_mlkit_text_recognition), nothing leaves the phone.
 - API: GET me/profile-completeness, GET insurance/guide, PUT insurance/guide (employees.write), POST me/insurance/correction (→ complaints category 'insurance' + HR notify), GET me/insurance/corrections, GET insurance/incomplete, POST insurance/incomplete/remind. Policies have tpa_name / tpa_phone.
 - Web: /insurance has incomplete-profiles list with reminders + hospital guide editor; HR policy form has TPA fields; /m has an Insurance tab.
+
+## preview.80 — Issue #34 login help number (migration 033)
+- Setting `login_support` {phone}; public GET public/login-support returns only {phone, tel}; PUT settings/login-support (settings.manage = Admin/Super Admin) validates 10–13 digits, empty = hidden.
+- Website login and Android login show "Login me dikkat? Call karein: <number>" (tel: link). Admin → Settings → "Login help" tab.
