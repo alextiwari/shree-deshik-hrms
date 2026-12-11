@@ -272,3 +272,79 @@ The employee portal and onboarding pack must provide every approved company docu
 - Do not automatically disclose internal management notes, confidential appraisal comments, other employees' information, or restricted company financial data.
 - Never expose full Aadhaar/PAN/bank numbers in employee-facing PDFs or notifications; keep sensitive records encrypted and masked.
 - Tests must cover employee ownership, role visibility, document versions, acknowledgement tracking, language selection, downloads and notification permissions.
+
+
+## Employee mobile self-service profile and information update (owner confirmation: 12 Dec 2026)
+
+Provide a complete “My Profile / मेरी जानकारी” experience inside the SDIHRMS Android/mobile app. Employees must be able to view their own employment information, submit updates, upload supporting documents and track approval status without visiting HR for routine changes. This extends the employee information/document pack above and must integrate with the existing employee master, document centre, attendance, payroll and approval workflows rather than create duplicate employee records.
+
+### 1. Employee-editable profile sections
+- Basic personal details: preferred/display name, legal-name correction request, date of birth correction request, gender where lawfully required, profile photo, personal email and mobile number.
+- Addresses: current, permanent and mailing address; country/state/city/pincode; address effective date and proof where required.
+- Family and dependants: spouse, children, parents/dependants, relationship, contact details and dependency/eligibility details only where needed for company benefits or statutory records.
+- Emergency contacts: primary/secondary contact, relationship, phone and address; allow employee to mark the primary contact.
+- Education: qualification, institution, board/university, passing year, marks/grade if required, certificates and verification status.
+- Previous employment: employer, designation, employment period, experience details, relieving/experience documents and verification status.
+- Skills and professional profile: skills, languages known, training completed, professional memberships and work-related certifications.
+- Licences and work credentials: driving licence or role/site-specific certificates, issue/expiry dates and renewal documents when relevant to assigned duties.
+- Bank/payroll change request: account holder, bank name, account number and IFSC through a secure masked form; require verification/approval before payroll use. Never show full account details after save.
+- Tax and statutory declarations: employee-submitted declarations and permitted proof uploads through restricted payroll workflows; do not expose tax identifiers in general profile screens.
+- Nominee/beneficiary details: collect only where required and through an appropriately restricted HR/payroll/benefits workflow.
+- Work-related preferences: preferred app language (Hindi/English/Gujarati), notification preferences, accessibility/contact preferences and other HR-approved optional fields.
+- Company assets acknowledgement: employee can report incorrect asset assignment, request correction and confirm return/receipt; cannot unilaterally alter the official asset register.
+- Employee can review official employment information (employee code, joining date, designation, department, reporting manager, location, employment status, shift, salary documents and assigned projects) but must request corrections rather than directly overwrite controlled fields.
+
+### 2. Update, verification and approval rules
+- Classify each field as: employee-editable, employee-submitted-change-request, HR-only, payroll-restricted or system-controlled.
+- Low-risk contact/preferences may be updated immediately after OTP or equivalent identity verification, if configured by the administrator.
+- Legal name, date of birth, address proof, family/dependant, education, experience, licence, bank, tax, nominee and other sensitive changes must create a review request with supporting documents and configurable HR/payroll approval.
+- Employee must not directly edit employee code, joining date, official designation, department, manager, employment status, approved salary/CTC, payroll calculations, attendance history, leave approvals, role/permissions, project access or financial records.
+- Changes affecting payroll/bank/statutory records require the designated payroll/HR approver and effective date; apply only after approval and any required verification.
+- Provide request states: Draft, Submitted, Under Review, Need More Information, Approved, Rejected, Withdrawn and Applied. Show reviewer comments that are appropriate for employee visibility.
+- HR can ask for missing evidence; employee can add a document or reply without creating a duplicate request.
+- Provide a before/after comparison to authorized reviewers, duplicate/conflict detection, reason for change, effective date and maker-checker where configured.
+- Never silently replace the old value. Preserve previous value, new value, actor, approver, timestamp, reason, evidence reference and application result in immutable audit history.
+- Notify the employee when a request is submitted, returned, approved, rejected or applied. Do not include full Aadhaar/PAN/bank details in push, SMS, WhatsApp or email notifications.
+
+### 3. Mobile app screens and employee workflow
+- “My Profile” overview with profile completeness, sections needing attention and pending update requests.
+- Section-wise edit forms with clear labels, required/optional markers, field validation, save draft and submit actions.
+- Camera/gallery/document upload, preview, replace-before-submit and upload progress; supported file types/size limits configurable by admin.
+- OTP/step-up verification for sensitive changes; re-authentication before viewing or submitting highly sensitive details.
+- “My Requests” timeline showing status, submission date, requested change category, HR query and final outcome.
+- “My Documents” links to employee's own uploaded/verified documents and company-issued letters; do not create a second document store.
+- Employee can download or share only documents explicitly marked shareable; prevent public links by default.
+- Work on low-bandwidth mobile networks, with clear retry/error states and no loss of saved drafts.
+- Hindi, English and Gujarati interface, accessible touch targets and simple language suitable for all employee roles.
+
+### 4. HR and Super Admin controls
+- Configurable field-level editability, mandatory evidence, OTP/verification, approver, SLA and effective-date rules by field, employee category, department and location.
+- HR review queue with filters for request type, project/site, department, age/SLA and pending approver.
+- Authorized HR can verify documents, request clarification, approve/reject with reason, and apply the approved update.
+- Payroll-only access for bank, tax, nominee and salary-related data; restrict visibility to specifically authorized roles.
+- Super Admin can configure policies and access, but every view/change to sensitive employee data must be logged.
+- Export employee profile data only with explicit permission, purpose and audit record; mask sensitive fields by default.
+- Admin can configure profile-completion reminders and document-expiry alerts without repeatedly notifying employees who have already complied.
+
+### 5. Privacy, security and data integrity
+- Enforce authenticated employee ownership on every API and file operation; never trust employee_id supplied by the mobile client without server-side identity checks.
+- Strictly isolate employee records and attachments. Employees can access only their own profile and documents plus specifically assigned company-wide information.
+- Encrypt sensitive identity, bank, tax and dependant information at rest and in transit; mask values in UI and logs; apply least-privilege access.
+- Malware/file-type checks, private object storage, signed short-lived downloads, file size limits and audit trails for uploads/downloads.
+- Do not send Aadhaar/PAN/bank numbers, identity documents, private family details or payroll information to external AI services.
+- Keep employee-submitted data separate from verified official master data until approved. Preserve document versions and provenance.
+- Provide correction and grievance routes; support retention/deletion rules only as permitted by applicable law and company policy.
+- Never let a profile update modify attendance, payroll, accounting, permissions or another employee's data as a side effect.
+
+### 6. Required tests and release acceptance
+- Employee A cannot read/update Employee B profile, requests, documents or attachment URLs, including by changing API identifiers.
+- Employees can save drafts, upload evidence, submit, respond to HR queries and track request state on mobile.
+- Immediate-edit fields and approval-required fields follow their configured policies.
+- Rejected/pending changes never alter the verified employee master or payroll bank details.
+- Approved changes apply once, with correct effective date, audit trail and downstream sync; retries do not create duplicate changes.
+- Sensitive data is masked in API responses, logs, notifications, exports and unauthorized roles.
+- Verify upload validation, private file access, expired links, OTP/reauthentication, role permissions, translations, offline/retry handling and regression of existing HR/payroll flows.
+- Add backend/API validation, migration only if the existing schema cannot support the workflow, mobile UI, HR review UI, Hindi/English/Gujarati strings and automated unit/integration/e2e tests.
+- Before release, demonstrate employee and HR workflows on real Android devices and obtain owner acceptance. Do not deploy to production without separate explicit approval.
+
+Implementation status: this section is approved product scope only. Repository audit, actual code/UI/API work, automated tests and device verification remain to be completed; do not mark implemented until evidence exists.
