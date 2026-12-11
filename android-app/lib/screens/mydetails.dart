@@ -26,7 +26,20 @@ class _MDState extends State<MyDetailsPage> {
     if (allowed.contains('date_of_birth') && dob != null && ymd(dob!) != '${p['date_of_birth'] ?? ''}'.padRight(10).substring(0, 10)) body['date_of_birth'] = ymd(dob!);
     setState(() => busy = true);
     try {
+      const approvalFields = ['bank_name', 'ifsc', 'bank_account', 'pan', 'aadhaar', 'date_of_birth', 'address'];
+      final controlled = <String, dynamic>{for (final k in approvalFields) if (body.containsKey(k)) k: body.remove(k)};
       if (body.isNotEmpty) await Api.I.patch('/me/profile', body);
+      if (controlled.isNotEmpty) {
+        final reason = TextEditingController();
+        final why = await showDialog<String>(context: context, builder: (d) => AlertDialog(
+          title: Text(L.t('Reason for profile change')),
+          content: TextField(controller: reason, maxLines: 3, decoration: InputDecoration(hintText: L.t('Enter why these details need to be changed'))),
+          actions: [TextButton(onPressed: () => Navigator.pop(d), child: Text(L.t('Cancel'))),
+            FilledButton(onPressed: () => Navigator.pop(d, reason.text.trim()), child: Text(L.t('Submit for HR approval')))],
+        ));
+        if (why == null || why.isEmpty) { if (mounted) toast(context, L.t('Approval request cancelled'), error: true); return; }
+        await Api.I.post('/me/profile-change-requests', {'changes': controlled, 'reason': why});
+      }
       await Api.I.post('/me/nickname', {'nickname': nick.text.trim()});
       if (mounted) { toast(context, L.t('Saved ✓')); Navigator.pop(context, true); }
     } catch (e) { if (mounted) toast(context, e.toString(), error: true); } finally { if (mounted) setState(() => busy = false); }
@@ -41,7 +54,7 @@ class _MDState extends State<MyDetailsPage> {
     if (allowed.contains('date_of_birth')) ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.cake_outlined), title: Text(L.t('Date of birth')), subtitle: Text(dob == null ? '—' : dmy(ymd(dob!))),
       onTap: () async { final d = await showDatePicker(context: ctx, initialDate: dob ?? DateTime(1995), firstDate: DateTime(1940), lastDate: DateTime.now()); if (d != null) setState(() => dob = d); }),
     head('Bank & IDs'),
-    Text(L.t('बदलने पर HR और Accountant को सूचना जाएगी।'), style: const TextStyle(fontSize: 12)), const SizedBox(height: 8),
+    Text(L.t('Bank, ID, DOB और address बदलाव HR approval के बाद लागू होंगे।'), style: const TextStyle(fontSize: 12)), const SizedBox(height: 8),
     f('bank_name', 'Bank name'), f('ifsc', 'IFSC', hint: 'SBIN0001234'), f('bank_account', 'Account number', kb: TextInputType.number), f('pan', 'PAN', hint: 'ABCDE1234F'), f('aadhaar', 'Aadhaar', kb: TextInputType.number, hint: '12 digits'),
     const SizedBox(height: 14), FilledButton.icon(onPressed: busy ? null : save, icon: const Icon(Icons.save), label: Text(L.t('Save'))),
   ]))]));
