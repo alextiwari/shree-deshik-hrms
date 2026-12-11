@@ -45,6 +45,6 @@ jobs:
             if curl -fsS http://127.0.0.1:4000/api/health >/dev/null; then break; fi
             sleep 2
           done
-          npm run test:e2e
+          node --test --test-concurrency=1 tests/e2e/workflows.test.mjs
       - if: always()
         run: cat /tmp/sdi-api.log || true
