@@ -11,7 +11,7 @@ function CostSheetPrint() {
   if (err) return <div className="err">{err}</div>; if (!b) return <div className="empty">Loading…</div>;
   const cs = b.cost_sheet; const calc = (x: any) => x.calc === 'pct' ? `${x.value}% of agreement value` : x.calc === 'per_sqft' ? `₹${x.value} × ${b.area_sqft ?? '—'} sq ft` : 'Fixed';
   const PT: Record<string, string> = { builder: 'Builder', government: 'Government', other: 'Other' };
-  return <div className="cs-print">
+  return <div className="cs-print" data-notr="1">
     <div className="no-print row mb" style={{ gap: 8 }}><button className="btn primary" onClick={() => window.print()}>Print / Save as PDF</button><button className="btn" onClick={() => history.back()}>Back</button></div>
     <div className="cs-sheet">
       <div className="cs-head"><img src={branding?.logo_url ? apiBase() + branding.logo_url.slice(4) : '/sdi-mark.png'} alt="" /><div><h2>{branding?.company_name ?? 'Shree Deshik Infra'}</h2><div className="small">Cost sheet · {fmtDate(new Date().toISOString())}</div></div></div>

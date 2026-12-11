@@ -24,7 +24,7 @@ function Letter() {
   const due = (ps?.schedule ?? []).filter((s: any) => ['due', 'overdue', 'part'].includes(s.state)); const dueTotal = due.reduce((a: number, s: any) => a + Number(s.balance || 0), 0);
   const title = { receipt: 'PAYMENT RECEIPT', allotment: 'ALLOTMENT LETTER', demand: 'DEMAND LETTER', noc: 'NO OBJECTION CERTIFICATE' }[kind] ?? 'LETTER';
   const unit = `${b.unit}${b.config ? ` (${b.config})` : ''}${b.area_sqft ? `, ${b.area_sqft} sq ft` : ''}`;
-  return <div className="cs-print">
+  return <div className="cs-print" data-notr="1">
     <div className="no-print row mb" style={{ gap: 8 }}><button className="btn primary" onClick={() => window.print()}>Print / Save as PDF</button><button className="btn" onClick={() => history.back()}>Back</button></div>
     <div className="cs-sheet">
       <div className="cs-head"><img src={branding?.logo_url ? apiBase() + branding.logo_url.slice(4) : '/sdi-mark.png'} alt="" /><div><h2>{co}</h2><div className="small">{branding?.tagline ?? ''}</div></div></div>
