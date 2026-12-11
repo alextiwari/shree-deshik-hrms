@@ -15,6 +15,16 @@ cat > android/app/src/main/res/raw/keep.xml <<'XML'
 <resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/*" />
 XML
 
+# R8: ML Kit text recognition (Aadhaar photo fill) ships only the Latin model; ignore the optional script models it references.
+# Flutter's Gradle plugin applies android/app/proguard-rules.pro automatically.
+touch android/app/proguard-rules.pro
+grep -q 'mlkit.vision.text' android/app/proguard-rules.pro || cat >> android/app/proguard-rules.pro <<'PRO'
+-dontwarn com.google.mlkit.vision.text.chinese.**
+-dontwarn com.google.mlkit.vision.text.devanagari.**
+-dontwarn com.google.mlkit.vision.text.japanese.**
+-dontwarn com.google.mlkit.vision.text.korean.**
+PRO
+
 M=android/app/src/main/AndroidManifest.xml
 python3 - "$M" <<'PY'
 import sys
