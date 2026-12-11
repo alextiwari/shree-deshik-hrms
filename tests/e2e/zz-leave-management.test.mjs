@@ -78,9 +78,11 @@ test('policy defaults match the Shree Deshik Infra policy and are editable only 
 
 // ------------------------------------------------------------------ application rules
 test('notice periods, emergency exception, holidays & weekly offs excluded, unique request IDs', async () => {
+  // a working day with less than 2 days notice: tomorrow, or today when tomorrow is Sunday / a holiday (keeps the test independent of today's date)
   const tomorrow = addDays(today, 1);
-  fails(await api('sunita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.CL, from_date: tomorrow, reason: 'Personal' }), 400, 'CL needs 2 days notice');
-  const em = ok(await api('sunita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.CL, from_date: tomorrow, reason: 'Fever at home', is_emergency: true }), 'emergency CL allowed');
+  const shortNotice = (await workDay(ids.sunita, tomorrow)) === tomorrow ? tomorrow : today;
+  fails(await api('sunita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.CL, from_date: shortNotice, reason: 'Personal' }), 400, 'CL needs 2 days notice');
+  const em = ok(await api('sunita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.CL, from_date: shortNotice, reason: 'Fever at home', is_emergency: true }), 'emergency CL allowed');
   assert.match(em.request_no, /^LV-\d{4}-\d{6}$/); assert.equal(em.status, 'pending');
   ok(await api('sunita', 'POST', `/me/leave/${em.id}/cancel`, { reason: 'Recovered' }));
   fails(await api('sunita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.EL, from_date: addDays(today, 5), reason: 'Trip' }), 400, 'EL needs 15 days notice');
