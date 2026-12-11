@@ -156,7 +156,7 @@ export class PeopleController implements OnModuleInit, OnModuleDestroy {
         payment_mode=COALESCE(EXCLUDED.payment_mode, insurance_policies.payment_mode), sum_insured=COALESCE(EXCLUDED.sum_insured, insurance_policies.sum_insured), nominee=COALESCE(EXCLUDED.nominee, insurance_policies.nominee),
         nominee_share=COALESCE(EXCLUDED.nominee_share, insurance_policies.nominee_share), medical_notes=COALESCE(EXCLUDED.medical_notes, insurance_policies.medical_notes), source_pdf=COALESCE(EXCLUDED.source_pdf, insurance_policies.source_pdf),
         premium_due_date=COALESCE(EXCLUDED.premium_due_date, insurance_policies.premium_due_date), premium_paid_at=COALESCE(EXCLUDED.premium_paid_at, insurance_policies.premium_paid_at),
-        premium_status=COALESCE(EXCLUDED.premium_status, insurance_policies.premium_status), insurer_contact_name=COALESCE(EXCLUDED.insurer_contact_name, insurance_policies.insurer_contact_name),
+        premium_status=CASE WHEN $17 IS NOT NULL THEN EXCLUDED.premium_status ELSE insurance_policies.premium_status END, insurer_contact_name=COALESCE(EXCLUDED.insurer_contact_name, insurance_policies.insurer_contact_name),
         insurer_contact_phone=COALESCE(EXCLUDED.insurer_contact_phone, insurance_policies.insurer_contact_phone), insurer_email=COALESCE(EXCLUDED.insurer_email, insurance_policies.insurer_email), updated_at=now()
       RETURNING id`, [eid, d.insurer ?? null, d.plan ?? null, d.policy_no, d.cover_type ?? null, d.start_date ?? null, d.end_date ?? null, d.premium ?? null, d.payment_mode ?? null, d.sum_insured ?? null, d.nominee ?? null, d.nominee_share ?? null, d.medical_notes ?? null, d.source_pdf ?? null, d.premium_due_date ?? null, d.premium_paid_at ?? null, d.premium_status ?? null, d.insurer_contact_name ?? null, d.insurer_contact_phone ?? null, d.insurer_email ?? null]);
     if (members.length) {
@@ -250,7 +250,7 @@ export class PeopleController implements OnModuleInit, OnModuleDestroy {
           const no = String(r['policy no.'] ?? '').trim().toUpperCase(); if (!/^[A-Z0-9-]{5,}$/.test(no)) continue;
           const med = [r['pre-existing / medical declaration'], r['other medical history']].map(x => String(x ?? '').trim()).filter(x => x && !/^none/i.test(x)).join('; ');
           policies.push({ holder: String(r['policyholder']).trim(), policy_no: no, plan: r['plan'] ?? undefined, cover_type: r['cover type'] ?? undefined, start_date: dateOf(r['start date']), end_date: dateOf(r['end date']),
-            premium: money(r['premium (₹)']), payment_mode: r['payment mode'] ?? undefined, premium_due_date: dateOf(r['premium due date']), premium_paid_at: dateOf(r['premium paid date']), premium_status: String(r['premium status'] ?? 'pending').toLowerCase(), insurer_contact_name: r['insurance contact name'] ?? undefined, insurer_contact_phone: r['insurance contact phone'] ?? undefined, insurer_email: r['insurance email'] ?? undefined, sum_insured: r['sum insured'] != null ? (typeof r['sum insured'] === 'number' ? `₹${Number(r['sum insured']).toLocaleString('en-IN')}` : String(r['sum insured'])) : undefined,
+            premium: money(r['premium (₹)']), payment_mode: r['payment mode'] ?? undefined, premium_due_date: dateOf(r['premium due date']), premium_paid_at: dateOf(r['premium paid date']), premium_status: r['premium status'] ? String(r['premium status']).toLowerCase() : undefined, insurer_contact_name: r['insurance contact name'] ?? undefined, insurer_contact_phone: r['insurance contact phone'] ?? undefined, insurer_email: r['insurance email'] ?? undefined, sum_insured: r['sum insured'] != null ? (typeof r['sum insured'] === 'number' ? `₹${Number(r['sum insured']).toLocaleString('en-IN')}` : String(r['sum insured'])) : undefined,
             nominee: r['nominee'] ?? undefined, nominee_share: r['nominee share'] ?? undefined, medical_notes: med || null, source_pdf: r['source pdf'] ?? undefined, members: [] as any });
         }
         continue;
@@ -341,7 +341,6 @@ export class PeopleController implements OnModuleInit, OnModuleDestroy {
   async renewals(day: string) {
     const rows = await this.db.q(`SELECT p.*, e.first_name || ' ' || COALESCE(e.last_name,'') name, (SELECT u.id FROM users u WHERE u.employee_id=e.id AND u.is_active) user_id FROM insurance_policies p JOIN employees e ON e.id=p.employee_id
       WHERE p.end_date IN ($1::date + 30, $1::date + 7, $1::date + 1)`, [day]);
-    if (!rows.length) return 0;
     const hr = (await this.db.q(`SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.is_active AND r.key IN ('super_admin','admin','hr_manager','accountant')`)).map((x: any) => x.id);
     for (const p of rows) {
       const days = Math.round((Date.parse(String(p.end_date).slice(0, 10)) - Date.parse(day)) / 86400000);
