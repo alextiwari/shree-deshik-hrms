@@ -27,6 +27,7 @@ const SALARY: Schema = { monthly_salary: { type: 'money', min: 0 }, salary_basis
 const SENSITIVE: Schema = { bank_account: 'string', pan: 'string', aadhaar: 'string' };
 const SELF_ALLOWED = ['phone', 'email', 'address', 'emergency_contact_name', 'emergency_contact_phone', 'photo_file_id', 'bank_name', 'ifsc', 'bank_account', 'pan', 'aadhaar', 'date_of_birth'];
 const SELF_SENSITIVE = ['bank_account', 'pan', 'aadhaar'];
+const SELF_APPROVAL_FIELDS = ['bank_name', 'ifsc', 'bank_account', 'pan', 'aadhaar', 'date_of_birth', 'address'];
 
 const LIST = `SELECT e.id, e.employee_code, e.first_name, e.last_name, e.first_name || ' ' || COALESCE(e.last_name,'') full_name, e.email, e.phone, e.status, e.employment_type, e.joining_date,
   e.department_id, d.name department, e.designation_id, g.name designation, e.project_id, p.name project, e.site_id, s.name site, e.shift_id, sh.name shift, e.reporting_manager_id,
@@ -154,6 +155,7 @@ export class EmployeesController {
     const eid = requireEmployee(u); const e = await this.db.one('SELECT * FROM employees WHERE id=$1', [eid]);
     const allowed = (e.self_editable_fields as string[]).filter(f => SELF_ALLOWED.includes(f));
     const schema: Schema = {}; for (const f of allowed) schema[f] = f === 'photo_file_id' ? 'uuid' : f === 'email' ? 'email' : f === 'date_of_birth' ? 'date' : 'string';
+    if (Object.keys(b ?? {}).some(k => SELF_APPROVAL_FIELDS.includes(k))) throw new BadRequestException('Bank, identity, date of birth and address changes must be submitted through profile change approval.');
     const data = pick(b, schema, true); if (!Object.keys(data).length) throw new BadRequestException('No editable fields supplied');
     if (data.ifsc && !/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(data.ifsc)) throw new BadRequestException('IFSC looks wrong (example: SBIN0001234)');
     if (data.pan && !/^[A-Za-z]{5}\d{4}[A-Za-z]$/.test(data.pan)) throw new BadRequestException('PAN looks wrong (example: ABCDE1234F)');
