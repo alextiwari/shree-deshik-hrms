@@ -72,6 +72,9 @@ export class Files {
         construction: ['construction.view', 'construction.manage', 'purchase.manage', 'accounts.read'], accounts: ['accounts.read'],
       };
       let ok = own || (permByPurpose[f.purpose] ?? []).some(p => can(user, p)) || (f.uploaded_by != null && f.uploaded_by === user.userId && ['construction', 'accounts'].includes(f.purpose));
+      // checklist photo: the employee's reporting manager / department head may see it
+      if (!ok && f.purpose === 'task' && user.employeeId) ok = !!(await this.db.one(`SELECT 1 FROM checklist_run_items i JOIN checklist_runs r ON r.id=i.run_id JOIN employees e ON e.id=r.employee_id
+          WHERE i.file_id=$1 AND (e.reporting_manager_id=$2 OR EXISTS (SELECT 1 FROM departments d WHERE d.id=e.department_id AND d.head_employee_id=$2))`, [id, user.employeeId]));
       // a site photo shared with buyers as a construction update
       if (!ok && f.purpose === 'construction' && (can(user, 'customer.portal') || can(user, 'partner.portal'))) ok = !!(await this.db.one('SELECT 1 FROM crm_project_updates WHERE photo_file_id=$1', [id]));
       if (!ok && f.purpose === 'audio') ok = !!(await this.db.one(`SELECT 1 FROM audio_clips WHERE file_id=$1 AND status='active' AND (owner_employee_id IS NULL OR owner_employee_id=$2)`, [id, user.employeeId]));

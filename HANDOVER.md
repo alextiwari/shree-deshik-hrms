@@ -192,3 +192,13 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 ## preview.80 — Issue #34 login help number (migration 033)
 - Setting `login_support` {phone}; public GET public/login-support returns only {phone, tel}; PUT settings/login-support (settings.manage = Admin/Super Admin) validates 10–13 digits, empty = hidden.
 - Website login and Android login show "Login me dikkat? Call karein: <number>" (tel: link). Admin → Settings → "Login help" tab.
+
+## preview.81 — Issue #35 daily work checklists (migration 034)
+- Tables checklist_templates (+items, versioned), checklist_assignments (include/exclude people), checklist_runs (+items copied in: history never changes).
+- Template applies to everyone with its designation and/or department (new joiners automatically), schedules daily / weekdays / weekly / monthly, skips weekly off & holidays, due time reminder (ChecklistDaily, every 10 min; runs created from 6 am).
+- Items: tick / reading (min–max → out of range becomes an Issue) / text; Done / Pending / Issue / N/A; photo none/optional/required (purpose 'task'; reporting manager & department head may open it).
+- Submit: routine → approved by itself; any Issue/Pending or template.review_required → manager (reporting manager, else department head, else admins) reviews: approve / return with reason (no self-review). Returned items reopen.
+- Readings post to existing ledgers: vehicle_km_start/end + fuel → vehicle_logs (vehicle whose driver is the employee); stock_use + material → material_movements 'used' at the employee's site. Failures become Issues, never silently OK.
+- Scope: Super Admin / Admin / Founder / Director / HR = company view + template editing; others see reporting team + departments they head.
+- Web /checklists (Today board, Report, Templates editor); app home tile "Aaj ka kaam" (Hindi / English / Gujarati); 7 pm owner summary includes checklist numbers.
+- 6 ready-made templates (Driver, Receptionist, Office peon, Pantry, Housekeeping, Security) are NOT linked to a designation – Admin chooses it.

@@ -58,8 +58,9 @@ export class ExtrasDaily implements OnModuleInit, OnModuleDestroy {
       (SELECT count(*)::int FROM employees WHERE status='active') staff, (SELECT count(DISTINCT employee_id)::int FROM attendance WHERE work_date=$1 AND punch_in_at IS NOT NULL) present,
       (SELECT count(*)::int FROM attendance WHERE work_date=$1 AND late_minutes > 0) late, (SELECT count(*)::int FROM approval_tasks WHERE status='pending') approvals,
       (SELECT COALESCE(sum(amount + gst_amount),0)::float FROM supplier_bills WHERE bill_date=$1) purchases`, [d]);
-    const text = `Booking ${s.bookings} (${L(s.value)}) · वसूली ${L(s.collected)} · नए lead ${s.leads} · site visit ${s.visits} · हाज़िर ${s.present}/${s.staff} (late ${s.late}) · खरीद ${L(s.purchases)} · pending approvals ${s.approvals}`;
-    await this.notify.send(await bosses(this.db), `📊 आज का हिसाब – ${d}`, text, 'summary'); return s;
+    const cl = await this.db.one(`SELECT count(*)::int total, count(*) FILTER (WHERE status IN ('submitted','approved'))::int done, count(*) FILTER (WHERE status='open')::int open, count(*) FILTER (WHERE status='returned')::int returned, COALESCE(sum(issues),0)::int issues FROM checklist_runs WHERE run_date=$1`, [d]);
+    const text = `Booking ${s.bookings} (${L(s.value)}) · वसूली ${L(s.collected)} · नए lead ${s.leads} · site visit ${s.visits} · हाज़िर ${s.present}/${s.staff} (late ${s.late}) · खरीद ${L(s.purchases)} · pending approvals ${s.approvals}` + (cl.total ? ` · checklist ${cl.done}/${cl.total} (issue ${cl.issues}, baaki ${cl.open + cl.returned})` : '');
+    await this.notify.send(await bosses(this.db), `📊 आज का हिसाब – ${d}`, text, 'summary'); return { ...s, checklists: cl };
   }
   /** Stock below the minimum at a site → a material request for the purchase team (one per site + material, not repeated within 3 days). */
   async materialReorder() {
