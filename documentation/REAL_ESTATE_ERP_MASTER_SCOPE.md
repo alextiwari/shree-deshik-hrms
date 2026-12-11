@@ -218,3 +218,57 @@ Build a complete, easy-to-use employee hiring and offer-letter workflow inside H
 - Every generated/revised/sent/accepted offer is auditable and retrievable.
 - Existing employee and payroll records must not be overwritten during offer conversion.
 - Add unit and e2e tests for permissions, approval, PDF generation, expiry, acceptance, duplicate prevention and onboarding conversion.
+
+
+### Complete employee information and document pack (all information shared with an employee)
+The employee portal and onboarding pack must provide every approved company document/information item that applies to that employee. HR can configure which items are mandatory, optional or not applicable by role, department, location and employment type.
+
+**A. Before joining / hiring**
+- Offer letter, role/designation and department details, reporting manager, work location/site, joining date and offer validity.
+- Job description, responsibilities, targets/KPIs, probation and confirmation conditions.
+- Monthly salary breakup, annual CTC, pay cycle, payment mode and applicable benefits/allowances.
+- Working days, shift/office hours, grace rules, weekly off, break time, attendance and punch-in/out instructions.
+- Required joining documents checklist and contact details for HR.
+
+**B. At joining / employment documents**
+- Appointment letter / employment agreement and signed acknowledgement.
+- Employee handbook, code of conduct, discipline policy, anti-harassment/POSH policy and grievance/escalation process.
+- Leave policy and leave balances/eligibility; attendance, late-coming, early-leaving and overtime rules.
+- Holiday calendar, shift roster and weekly-off schedule.
+- Salary structure, payslip access instructions, reimbursement/expense policy, incentive/commission policy where applicable.
+- Probation review plan, confirmation letter, role-specific KPIs and performance review process.
+- Confidentiality, data privacy, information security, acceptable-use and company property policies.
+- Asset issue acknowledgement (phone, laptop, SIM, ID card, keys, tools, vehicle/PPE) and return rules.
+- Site safety instructions, emergency contacts, incident reporting and required safety induction for site employees.
+
+**C. Ongoing employee self-service**
+- Personal profile and contact details; employee can request changes, with approval where required.
+- Attendance and punch history, shift schedule, leave balances, leave applications and approval status.
+- Monthly payslips, salary revision letters, tax declarations / tax documents and permitted payroll statements.
+- Expense claims, advances, reimbursements and their approval/payment status.
+- Company announcements, circulars, notices, holiday updates, training material and policy updates.
+- Assigned tasks, work instructions, project/site details, reporting contacts and approved targets.
+- Employee letters available to them: employment/appointment, confirmation, experience, salary certificate and other HR-approved letters.
+- Benefits/insurance information and claim instructions only where the employee is eligible; sensitive family/medical details stay restricted.
+
+**D. Exit / separation information**
+- Resignation process, notice period, handover checklist, asset return, clearance/NOC workflow.
+- Full-and-final statement, final payslip, experience/relieving letter and statutory documents where applicable.
+- Post-exit contact and document access rules.
+
+**E. Employee portal experience**
+- A single “My Documents & Company Information” area with categories: My Job, My Salary, Attendance & Leave, Policies, Benefits, Assets, Training, Letters and Exit.
+- Every item shows document title, issue/effective date, version, status (new/read/acknowledged/expired), and whether employee acknowledgement is required.
+- Employee can preview/download their own documents and acknowledge receipt; HR sees acknowledgement date/time and version.
+- Notifications for new documents, revised policies, upcoming expiry and pending acknowledgement.
+- Hindi, English and Gujarati content where available; HR can upload approved translations and must not rely on unreviewed machine translation for legal terms.
+- Mobile-friendly access; printable PDFs; employee can raise a correction/request against incorrect details.
+- Role-based visibility: employees see only their own personal/payroll documents and company-wide documents intended for them. No access to another employee's personal, salary, identity, bank or medical data.
+
+**F. Admin controls and safeguards**
+- HR/Super Admin manages templates, document categories, policy versions, applicability rules and acknowledgement requirements.
+- Maker-checker approval for salary, employment terms and policy changes; record who prepared, approved, issued and revised each document.
+- Issued documents remain immutable; corrections create a new version with full audit history.
+- Do not automatically disclose internal management notes, confidential appraisal comments, other employees' information, or restricted company financial data.
+- Never expose full Aadhaar/PAN/bank numbers in employee-facing PDFs or notifications; keep sensitive records encrypted and masked.
+- Tests must cover employee ownership, role visibility, document versions, acknowledgement tracking, language selection, downloads and notification permissions.
