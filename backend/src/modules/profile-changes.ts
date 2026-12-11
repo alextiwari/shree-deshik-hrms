@@ -22,8 +22,14 @@ export class ProfileChangesController implements OnModuleInit {
           e.first_name,e.last_name,e.employee_code FROM employee_profile_change_requests r
           JOIN employees e ON e.id=r.employee_id WHERE r.id=$1`, [id])).rows[0];
         if (!r) throw new BadRequestException('Profile change request not found');
+        const values = JSON.parse(decrypt((await c.query('SELECT changes_enc FROM employee_profile_change_requests WHERE id=$1',[id])).rows[0]?.changes_enc || '{}') || '{}');
+        const detail = Object.entries(values).map(([k,v]) => {
+          const label = k.replace(/_/g,' ');
+          const shown = SECRET.includes(k) ? mask(String(v)) : String(v ?? '—').slice(0,180);
+          return `${label}: ${shown}`;
+        }).join(' · ');
         return { title: `Profile update · ${r.first_name} ${r.last_name ?? ''} (${r.employee_code})`,
-          employee_id: r.employee_id, summary: { fields: r.changed_fields, reason: r.reason, request_id: r.id } };
+          employee_id: r.employee_id, summary: { fields: r.changed_fields.join(', '), requested_changes: detail, reason: r.reason, request_id: r.id } };
       },
       onApproved: async (id: number, c: Q, by: AuthUser) => {
         const r = (await c.query('SELECT * FROM employee_profile_change_requests WHERE id=$1 FOR UPDATE',[id])).rows[0];
