@@ -18,6 +18,15 @@ class L {
   }
   /// English text used across the screens → Hindi / Gujarati.
   static const Map<String, Map<String, String>> _e = {
+    // ---- Ask Claude
+    "Ask Claude": {'hi': "Claude से पूछें", 'gu': "Claude ને પૂછો"},
+    "Ask in Claude": {'hi': "Claude में पूछें", 'gu': "Claude માં પૂછો"},
+    "Your question": {'hi': "आपका सवाल", 'gu': "તમારો સવાલ"},
+    "Write your question first": {'hi': "पहले अपना सवाल लिखें", 'gu': "પહેલા તમારો સવાલ લખો"},
+    "Opening…": {'hi': "खुल रहा है…", 'gu': "ખુલી રહ્યું છે…"},
+    "Claude opened – press Send": {'hi': "Claude खुल गया – Send दबाएँ", 'gu': "Claude ખુલી ગયું – Send દબાવો"},
+    "Claude opened – paste the app details and press Send": {'hi': "Claude खुल गया – app की जानकारी paste करके Send दबाएँ", 'gu': "Claude ખુલી ગયું – એપની વિગત paste કરી Send દબાવો"},
+    "Ask anything about the app, an update or a problem. Claude.ai opens with the app details, versions and current errors (no Aadhaar, PAN, phone or other personal data). Free – needs a Claude.ai login.": {'hi': "App, update या किसी दिक्कत के बारे में कुछ भी पूछें। Claude.ai app की जानकारी, version और अभी की errors के साथ खुलेगा (Aadhaar, PAN, phone जैसा personal data नहीं)। Free है – Claude.ai login चाहिए।", 'gu': "એપ, અપડેટ કે કોઈ તકલીફ વિશે કંઈ પણ પૂછો. Claude.ai એપની વિગત, વર્ઝન અને હાલની ભૂલો સાથે ખુલશે (આધાર, PAN, ફોન જેવો અંગત ડેટા નહીં). મફત – Claude.ai લૉગિન જોઈએ."},
     // ---- Sales CRM
     "Share Project Details on WhatsApp": {'hi': "व्हाट्सएप पर प्रोजेक्ट डिटेल भेजें", 'gu': "વોટ્સએપ પર પ્રોજેક્ટ વિગત મોકલો"},
     "Send one or multiple projects to this client with all details": {'hi': "एक या ज़्यादा प्रोजेक्ट की पूरी डिटेल ग्राहक को भेजें", 'gu': "એક કે વધુ પ્રોજેક્ટની બધી વિગત ગ્રાહકને મોકલો"},

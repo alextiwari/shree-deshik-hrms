@@ -9,6 +9,7 @@ import 'common.dart';
 import 'tasks.dart';
 import 'owner.dart';
 import 'sitework.dart';
+import 'ask_claude.dart';
 import '../core/lang.dart';
 
 /// (66) Admin section in the mobile app – shown to Super Admin, Admin/Manager, Founder, Director, Accountant, Supervisors.
@@ -27,6 +28,7 @@ class _S extends State<AdminScreen> {
       (Icons.inbox_outlined, L.t('Approvals'), Brand.orange, const ApprovalsPage()),
       if (can('materials.read')) (Icons.inventory_2_outlined, L.t('Material stock'), Brand.warn, MaterialsPage(canWrite: can('materials.write'))),
       if (can('gps.view')) (Icons.location_on_outlined, L.t('Live locations'), Brand.blue, const LivePage()),
+      if (can('settings.manage')) (Icons.auto_awesome, L.t('Ask Claude'), const Color(0xFFC96442), const AskClaudePage()),
       if (can('employees.read')) (Icons.badge_outlined, L.t('Employees'), Brand.navy2, EmployeesPage(canAdd: can('employees.write'), canRights: can('roles.manage'))),
     ];
     return Scaffold(body: Column(children: [
