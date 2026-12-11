@@ -295,7 +295,9 @@ export class PeopleController implements OnModuleInit, OnModuleDestroy {
   @Perm('employees.read') @Get('insurance') async all() {
     return this.db.q(`SELECT p.id, p.employee_id, e.first_name || ' ' || COALESCE(e.last_name,'') employee, e.employee_code, p.insurer, p.plan, p.policy_no, p.cover_type, p.start_date, p.end_date, p.premium, p.sum_insured, p.file_id,
         p.premium_due_date, p.premium_paid_at, p.premium_status, p.insurer_contact_name, p.insurer_contact_phone, p.insurer_email,
-        (SELECT count(*)::int FROM insurance_members m WHERE m.policy_id=p.id) members FROM insurance_policies p JOIN employees e ON e.id=p.employee_id ORDER BY p.end_date NULLS LAST`);
+        (SELECT count(*)::int FROM insurance_members m WHERE m.policy_id=p.id) members,
+        COALESCE((SELECT json_agg(json_build_object('name',m.name,'relation',m.relation,'date_of_birth',m.date_of_birth) ORDER BY m.id) FROM insurance_members m WHERE m.policy_id=p.id),'[]'::json) covered_members
+        FROM insurance_policies p JOIN employees e ON e.id=p.employee_id ORDER BY p.end_date NULLS LAST`);
   }
   @Perm('employees.read') @Get('insurance/missing') async missing() {
     return this.db.q(`SELECT e.id, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name FROM employees e WHERE e.status <> 'exited' AND NOT EXISTS (SELECT 1 FROM insurance_policies p WHERE p.employee_id=e.id AND (p.end_date IS NULL OR p.end_date >= CURRENT_DATE)) ORDER BY e.first_name`);
