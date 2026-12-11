@@ -69,7 +69,7 @@ export function FamilyInsurance({ id, canWrite }: { id: number; canWrite: boolea
     {data.policies.map((p: any) => <div key={p.id} className="card mb" style={{ padding: 16 }}>
       <div className="row"><div><div style={{ fontWeight: 800, fontSize: 16 }}>{p.insurer} · {p.plan ?? ''}</div><div className="small muted">Policy <b className="mono">{p.policy_no}</b> · {p.cover_type ?? ''}</div></div>
         <span className="right" /><Badge c={p.status === 'expired' ? 'b-red' : p.status === 'renew_soon' ? 'b-amber' : 'b-green'}>{p.status === 'renew_soon' ? 'renew soon' : p.status}</Badge></div>
-        <dt>Premium</dt><dd>{inr(p.premium)}{p.payment_mode ? (' · ' + p.payment_mode) : ''}</dd>
+      <div className="dl mt"><dt>Valid</dt><dd>{fmtDate(p.start_date)} → {fmtDate(p.end_date)}</dd><dt>Premium</dt><dd>{inr(p.premium)}{p.payment_mode ? (' · ' + p.payment_mode) : ''}</dd>
         <dt>Next premium due</dt><dd>{fmtDate(p.premium_due_date)} · <Badge c={p.premium_status === 'paid' ? 'b-green' : p.premium_status === 'pending' ? 'b-amber' : 'b-gray'}>{p.premium_status ?? 'pending'}</Badge></dd>{p.premium_paid_at && <><dt>Paid date</dt><dd>{fmtDate(p.premium_paid_at)}</dd></>}
         <dt>Sum insured</dt><dd>{p.sum_insured ?? '—'}</dd><dt>Nominee</dt><dd>{p.nominee ?? '—'}{p.nominee_share ? ` (${p.nominee_share})` : ''}</dd>
         {p.medical_notes && <><dt>Medical declaration</dt><dd>{p.medical_notes}</dd></>}</div>
