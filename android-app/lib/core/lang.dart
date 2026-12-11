@@ -18,8 +18,7 @@ class L {
   }
   /// English text used across the screens → Hindi / Gujarati.
   static const Map<String, Map<String, String>> _e = {
-    // ---- Sales CRM
-    "Share Project Details on WhatsApp": {
+    // ---- #36 phase 5 (app screens)
     "Starting…": {'hi': "शुरू हो रहा है…", 'gu': "શરૂ થાય છે…"},
     "Downloaded ✓ – press Install on the next screen.": {'hi': "डाउनलोड हुआ ✓ – अगली स्क्रीन पर इंस्टॉल दबाएँ।", 'gu': "ડાઉનલોડ થયું ✓ – આગલી સ્ક્રીન પર ઇન્સ્ટોલ દબાવો."},
     "Install": {'hi': "इंस्टॉल करें", 'gu': "ઇન્સ્ટોલ કરો"},
@@ -32,7 +31,6 @@ class L {
     "New update available": {'hi': "नया अपडेट उपलब्ध", 'gu': "નવું અપડેટ ઉપલબ્ધ"},
     "This update is required – update before using the app.": {'hi': "यह अपडेट ज़रूरी है – ऐप इस्तेमाल करने से पहले अपडेट करें।", 'gu': "આ અપડેટ જરૂરી છે – એપ વાપરતાં પહેલાં અપડેટ કરો."},
     "A new update is available.": {'hi': "नया अपडेट उपलब्ध है।", 'gu': "નવું અપડેટ ઉપલબ્ધ છે."},
-    // ---- #36 phase 5 (app screens)
     "Reason for profile change": {'hi': "प्रोफ़ाइल बदलाव का कारण", 'gu': "પ્રોફાઇલ ફેરફારનું કારણ"},
     "Enter why these details need to be changed": {'hi': "ये जानकारी बदलने की वजह लिखें", 'gu': "આ વિગતો બદલવાનું કારણ લખો"},
     "Submit for HR approval": {'hi': "HR की मंज़ूरी के लिए भेजें", 'gu': "HR ની મંજૂરી માટે મોકલો"},
@@ -193,7 +191,9 @@ class L {
     "Reason (optional)": {'hi': "कारण (ज़रूरी नहीं)", 'gu': "કારણ (વૈકલ્પિક)"},
     "Yes": {'hi': "हाँ", 'gu': "હા"},
     "Approve all": {'hi': "सब मंज़ूर करें", 'gu': "બધું મંજૂર કરો"},
-    "Clear all": {'hi': "सब हटाएँ", 'gu': "બધું સાફ કરો"},'hi': "व्हाट्सएप पर प्रोजेक्ट डिटेल भेजें", 'gu': "વોટ્સએપ પર પ્રોજેક્ટ વિગત મોકલો"},
+    "Clear all": {'hi': "सब हटाएँ", 'gu': "બધું સાફ કરો"},
+    // ---- Sales CRM
+    "Share Project Details on WhatsApp": {'hi': "व्हाट्सएप पर प्रोजेक्ट डिटेल भेजें", 'gu': "વોટ્સએપ પર પ્રોજેક્ટ વિગત મોકલો"},
     "Send one or multiple projects to this client with all details": {'hi': "एक या ज़्यादा प्रोजेक्ट की पूरी डिटेल ग्राहक को भेजें", 'gu': "એક કે વધુ પ્રોજેક્ટની બધી વિગત ગ્રાહકને મોકલો"},
     "Select Project(s) to Share": {'hi': "भेजने के लिए प्रोजेक्ट चुनें", 'gu': "મોકલવા પ્રોજેક્ટ પસંદ કરો"},
     "Select Information to Send": {'hi': "क्या-क्या भेजना है चुनें", 'gu': "શું મોકલવું તે પસંદ કરો"},
@@ -645,14 +645,14 @@ class L {
   };
   /// Hindi text used across the screens → English / Gujarati.
   static const Map<String, Map<String, String>> _h = {
-    'Late आने का कारण लिखें': {
     // ---- #36 phase 5 (app screens)
     "इस phone में इस भाषा की आवाज़ नहीं मिली। Play Store से \"Speech Services by Google\" update करें, फिर दोबारा खोलें।": {'en': "This phone has no voice for this language. Update \"Speech Services by Google\" from the Play Store, then open again.", 'gu': "આ ફોનમાં આ ભાષાનો અવાજ મળ્યો નથી. Play Store માંથી \"Speech Services by Google\" અપડેટ કરો, પછી ફરી ખોલો.", 'hi': "इस फ़ोन में इस भाषा की आवाज़ नहीं मिली। Play Store से \"Speech Services by Google\" अपडेट करें, फिर दोबारा खोलें।"},
     "▶ दबाकर सुनें, पसंद वाली आवाज़ चुनें। \"Woman\" वाली आवाज़ें ऊपर हैं।": {'en': "▶ Press to listen and choose a voice. Female voices are at the top.", 'gu': "▶ દબાવીને સાંભળો, ગમતો અવાજ પસંદ કરો. સ્ત્રી અવાજ ઉપર છે.", 'hi': "▶ दबाकर सुनें, पसंद की आवाज़ चुनें। महिला आवाज़ें ऊपर हैं।"},
     "Bank, ID, DOB और address बदलाव HR approval के बाद लागू होंगे।": {'en': "Bank, ID, date of birth and address changes apply after HR approval.", 'gu': "બેંક, ID, જન્મ તારીખ અને સરનામાનો ફેરફાર HR ની મંજૂરી પછી લાગુ થશે.", 'hi': "बैंक, ID, जन्म तिथि और पते का बदलाव HR की मंज़ूरी के बाद लागू होगा।"},
     "श्री साइड में छुप गई – वापस लाने के लिए उस पर tap करें": {'en': "Shree is hidden at the side – tap it to bring it back", 'gu': "શ્રી બાજુમાં છુપાઈ ગઈ – પાછી લાવવા તેના પર ટૅપ કરો", 'hi': "श्री साइड में छुप गई – वापस लाने के लिए उस पर टैप करें"},
     "\"Hello Shree\" चालू – अब \"Hello Shree\" बोलिए": {'en': "\"Hello Shree\" is on – now say \"Hello Shree\"", 'gu': "\"નમસ્તે શ્રી\" ચાલુ – હવે \"નમસ્તે શ્રી\" બોલો", 'hi': "\"नमस्ते श्री\" चालू – अब \"नमस्ते श्री\" बोलिए"},
-    "\"Hello Shree\" बंद": {'en': "\"Hello Shree\" is off", 'gu': "\"નમસ્તે શ્રી\" બંધ", 'hi': "\"नमस्ते श्री\" बंद"},'en': 'Write the reason for coming late', 'gu': 'મોડા આવવાનું કારણ લખો', 'hi': "देर आने का कारण लिखें"},
+    "\"Hello Shree\" बंद": {'en': "\"Hello Shree\" is off", 'gu': "\"નમસ્તે શ્રી\" બંધ", 'hi': "\"नमस्ते श्री\" बंद"},
+    'Late आने का कारण लिखें': {'en': 'Write the reason for coming late', 'gu': 'મોડા આવવાનું કારણ લખો', 'hi': "देर आने का कारण लिखें"},
     'OK – फिर याद दिलाएँगे': {'en': 'OK – will remind you again in', 'gu': 'સારું – ફરી યાદ કરાવીશું'},
     'Office समय': {'en': 'Office time', 'gu': 'ઑફિસ સમય', 'hi': "ऑफ़िस समय"},
     'Overtime का कारण save हुआ – overtime गिना जाएगा ✓': {'en': 'Overtime reason saved – overtime will be counted ✓', 'gu': 'ઓવરટાઇમ નું કારણ સેવ થયું – ઓવરટાઇમ ગણાશે ✓', 'hi': "ओवरटाइम का कारण सेव हुआ – ओवरटाइम गिना जाएगा ✓"},
