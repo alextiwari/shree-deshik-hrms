@@ -202,3 +202,8 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - Scope: Super Admin / Admin / Founder / Director / HR = company view + template editing; others see reporting team + departments they head.
 - Web /checklists (Today board, Report, Templates editor); app home tile "Aaj ka kaam" (Hindi / English / Gujarati); 7 pm owner summary includes checklist numbers.
 - 6 ready-made templates (Driver, Receptionist, Office peon, Pantry, Housekeeping, Security) are NOT linked to a designation – Admin chooses it.
+
+## preview.82 — Insurance register actions + श्री button
+- /insurance: Add policy (any employee; click a name in "without active policy"), Edit (all fields, covered members), move to the right employee (reason; PDF owner + document entry follow; audited 'move'), Upload/Replace PDF, Delete, Import Excel / PDFs. "Premium pending" counts all pending.
+- API: PATCH insurance/:id; POST employees/:id/insurance now refuses (409) a policy number that belongs to another employee instead of silently moving it.
+- Web श्री button: round, Hindi only; small › hides it into the right edge (tab stays, tap to bring back; remembered per device). App bubble: push it past the screen edge to tuck, tap to bring back.

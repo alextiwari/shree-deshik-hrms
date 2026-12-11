@@ -11,7 +11,11 @@ const EX = { hi: ['कल से 2 दिन की छुट्टी चाह
 
 export default function Shree() {
   const lang = typeof window === 'undefined' ? 'en' : getLang(); const en = lang === 'en';
-  const [open, setOpen] = useState(false); const [msgs, setMsgs] = useState<Msg[]>([]); const [text, setText] = useState('');
+  const [open, setOpen] = useState(false);
+  // "tucked": the round श्री button slides into the right edge; a small tab stays visible – tap it to bring Shree back. Remembered on this device.
+  const [tucked, setTucked] = useState(false);
+  useEffect(() => { try { setTucked(localStorage.getItem('sdi.shreeTucked') === '1'); } catch {} }, []);
+  const tuck = (t: boolean) => { setTucked(t); if (t) setOpen(false); try { localStorage.setItem('sdi.shreeTucked', t ? '1' : '0'); } catch {} }; const [msgs, setMsgs] = useState<Msg[]>([]); const [text, setText] = useState('');
   const [busy, setBusy] = useState(false); const [listening, setListening] = useState(false); const [speak, setSpeak] = useState(true);
   const rec = useRef<any>(null); const box = useRef<HTMLDivElement>(null); const router = useRouter();
   const SR = typeof window !== 'undefined' ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
@@ -71,7 +75,9 @@ export default function Shree() {
   }
 
   return <div data-notr="1">
-    <button className="shree-fab" title="Shree (Ctrl + J)" onClick={() => setOpen(!open)}>{open ? '✕' : <><span className="shree-dot">श्री</span><b>Shree</b></>}</button>
+    {tucked ? <button className="shree-tab" title="श्री" aria-label="Shree" onClick={() => tuck(false)}>श्री</button> : <div className="shree-fab-wrap">
+      <button className="shree-fab" title="Shree (Ctrl + J)" aria-label="Shree" onClick={() => setOpen(!open)}>{open ? '✕' : 'श्री'}</button>
+      {!open && <button className="shree-hide" title={en ? 'Hide to the side' : 'साइड में छुपाएँ'} aria-label="Hide Shree" onClick={() => tuck(true)}>›</button>}</div>}
     {open && <div className="shree-panel">
       <div className="shree-head"><div className="shree-av">श्री</div><div style={{ flex: 1 }}><b>Shree</b><div className="small" style={{ opacity: .8 }}>{en ? 'Your assistant – voice or text' : 'आपकी assistant – बोलिए या लिखिए'}</div></div>
         <button className="shree-ic" title={en ? 'Speak answers' : 'जवाब बोलकर सुनाएँ'} onClick={() => { setSpeak(!speak); if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); }}>{speak ? '🔊' : '🔇'}</button></div>

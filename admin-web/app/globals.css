@@ -295,8 +295,14 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; }
 @media (max-width: 1300px) { .owner-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } } @media (max-width: 700px) { .owner-kpis { grid-template-columns: 1fr 1fr; } .owner-hero { flex-wrap: wrap; } }
 
 /* Shree assistant */
-.shree-fab{position:fixed;right:22px;bottom:22px;z-index:900;display:flex;align-items:center;gap:8px;padding:10px 18px 10px 10px;border:0;border-radius:40px;background:linear-gradient(135deg,#E06A37,#B8441A);color:#fff;font-size:15px;box-shadow:0 8px 24px rgba(184,68,26,.35);cursor:pointer}
-.shree-fab:hover{transform:translateY(-1px)}
+.shree-fab-wrap{position:fixed;right:22px;bottom:22px;z-index:900}
+.shree-fab{width:58px;height:58px;display:grid;place-items:center;padding:0;border:2px solid #fff;border-radius:50%;background:radial-gradient(circle at 35% 30%,#F08A55,#E06A37 55%,#B8441A);color:#fff;font-size:22px;font-weight:800;line-height:1;box-shadow:0 8px 24px rgba(184,68,26,.35);cursor:pointer;transition:transform .2s}
+.shree-hide{position:absolute;top:-6px;left:-6px;width:22px;height:22px;border-radius:50%;border:0;background:#16213A;color:#fff;font-size:14px;line-height:22px;padding:0;cursor:pointer;opacity:.0;transition:opacity .2s}
+.shree-fab-wrap:hover .shree-hide,.shree-hide:focus{opacity:.9}
+@media (hover:none){.shree-hide{opacity:.75}}
+.shree-tab{position:fixed;right:0;bottom:90px;z-index:900;width:30px;height:52px;border:0;border-radius:26px 0 0 26px;background:linear-gradient(135deg,#E06A37,#B8441A);color:#fff;font-size:13px;font-weight:800;padding:0 0 0 6px;box-shadow:0 4px 14px rgba(184,68,26,.35);cursor:pointer;opacity:.85}
+.shree-tab:hover{opacity:1;width:40px}
+.shree-fab:hover{transform:scale(1.06)}
 .shree-dot{width:32px;height:32px;border-radius:50%;background:#fff;color:#B8441A;display:grid;place-items:center;font-weight:800;font-size:14px}
 .shree-panel{position:fixed;right:22px;bottom:84px;z-index:900;width:390px;max-width:calc(100vw - 24px);height:560px;max-height:calc(100vh - 110px);display:flex;flex-direction:column;background:var(--card,#fff);border:1px solid var(--border,#e5e7eb);border-radius:18px;box-shadow:0 18px 50px rgba(0,0,0,.25);overflow:hidden}
 .shree-head{display:flex;align-items:center;gap:10px;padding:12px 14px;background:#16213A;color:#fff}

@@ -59,24 +59,28 @@ class HelloShree {
 /// The floating श्री button: drag it anywhere (it sticks to the nearest side), tap to talk, long-press to switch "Hello Shree" on / off.
 class ShreeBubble extends StatefulWidget { final void Function(int, [String?])? goTab; const ShreeBubble({super.key, this.goTab}); @override State<ShreeBubble> createState() => _BubbleState(); }
 class _BubbleState extends State<ShreeBubble> with SingleTickerProviderStateMixin {
-  static const _store = FlutterSecureStorage(); Offset? pos; late final AnimationController pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat(reverse: true);
-  @override void initState() { super.initState(); _store.read(key: 'shree_pos').then((v) { if (v != null && mounted) { final p = v.split(','); setState(() => pos = Offset(double.tryParse(p[0]) ?? 0, double.tryParse(p[1]) ?? 0)); } }).catchError((_) {});
+  static const _store = FlutterSecureStorage(); Offset? pos; bool tucked = false; late final AnimationController pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat(reverse: true);
+  @override void initState() { super.initState(); _store.read(key: 'shree_pos').then((v) { if (v != null && mounted) { final p = v.split(','); setState(() { pos = Offset(double.tryParse(p[0]) ?? 0, double.tryParse(p[1]) ?? 0); tucked = p.length > 2 && p[2] == 't'; }); } }).catchError((_) {});
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) HelloShree.init(context, widget.goTab); }); }
   @override void dispose() { pulse.dispose(); super.dispose(); }
   @override Widget build(BuildContext c) => LayoutBuilder(builder: (c, box) {
     const s = 48.0; final w = box.maxWidth, h = box.maxHeight; final p = pos ?? Offset(w - s - 14, h - s - 96);
-    final x = p.dx.clamp(6.0, w - s - 6), y = p.dy.clamp(40.0, h - s - 84);
-    return Stack(children: [Positioned(left: x, top: y, child: GestureDetector(
-      onPanUpdate: (d) => setState(() => pos = Offset(x + d.delta.dx, y + d.delta.dy)),
-      onPanEnd: (_) { final nx = x + s / 2 < w / 2 ? 8.0 : w - s - 8; setState(() => pos = Offset(nx, y)); _store.write(key: 'shree_pos', value: '$nx,$y').catchError((_) {}); },
-      onTap: () => openShree(c, goTab: widget.goTab),
+    final y = p.dy.clamp(40.0, h - s - 84); final left = p.dx + s / 2 < w / 2;
+    // pushed past the screen edge → it hides in the side (only a small part stays visible); tap it to bring it back
+    final x = tucked ? (left ? -s * .55 : w - s * .45) : p.dx.clamp(6.0, w - s - 6);
+    return Stack(children: [Positioned(left: x, top: y, child: Opacity(opacity: tucked ? .8 : 1, child: GestureDetector(
+      onPanUpdate: (d) => setState(() { if (tucked) { tucked = false; } pos = Offset((pos ?? p).dx + d.delta.dx, y + d.delta.dy); }),
+      onPanEnd: (_) { final raw = (pos ?? p).dx; final t = raw < -s * .3 || raw > w - s * .7; final nx = raw + s / 2 < w / 2 ? 8.0 : w - s - 8;
+        setState(() { tucked = t; pos = Offset(nx, y); }); _store.write(key: 'shree_pos', value: '$nx,$y${t ? ',t' : ''}').catchError((_) {});
+        if (t && c.mounted) toast(c, L.t('श्री साइड में छुप गई – वापस लाने के लिए उस पर tap करें')); },
+      onTap: () { if (tucked) { setState(() => tucked = false); _store.write(key: 'shree_pos', value: '${(pos ?? p).dx},$y').catchError((_) {}); return; } openShree(c, goTab: widget.goTab); },
       onLongPress: () async { await HelloShree.toggle(); if (c.mounted) toast(c, HelloShree.on.value ? L.t('"Hello Shree" चालू – अब "Hello Shree" बोलिए') : L.t('"Hello Shree" बंद')); },
       child: ValueListenableBuilder<bool>(valueListenable: HelloShree.on, builder: (_, on, __) => ValueListenableBuilder<bool>(valueListenable: HelloShree.hearing, builder: (_, hear, __) => AnimatedBuilder(animation: pulse, builder: (_, __) {
         final k = hear ? pulse.value : 0.0;
         return Container(width: s, height: s, decoration: BoxDecoration(shape: BoxShape.circle, gradient: const RadialGradient(center: Alignment(-.35, -.45), colors: [Color(0xFFFFF4E8), Color(0xFFFFD9B5), Color(0xFFFFB27A)], stops: [0, .55, 1]),
             border: Border.all(color: Colors.white, width: 1.5), boxShadow: [BoxShadow(color: const Color(0xFFE06A37).withValues(alpha: .22 + .2 * k), blurRadius: 8 + 10 * k, spreadRadius: 4 * k)]),
           child: Stack(alignment: Alignment.center, children: [const Text('श्री', style: TextStyle(color: Color(0xFFC2541F), fontSize: 18, fontWeight: FontWeight.w900, height: 1.1)),
-            if (on) Positioned(right: 2, top: 2, child: Container(width: 10, height: 10, decoration: BoxDecoration(color: hear ? const Color(0xFF2FBF71) : Colors.blueGrey, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2))))])); })))))]);
+            if (on) Positioned(right: 2, top: 2, child: Container(width: 10, height: 10, decoration: BoxDecoration(color: hear ? const Color(0xFF2FBF71) : Colors.blueGrey, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2))))])); }))))))]);
   });
 }
 

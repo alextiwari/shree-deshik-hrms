@@ -74,3 +74,30 @@ test('insurance self-service: completeness, e-card data, hospital guide, correct
   const raviUser = (await sql(`SELECT id FROM users WHERE email='ravi@shreedeshik.demo'`))[0].id;
   assert.ok((await sql(`SELECT 1 FROM notifications WHERE user_id=$1 AND category='profile'`, [raviUser])).length, 'employee reminded');
 });
+
+test('insurance register: add for any employee, edit, fix wrong employee (PDF follows), members, duplicates, permissions', async () => {
+  const [a, b] = (await sql(`SELECT e.id FROM employees e WHERE e.status='active' ORDER BY e.id LIMIT 2`)).map(r => r.id);
+  const pno = 'REG' + Date.now().toString().slice(-7);
+  ok(await api('hr', 'POST', `/employees/${a}/insurance`, { insurer: 'Care Health Insurance', policy_no: pno, start_date: '2026-09-04', end_date: '2027-09-03', premium: 13131, members: [{ name: 'Wrong Person', relation: 'Self' }] }));
+  const conflict = await api('hr', 'POST', `/employees/${b}/insurance`, { policy_no: pno });
+  assert.equal(conflict.status, 409, 'same policy number on another employee is not silently moved'); assert.match(conflict.body.message, /Edit → Employee/);
+  const pol = ok(await api('hr', 'GET', '/insurance')).find(p => p.policy_no === pno);
+  // PDF on the wrong employee
+  const fd = new FormData(); fd.append('file', new Blob([Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF')], { type: 'application/pdf' }), 'policy.pdf');
+  const up = await fetch(`${API}/insurance/${pol.id}/file`, { method: 'POST', headers: { Authorization: `Bearer ${T.hr}` }, body: fd }); assert.equal(up.status, 201);
+  assert.equal((await api('ravi', 'PATCH', `/insurance/${pol.id}`, { employee_id: b })).status, 403, 'employee cannot edit policies');
+  const mv = ok(await api('hr', 'PATCH', `/insurance/${pol.id}`, { employee_id: b, move_reason: 'Put on the wrong employee by mistake', plan: 'Ultimate Care', tpa_phone: '1800 102 4488', members: [{ name: 'right person', relation: 'self', date_of_birth: '1990-05-15' }, { name: 'Spouse Name', relation: 'Wife' }] }));
+  assert.equal(mv.moved, true);
+  const after = ok(await api('hr', 'GET', '/insurance')).find(p => p.id === pol.id);
+  assert.equal(after.employee_id, b); assert.equal(after.plan, 'Ultimate Care'); assert.equal(after.tpa_phone, '1800 102 4488'); assert.equal(after.members, 2); assert.equal(after.covered_members[0].name, 'Right Person');
+  const f = (await sql('SELECT owner_employee_id FROM files WHERE id=$1', [after.file_id]))[0]; assert.equal(f.owner_employee_id, b, 'PDF follows the policy');
+  assert.equal((await sql(`SELECT employee_id FROM employee_documents WHERE doc_type=$1`, [`Health insurance policy ${pno}`]))[0].employee_id, b, 'document entry follows');
+  assert.ok((await sql(`SELECT 1 FROM audit_logs WHERE entity='insurance_policies' AND entity_id=$1 AND action='move'`, [String(pol.id)])).length, 'move is audited');
+  // duplicate number / bad dates
+  const other = ok(await api('hr', 'GET', '/insurance')).find(p => p.id !== pol.id);
+  if (other) assert.equal((await api('hr', 'PATCH', `/insurance/${pol.id}`, { policy_no: other.policy_no })).status, 409);
+  assert.equal((await api('hr', 'PATCH', `/insurance/${pol.id}`, { start_date: '2027-01-01', end_date: '2026-01-01' })).status, 400);
+  ok(await api('hr', 'PATCH', `/insurance/${pol.id}`, { premium_status: 'paid', premium_paid_at: '2026-12-01' }));
+  assert.equal(ok(await api('hr', 'GET', '/insurance')).find(p => p.id === pol.id).premium_status, 'paid');
+  ok(await api('hr', 'DELETE', `/insurance/${pol.id}`)); assert.ok(!ok(await api('hr', 'GET', '/insurance')).some(p => p.id === pol.id));
+});

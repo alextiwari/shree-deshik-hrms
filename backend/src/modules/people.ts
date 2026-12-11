@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, OnModuleDestroy, OnModuleInit, Param, Patch, Post, Put, Query, UploadedFile, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, ConflictException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, OnModuleDestroy, OnModuleInit, Param, Patch, Post, Put, Query, UploadedFile, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
@@ -131,9 +131,41 @@ export class PeopleController implements OnModuleInit, OnModuleDestroy {
     const d = pick(b, { insurer: 'string', plan: 'string', policy_no: { type: 'string', required: true }, cover_type: 'string', start_date: 'date', end_date: 'date', premium: { type: 'money', min: 0 }, payment_mode: 'string', sum_insured: 'string', nominee: 'string', nominee_share: 'string', medical_notes: 'text', premium_due_date: 'date', premium_paid_at: 'date', premium_status: 'string', insurer_contact_name: 'string', insurer_contact_phone: 'string', insurer_email: 'email', tpa_name: 'string', tpa_phone: 'string', members: 'json' });
     if (d.premium_status && !['pending','paid','not_applicable'].includes(d.premium_status)) throw new BadRequestException('Premium status must be pending, paid or not applicable');
     if (typeof d.members === 'string') { try { d.members = JSON.parse(d.members); } catch { d.members = []; } }
+    const other = await this.db.one(`SELECT p.id, e.first_name || ' ' || COALESCE(e.last_name,'') name, e.employee_code FROM insurance_policies p JOIN employees e ON e.id=p.employee_id WHERE p.policy_no=$1 AND p.employee_id<>$2`, [d.policy_no.trim().toUpperCase(), eid]);
+    if (other) throw new ConflictException(`Policy ${d.policy_no.trim().toUpperCase()} is already with ${other.name.trim()} (${other.employee_code}). To move it, use Edit → Employee on the Health Insurance page.`);
     const p = await this.upsertPolicy(eid, { ...d, policy_no: d.policy_no.trim().toUpperCase() }, (Array.isArray(d.members) ? d.members : []).map((m: any) => ({ name: String(m.name ?? ''), relation: relation(m.relation), dob: dateOf(m.date_of_birth), aadhaar: null, medical: m.medical_note ?? null })).filter((m: any) => m.name));
     if (d.tpa_name !== undefined || d.tpa_phone !== undefined) await this.db.q('UPDATE insurance_policies SET tpa_name=COALESCE($2, tpa_name), tpa_phone=COALESCE($3, tpa_phone) WHERE id=$1', [p, d.tpa_name ?? null, d.tpa_phone ?? null]);
     await this.audit.log(u, 'upsert', 'insurance_policies', p); return { id: p };
+  }
+  /** Edit a policy from the Health Insurance register – any field, the covered members, or move it to the right employee (wrong person by mistake). */
+  @Perm('employees.write') @Patch('insurance/:id') async editPolicy(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const pid = idParam(id); const before = await this.db.one('SELECT * FROM insurance_policies WHERE id=$1', [pid]); if (!before) throw new NotFoundException('Policy not found');
+    const d = pick(b, { employee_id: 'int', insurer: 'string', plan: 'string', policy_no: 'string', cover_type: 'string', start_date: 'date', end_date: 'date', premium: { type: 'money', min: 0 }, payment_mode: 'string', sum_insured: 'string', nominee: 'string', nominee_share: 'string',
+      premium_due_date: 'date', premium_paid_at: 'date', premium_status: 'string', insurer_contact_name: 'string', insurer_contact_phone: 'string', insurer_email: 'email', tpa_name: 'string', tpa_phone: 'string', members: 'json', move_reason: 'text' }, true);
+    if (d.premium_status && !['pending', 'paid', 'not_applicable'].includes(d.premium_status)) throw new BadRequestException('Premium status must be pending, paid or not applicable');
+    if (d.policy_no !== undefined) { d.policy_no = String(d.policy_no ?? '').trim().toUpperCase(); if (!d.policy_no) throw new BadRequestException('Policy number is required');
+      if (await this.db.one('SELECT 1 FROM insurance_policies WHERE policy_no=$1 AND id<>$2', [d.policy_no, pid])) throw new ConflictException('Another policy already has this number'); }
+    if (d.start_date && d.end_date && d.end_date < d.start_date) throw new BadRequestException('Valid until must be after valid from');
+    const moving = d.employee_id && d.employee_id !== before.employee_id;
+    if (moving) { const e = await this.db.one('SELECT id FROM employees WHERE id=$1', [d.employee_id]); if (!e) throw new BadRequestException('Employee not found'); }
+    let members = d.members; delete d.members; const reason = d.move_reason; delete d.move_reason;
+    if (typeof members === 'string') { try { members = JSON.parse(members); } catch { members = undefined; } }
+    await this.db.tx(async c => {
+      const keys = Object.keys(d).filter(k => d[k] !== undefined);
+      if (keys.length) await c.query(`UPDATE insurance_policies SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(', ')}, updated_at=now() WHERE id=$1`, [pid, ...keys.map(k => d[k] === '' ? null : d[k])]);
+      if (Array.isArray(members)) {
+        await c.query('DELETE FROM insurance_members WHERE policy_id=$1', [pid]);
+        for (const m of members) { const n = String(m?.name ?? '').trim(); if (!n) continue; await c.query('INSERT INTO insurance_members(policy_id, name, relation, date_of_birth) VALUES ($1,$2,$3,$4)', [pid, title(n), relation(m.relation), dateOf(m.date_of_birth)]); }
+      }
+      if (moving) {
+        // the policy PDF and its document entry follow the policy to the right employee
+        if (before.file_id) await c.query('UPDATE files SET owner_employee_id=$2 WHERE id=$1', [before.file_id, d.employee_id]);
+        await c.query(`UPDATE employee_documents SET employee_id=$2 WHERE employee_id=$1 AND doc_type=$3`, [before.employee_id, d.employee_id, `Health insurance policy ${before.policy_no}`]);
+      }
+      if (d.policy_no && d.policy_no !== before.policy_no) await c.query(`UPDATE employee_documents SET doc_type=$3 WHERE employee_id=$1 AND doc_type=$2`, [d.employee_id ?? before.employee_id, `Health insurance policy ${before.policy_no}`, `Health insurance policy ${d.policy_no}`]);
+    });
+    await this.audit.log(u, moving ? 'move' : 'update', 'insurance_policies', pid, { employee_id: before.employee_id, policy_no: before.policy_no }, { ...d, members: Array.isArray(members) ? members.length : undefined, reason: reason ?? undefined });
+    return { id: pid, moved: !!moving };
   }
   @Perm('employees.write') @Delete('insurance/:id') async delPolicy(@Param('id') id: string, @User() u: AuthUser) { await this.db.q('DELETE FROM insurance_policies WHERE id=$1', [idParam(id)]); await this.audit.log(u, 'delete', 'insurance_policies', idParam(id)); return { ok: true }; }
   @Perm('employees.write') @Post('insurance/:id/file') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 15 << 20 } }))
@@ -295,7 +327,7 @@ export class PeopleController implements OnModuleInit, OnModuleDestroy {
 
   @Perm('employees.read') @Get('insurance') async all() {
     return this.db.q(`SELECT p.id, p.employee_id, e.first_name || ' ' || COALESCE(e.last_name,'') employee, e.employee_code, p.insurer, p.plan, p.policy_no, p.cover_type, p.start_date, p.end_date, p.premium, p.sum_insured, p.file_id,
-        p.premium_due_date, p.premium_paid_at, p.premium_status, p.insurer_contact_name, p.insurer_contact_phone, p.insurer_email,
+        p.premium_due_date, p.premium_paid_at, p.premium_status, p.insurer_contact_name, p.insurer_contact_phone, p.insurer_email, p.payment_mode, p.nominee, p.nominee_share, p.tpa_name, p.tpa_phone,
         (SELECT count(*)::int FROM insurance_members m WHERE m.policy_id=p.id) members,
         COALESCE((SELECT json_agg(json_build_object('name',m.name,'relation',m.relation,'date_of_birth',m.date_of_birth) ORDER BY m.id) FROM insurance_members m WHERE m.policy_id=p.id),'[]'::json) covered_members
         FROM insurance_policies p JOIN employees e ON e.id=p.employee_id ORDER BY p.end_date NULLS LAST`);
