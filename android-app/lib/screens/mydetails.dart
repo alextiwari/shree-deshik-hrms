@@ -57,6 +57,17 @@ class _MDState extends State<MyDetailsPage> {
     Text(L.t('Bank, ID, DOB और address बदलाव HR approval के बाद लागू होंगे।'), style: const TextStyle(fontSize: 12)), const SizedBox(height: 8),
     f('bank_name', 'Bank name'), f('ifsc', 'IFSC', hint: 'SBIN0001234'), f('bank_account', 'Account number', kb: TextInputType.number), f('pan', 'PAN', hint: 'ABCDE1234F'), f('aadhaar', 'Aadhaar', kb: TextInputType.number, hint: '12 digits'),
     const SizedBox(height: 14), FilledButton.icon(onPressed: busy ? null : save, icon: const Icon(Icons.save), label: Text(L.t('Save'))),
+    head('My profile change requests'),
+    Loader<List>(load: () async => List.from(await Api.I.get('/me/profile-change-requests')), builder: (context, requests, _) => Column(children: [
+      if (requests.isEmpty) Card(child: ListTile(leading: const Icon(Icons.info_outline), title: Text(L.t('No profile change requests yet')))),
+      for (final r in requests) Card(child: ListTile(
+        leading: Icon(r['status'] == 'approved' ? Icons.check_circle : r['status'] == 'rejected' ? Icons.cancel : Icons.hourglass_top,
+          color: r['status'] == 'approved' ? Colors.green : r['status'] == 'rejected' ? Colors.red : Brand.orange),
+        title: Text(List.from(r['changed_fields'] ?? []).join(', '), style: const TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: Text('${r['reason'] ?? ''} · ${r['submitted_at'] ?? ''}${r['decision_comment'] != null ? '\\n${r['decision_comment']}' : ''}'),
+        trailing: chip('${r['status']}'),
+      )),
+    ])),
   ]))]));
 }
 
