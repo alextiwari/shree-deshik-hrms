@@ -38,7 +38,7 @@ class _MDState extends State<MyDetailsPage> {
             FilledButton(onPressed: () => Navigator.pop(d, reason.text.trim()), child: Text(L.t('Submit for HR approval')))],
         ));
         if (why == null || why.isEmpty) { if (mounted) toast(context, L.t('Approval request cancelled'), error: true); return; }
-        await Api.I.post('/me/profile-change-requests', {'changes': controlled, 'reason': why});
+        await Api.I.post('/me/profile-change-requests', {...controlled, 'reason': why});
       }
       await Api.I.post('/me/nickname', {'nickname': nick.text.trim()});
       if (mounted) { toast(context, L.t('Saved ✓')); Navigator.pop(context, true); }
