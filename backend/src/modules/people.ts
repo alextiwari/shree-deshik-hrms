@@ -52,7 +52,7 @@ async function loadXlsx(buf: Buffer) {
 
 type Person = { name: string; relation: string; dob: string | null; aadhaar: string | null; marital?: string | null };
 type Holder = { excel_name: string; self: Person | null; family: Person[] };
-type Policy = { holder: string; policy_no: string; plan?: string; cover_type?: string; start_date?: string | null; end_date?: string | null; premium?: number | null; payment_mode?: string; premium_due_date?: string | null; premium_paid_at?: string | null; premium_status?: string; insurer_contact_name?: string; insurer_contact_phone?: string; insurer_email?: string; sum_insured?: string; nominee?: string; nominee_share?: string; medical_notes?: string | null; source_pdf?: string; members: Person[] & { medical?: string }[] };
+type Policy = { holder: string; insurer?: string; policy_no: string; plan?: string; cover_type?: string; start_date?: string | null; end_date?: string | null; premium?: number | null; payment_mode?: string; premium_due_date?: string | null; premium_paid_at?: string | null; premium_status?: string; insurer_contact_name?: string; insurer_contact_phone?: string; insurer_email?: string; sum_insured?: string; nominee?: string; nominee_share?: string; medical_notes?: string | null; source_pdf?: string; members: Person[] & { medical?: string }[] };
 
 @Controller()
 export class PeopleController implements OnModuleInit, OnModuleDestroy {
@@ -249,8 +249,8 @@ export class PeopleController implements OnModuleInit, OnModuleDestroy {
         for (const r of reg) {
           const no = String(r['policy no.'] ?? '').trim().toUpperCase(); if (!/^[A-Z0-9-]{5,}$/.test(no)) continue;
           const med = [r['pre-existing / medical declaration'], r['other medical history']].map(x => String(x ?? '').trim()).filter(x => x && !/^none/i.test(x)).join('; ');
-          policies.push({ holder: String(r['policyholder']).trim(), policy_no: no, plan: r['plan'] ?? undefined, cover_type: r['cover type'] ?? undefined, start_date: dateOf(r['start date']), end_date: dateOf(r['end date']),
-            premium: money(r['premium (₹)']), payment_mode: r['payment mode'] ?? undefined, premium_due_date: dateOf(r['premium due date']), premium_paid_at: dateOf(r['premium paid date']), premium_status: r['premium status'] ? String(r['premium status']).toLowerCase() : undefined, insurer_contact_name: r['insurance contact name'] ?? undefined, insurer_contact_phone: r['insurance contact phone'] ?? undefined, insurer_email: r['insurance email'] ?? undefined, sum_insured: r['sum insured'] != null ? (typeof r['sum insured'] === 'number' ? `₹${Number(r['sum insured']).toLocaleString('en-IN')}` : String(r['sum insured'])) : undefined,
+          policies.push({ holder: String(r['policyholder']).trim(), insurer: r['insurer'] ?? r['insurance company'] ?? undefined, policy_no: no, plan: r['plan'] ?? undefined, cover_type: r['cover type'] ?? undefined, start_date: dateOf(r['start date']), end_date: dateOf(r['end date']),
+            premium: money(r['premium (₹)']), payment_mode: r['payment mode'] ?? undefined, premium_due_date: dateOf(r['premium due date']), premium_paid_at: dateOf(r['premium paid date']), premium_status: r['premium status'] ? (['paid','pending','not_applicable'].includes(String(r['premium status']).toLowerCase()) ? String(r['premium status']).toLowerCase() : 'pending') : undefined, insurer_contact_name: r['insurance contact name'] ?? undefined, insurer_contact_phone: r['insurance contact phone'] ?? undefined, insurer_email: r['insurance email'] ?? undefined, sum_insured: r['sum insured'] != null ? (typeof r['sum insured'] === 'number' ? `₹${Number(r['sum insured']).toLocaleString('en-IN')}` : String(r['sum insured'])) : undefined,
             nominee: r['nominee'] ?? undefined, nominee_share: r['nominee share'] ?? undefined, medical_notes: med || null, source_pdf: r['source pdf'] ?? undefined, members: [] as any });
         }
         continue;
