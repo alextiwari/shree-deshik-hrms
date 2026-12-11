@@ -1,0 +1,50 @@
+name: feature-validation
+on:
+  push:
+    branches: ['feature/pending-erp-modules']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: hrms
+          POSTGRES_PASSWORD: hrms
+          POSTGRES_DB: hrms
+        ports: ['54329:5432']
+        options: >-
+          --health-cmd "pg_isready -U hrms -d hrms"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://hrms:hrms@127.0.0.1:54329/hrms
+      DEMO_PASSWORD: CiDemoPass123
+      STORAGE_DIR: /tmp/sdi-storage
+      GEMINI_BASE: http://127.0.0.1:54399
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:libs && npm run test:unit
+      - run: npm run build -w backend && npm run build -w admin-web
+      - run: node backend/dist/cli/seed-demo.js
+      - name: Run end-to-end tests
+        run: |
+          node backend/dist/main.js > /tmp/sdi-api.log 2>&1 &
+          echo $! > /tmp/sdi-api.pid
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4000/api/health >/dev/null; then break; fi
+            sleep 2
+          done
+          npm run test:e2e
+      - if: always()
+        run: cat /tmp/sdi-api.log || true
