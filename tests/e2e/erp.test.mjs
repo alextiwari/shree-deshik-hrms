@@ -147,3 +147,15 @@ test('sales targets & incentive, active-lead limit setting, partner commission f
   ok(await api('admin', 'GET', '/erp/documents?expiring=1'));
   const x = await fetch(API + '/accounts/export/trial-balance', { headers: { Authorization: `Bearer ${T.admin}` } }); assert.equal(x.status, 200); assert.match(x.headers.get('content-type'), /spreadsheet/);
 });
+
+test('delete units entered by mistake: clean units go, booked units stay; staff without inventory rights blocked', async () => {
+  const p = ok(await api('admin', 'GET', '/crm/all-projects'))[0];
+  ok(await api('admin', 'POST', `/crm/projects/${p.id}/units/bulk`, { prefix: 'WRONG-', from: 1, to: 3 }));
+  const us = ok(await api('admin', 'GET', `/crm/projects/${p.id}/units`)); const wrong = us.filter(u => u.label.startsWith('WRONG-')); assert.equal(wrong.length, 3);
+  const booked = us.find(u => u.booking_id);
+  assert.equal((await api('admin', 'POST', `/crm/projects/${p.id}/units/delete`, { unit_ids: [wrong[0].id] })).status, 400, 'reason required');
+  assert.equal((await api('ravi', 'POST', `/crm/projects/${p.id}/units/delete`, { unit_ids: [wrong[0].id], reason: 'x' })).status, 403);
+  const r = ok(await api('admin', 'POST', `/crm/projects/${p.id}/units/delete`, { unit_ids: [...wrong.map(u => u.id), ...(booked ? [booked.id] : [])], reason: 'Wrong numbers uploaded' }));
+  assert.equal(r.deleted, 3); if (booked) assert.ok(r.kept.some(k => k.label === booked.label), 'booked unit kept');
+  assert.ok(!ok(await api('admin', 'GET', `/crm/projects/${p.id}/units`)).some(u => u.label.startsWith('WRONG-')));
+});

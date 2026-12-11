@@ -412,8 +412,26 @@ function InventorySetup({ onClose }: { onClose: () => void }) {
         <Fld label="Type"><input value={b.config ?? ''} onChange={e => setB({ ...b, config: e.target.value })} placeholder="2BHK / 3BHK Villa / Plot" /></Fld><Fld label="Area (sq ft)"><input type="number" value={b.area_sqft ?? ''} onChange={e => setB({ ...b, area_sqft: Number(e.target.value) || undefined })} /></Fld>
         <Fld label="Price (₹)"><input type="number" value={b.rate ?? ''} onChange={e => setB({ ...b, rate: Number(e.target.value) || undefined })} /></Fld><Fld label="Facing"><select value={b.facing ?? ''} onChange={e => setB({ ...b, facing: e.target.value || undefined })}><option value="">—</option>{['East', 'West', 'North', 'South', 'North-East', 'North-West', 'South-East', 'South-West'].map(x => <option key={x}>{x}</option>)}</select></Fld></div>
       {p.for_sale && <StagesAndUpdates projectId={p.id} />}
-      <button className="btn primary mt" onClick={async () => { try { const r = await post(`/crm/projects/${p.id}/units/bulk`, b); toast(`${r.added} units added${r.skipped ? `, ${r.skipped} already there` : ''}`); setErr(null); A.reload(); } catch (e) { setErr(e); } }}><I.Plus size={14} />Add units</button></>}
+      <button className="btn primary mt" onClick={async () => { try { const r = await post(`/crm/projects/${p.id}/units/bulk`, b); toast(`${r.added} units added${r.skipped ? `, ${r.skipped} already there` : ''}`); setErr(null); A.reload(); } catch (e) { setErr(e); } }}><I.Plus size={14} />Add units</button>
+      <UnitsDelete key={p.id} projectId={p.id} onDone={() => A.reload()} /></>}
   </Modal>;
+}
+/** Delete units entered by mistake (wrong numbers, wrong project, double Excel upload). Units with a booking / loan file / defect are never deleted. */
+function UnitsDelete({ projectId, onDone }: { projectId: number; onDone: () => void }) {
+  const U = useLoad<any[]>(`/crm/projects/${projectId}/units`); const toast = useToast(); const [open, setOpen] = useState(false); const [sel, setSel] = useState<number[]>([]); const [res, setRes] = useState<any>(null); const [err, setErr] = useState<any>(null);
+  const rows = U.data ?? []; const free = rows.filter(u => !u.booking_id && ['available', 'blocked', 'hold'].includes(u.status));
+  const run = async () => { const reason = prompt(`Delete ${sel.length} unit(s)? This cannot be undone.\nWhy (e.g. "wrong numbers uploaded")?`); if (!reason) return;
+    try { const r = await post(`/crm/projects/${projectId}/units/delete`, { unit_ids: sel, reason }); setRes(r); setSel([]); toast(`${r.deleted} unit(s) deleted`); setErr(null); U.reload(); onDone(); } catch (e) { setErr(e); } };
+  if (!open) return <div className="mt"><button className="btn sm ghost" style={{ color: 'var(--c-danger)' }} onClick={() => setOpen(true)}><I.Trash2 size={14} />Wrong units entered? Delete units</button></div>;
+  return <div className="card card-in mt"><div className="card-b"><h3 style={{ marginTop: 0 }}>Delete wrong units</h3>
+    <p className="small muted">Tick the units entered by mistake. Booked / sold units, and any unit that ever had a booking, loan file or defect record, cannot be deleted – change their details or mark them Blocked instead.</p><ErrorBox e={err} />
+    <div className="row mb"><button className="btn sm" onClick={() => setSel(free.map(u => u.id))}>Select all deletable ({free.length})</button><button className="btn sm" onClick={() => setSel([])}>Clear</button>
+      <button className="btn sm danger right" disabled={!sel.length} onClick={run}><I.Trash2 size={13} />Delete {sel.length || ''} selected</button><button className="btn sm" onClick={() => { setOpen(false); setRes(null); }}>Close</button></div>
+    <div className="row wrap" style={{ gap: 6, maxHeight: 240, overflow: 'auto' }}>{rows.map(u => { const can = free.includes(u); const on = sel.includes(u.id);
+      return <label key={u.id} className="check" title={can ? '' : 'Has booking / not deletable'} style={{ opacity: can ? 1 : .45, border: '1px solid var(--c-border)', borderRadius: 8, padding: '3px 8px', background: on ? 'color-mix(in srgb, var(--c-danger) 12%, transparent)' : undefined }}>
+        <input type="checkbox" disabled={!can} checked={on} onChange={e => setSel(e.target.checked ? [...sel, u.id] : sel.filter(x => x !== u.id))} />{u.label}</label>; })}
+      {!rows.length && <span className="muted">No units in this project.</span>}</div>
+    {res?.kept?.length > 0 && <div className="err mt">Not deleted: {res.kept.map((k: any) => `${k.label} (${k.why})`).join(', ')}</div>}</div></div>;
 }
 
 function BookingImport({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {

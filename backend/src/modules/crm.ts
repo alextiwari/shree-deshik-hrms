@@ -507,6 +507,19 @@ export class CrmController {
     return this.db.q(`SELECT x.*, x.area_sqft::float, x.rate::float, b.id booking_id, b.buyer_name, ${NAME_SQL('h')} hold_by_name FROM crm_units x LEFT JOIN crm_bookings b ON b.unit_id=x.id AND b.status='active' LEFT JOIN users hu ON hu.id=x.hold_by LEFT JOIN employees he ON he.id=hu.employee_id
       WHERE x.project_id=$1 ORDER BY x.floor NULLS FIRST, length(x.label), x.label`, [idParam(id)]);
   }
+  /** Remove units entered by mistake. Only clean units go: never booked (not even a cancelled booking), no loan file, no site defect – those stay and are reported back (block them instead). */
+  @Perm('crm.inventory.manage') @Post('crm/projects/:id/units/delete') async deleteUnits(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const pid = idParam(id); const d = pick(b, { unit_ids: 'int[]', all: 'bool', reason: { type: 'text', required: true } });
+    if (!d.all && !d.unit_ids?.length) throw new BadRequestException('Choose the units to delete');
+    const units = await this.db.q(`SELECT x.id, x.label, x.status, EXISTS (SELECT 1 FROM crm_bookings b WHERE b.unit_id=x.id) booked, EXISTS (SELECT 1 FROM loan_files f WHERE f.unit_id=x.id) loan,
+        EXISTS (SELECT 1 FROM con_issues i WHERE i.unit_id=x.id) issue FROM crm_units x WHERE x.project_id=$1 ${d.all ? '' : 'AND x.id = ANY($2::int[])'}`, d.all ? [pid] : [pid, d.unit_ids]);
+    if (!units.length) throw new BadRequestException('No such units in this project');
+    const ok = units.filter((x: any) => !x.booked && !x.loan && !x.issue && ['available', 'blocked', 'hold'].includes(x.status));
+    const kept = units.filter((x: any) => !ok.includes(x)).map((x: any) => ({ label: x.label, why: x.booked ? 'has a booking (even cancelled) – payments and history must stay' : x.loan ? 'has a home-loan file' : x.issue ? 'has a site defect record' : `status ${x.status}` }));
+    if (ok.length) await this.db.tx(async c => { await c.query('DELETE FROM crm_units WHERE id = ANY($1::int[])', [ok.map((x: any) => x.id)]);
+      await this.audit.log(u, 'crm.units.delete', 'projects', pid, { units: ok.map((x: any) => x.label) }, { reason: d.reason }, c); });
+    return { deleted: ok.length, deleted_labels: ok.map((x: any) => x.label), kept };
+  }
   /** Add many units at once: prefix + number range (e.g. "Plot " 1–51, or floors 1–5 × 8 flats = 101…508). */
   @Perm('crm.inventory.manage') @Post('crm/projects/:id/units/bulk') async bulk(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
     const pid = idParam(id); const d = pick(b, { prefix: { type: 'string', maxLen: 20 }, from: { type: 'int', required: true, min: 0, max: 9999 }, to: { type: 'int', required: true, min: 0, max: 9999 }, floors: { type: 'int', min: 1, max: 60 },
