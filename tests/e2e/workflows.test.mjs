@@ -79,6 +79,18 @@ test('employee creation and editing (auto ID, login, salary authorization, audit
   const dup = await api('hr', 'POST', '/employees', { first_name: 'Dup', email: 'test.joiner@shreedeshik.demo', joining_date: '2026-11-20' }); assert.equal(dup.status, 409);
   ok(await api('ravi', 'PATCH', '/me/profile', { phone: '9899999999' }));
   assert.equal((await api('ravi', 'PATCH', '/me/profile', { monthly_salary: 1 })).status, 400, 'self-service cannot touch non-editable fields');
+  assert.equal((await api('ravi', 'PATCH', '/me/profile', { bank_account: '111122223333' })).status, 400, 'sensitive profile fields cannot bypass approval');
+  const request = ok(await api('ravi', 'POST', '/me/profile-change-requests', { bank_account: '111122223333', ifsc: 'SBIN0001234', reason: 'Updated bank account' }));
+  assert.equal(request.status, 'pending');
+  const mine = ok(await api('ravi', 'GET', '/me/profile-change-requests'));
+  assert.ok(mine.some(x => x.id === request.id && x.status === 'pending'), 'employee can track own request');
+  const inbox = ok(await api('hr', 'GET', '/approvals/inbox?status=pending'));
+  const task = inbox.find(x => x.request_type === 'profile_change' && x.request_id === request.id);
+  assert.ok(task, 'HR receives profile change approval task');
+  assert.ok(String(task.summary.requested_changes).includes('bank account') && !String(task.summary.requested_changes).includes('111122223333'), 'approval details mask bank account');
+  ok(await api('hr', 'POST', `/approvals/${task.id}/decide`, { decision: 'approve', comment: 'Verified' }));
+  const updated = ok(await api('hr', 'GET', `/employees/${ids.ravi}`));
+  assert.equal(updated.bank_account, '111122223333', 'approved value is applied to employee profile');
 });
 
 // ---------------------------------------------------------------- Attendance & GPS
