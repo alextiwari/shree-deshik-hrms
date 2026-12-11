@@ -12,6 +12,7 @@ import { AuthController } from './modules/auth';
 import { MastersController } from './modules/masters';
 import { EmployeesController } from './modules/employees';
 import { ProfileChangesController } from './modules/profile-changes';
+import { InsuranceSelfController } from './modules/insurance-self';
 import { AttendanceController } from './modules/attendance';
 import { LeaveController } from './modules/leave';
 import { LeaveEngine } from './modules/leave-engine';
@@ -49,7 +50,7 @@ import { VariantsController } from './modules/variants';
 import { ExtrasController, ExtrasDaily } from './modules/extras';
 
 @Module({
-  controllers: [ExtrasController, VariantsController, InventoryController, AccountsController, ConstructionController, ErpController, AuthController, MastersController, EmployeesController, ProfileChangesController, AttendanceController, LeaveController, LeaveReportsController, PayrollController, ExpensesController, AssetsController, StudioController, WorkController, DashboardController, WhatsAppController, MaterialsController, UpdatesController, SecurityController, TasksController, TeamController, FrontDeskController, AssistantController, SelfServiceController, OperationsController, PeopleController, CrmController, CrmPublicController, CrmPostSalesController, PortalController, CrmPlanController, WaKitController, CrmBookingImportController, CrmClientsController, CrmChargesController, LoanController, ShreeAiController],
+  controllers: [InsuranceSelfController, ExtrasController, VariantsController, InventoryController, AccountsController, ConstructionController, ErpController, AuthController, MastersController, EmployeesController, ProfileChangesController, AttendanceController, LeaveController, LeaveReportsController, PayrollController, ExpensesController, AssetsController, StudioController, WorkController, DashboardController, WhatsAppController, MaterialsController, UpdatesController, SecurityController, TasksController, TeamController, FrontDeskController, AssistantController, SelfServiceController, OperationsController, PeopleController, CrmController, CrmPublicController, CrmPostSalesController, PortalController, CrmPlanController, WaKitController, CrmBookingImportController, CrmClientsController, CrmChargesController, LoanController, ShreeAiController],
   providers: [ExtrasDaily, AccCore, ConDaily, LoanCore, LoanDaily, ShreeAi, Db, Audit, Files, Live, Notify, Approvals, Calc, LeaveEngine, WhatsAppReport, CrmCore, CrmDaily, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ErrorFilter }],
 })
 export class AppModule {}

@@ -58,6 +58,8 @@ export function FamilyInsurance({ id, canWrite }: { id: number; canWrite: boolea
         <label>Insurance Contact Name<input value={policy.insurer_contact_name ?? ''} onChange={e => setP('insurer_contact_name', e.target.value)} /></label>
         <label>Insurance Contact Mobile<input value={policy.insurer_contact_phone ?? ''} onChange={e => setP('insurer_contact_phone', e.target.value)} /></label>
         <label>Insurance Contact Email<input type="email" value={policy.insurer_email ?? ''} onChange={e => setP('insurer_email', e.target.value)} /></label>
+        <label>TPA / cashless helpline name<input value={policy.tpa_name ?? ''} onChange={e => setP('tpa_name', e.target.value)} placeholder="e.g. Medi Assist" /></label>
+        <label>TPA / cashless helpline number<input value={policy.tpa_phone ?? ''} onChange={e => setP('tpa_phone', e.target.value)} /></label>
         <label>Nominee<input value={policy.nominee ?? ''} onChange={e => setP('nominee', e.target.value)} /></label>
         <label>Nominee Share<input value={policy.nominee_share ?? ''} onChange={e => setP('nominee_share', e.target.value)} /></label>
         <label style={{ gridColumn: '1 / -1' }}>Covered Members (one per line: Name, Relation, DOB)<textarea rows={3} value={policy.members_text ?? ''} onChange={e => setP('members_text', e.target.value)} placeholder={'Employee Name, Self, 1990-05-15\nFamily Name, Wife, 1992-01-01'} /></label>
@@ -73,6 +75,7 @@ export function FamilyInsurance({ id, canWrite }: { id: number; canWrite: boolea
         <dt>Next premium due</dt><dd>{fmtDate(p.premium_due_date)} · <Badge c={p.premium_status === 'paid' ? 'b-green' : p.premium_status === 'pending' ? 'b-amber' : 'b-gray'}>{p.premium_status ?? 'pending'}</Badge></dd>{p.premium_paid_at && <><dt>Paid date</dt><dd>{fmtDate(p.premium_paid_at)}</dd></>}
         <dt>Sum insured</dt><dd>{p.sum_insured ?? '—'}</dd><dt>Nominee</dt><dd>{p.nominee ?? '—'}{p.nominee_share ? ` (${p.nominee_share})` : ''}</dd>
         {p.medical_notes && <><dt>Medical declaration</dt><dd>{p.medical_notes}</dd></>}</div>
+      {(p.tpa_name || p.tpa_phone) && <div className="small muted mt">TPA / cashless helpline: {[p.tpa_name, p.tpa_phone].filter(Boolean).join(' · ')}</div>}
       {(p.insurer_contact_name || p.insurer_contact_phone || p.insurer_email) && <div className="small muted mt">Insurance contact: {[p.insurer_contact_name, p.insurer_contact_phone, p.insurer_email].filter(Boolean).join(' · ')}</div>}
             <div className="small muted mt">Covered: {p.members.map((m: any) => `${m.name} (${m.relation}${m.medical_note && m.medical_note !== '(restricted)' ? ` – ${m.medical_note}` : ''})`).join(', ') || '—'}</div>
       <div className="row mt">{p.file_id ? <a className="btn sm" href={fileUrl(p.file_id)} target="_blank" rel="noreferrer"><I.FileText size={13} />Open policy PDF</a> : <span className="small muted">PDF not uploaded</span>}

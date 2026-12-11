@@ -4,6 +4,7 @@ import { DataTable } from '@/components/DataTable';
 import { Badge, PageHead, Person, Stat, useLoad } from '@/components/ui';
 import { fmtDate, inr, fileUrl } from '@/lib/api';
 import * as I from 'lucide-react';
+import { IncompleteProfiles, InsuranceGuideEditor } from '@/components/InsuranceSelf';
 
 function InsuranceRegister() {
   const policies = useLoad<any[]>('/insurance');
@@ -21,7 +22,8 @@ function InsuranceRegister() {
       <Stat icon={<I.AlertTriangle size={20} />} label="Employees without active cover" value={missing.data?.length ?? '—'} color="var(--c-danger)" />
     </div>
     {missing.data?.length > 0 && <div className="card mb"><div className="card-b"><b>Employees without an active policy</b><div className="small muted mt">Check eligibility and add the policy where applicable.</div><div className="row wrap mt">{missing.data.map((e: any) => <Badge key={e.id} c="b-amber">{e.name} · {e.employee_code}</Badge>)}</div></div></div>}
-    <div className="card"><div className="card-b"><b>Policy register</b><div className="small muted">Expired policies: {expired.length} · Covered lives are shown under each policy.</div></div>
+    <IncompleteProfiles />
+    <div className="card mb"><div className="card-b"><b>Policy register</b><div className="small muted">Expired policies: {expired.length} · Covered lives are shown under each policy.</div></div>
       <DataTable rows={rows} loading={policies.loading} exportName="employee-health-insurance"
         cols={[
           { key: 'employee', label: 'Employee', render: r => <Person name={r.employee} sub={r.employee_code} /> },
@@ -33,6 +35,7 @@ function InsuranceRegister() {
           { key: 'file_id', label: 'Policy PDF', render: r => r.file_id ? <a className="btn sm" href={fileUrl(r.file_id)} target="_blank" rel="noreferrer"><I.FileText size={13} />Open PDF</a> : <span className="muted small">Not uploaded</span> }
         ]} />
     </div>
+    <div className="mt"><InsuranceGuideEditor /></div>
   </>;
 }
 export default function Page() { return <AdminPage><InsuranceRegister /></AdminPage>; }

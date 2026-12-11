@@ -5,6 +5,7 @@ import * as I from 'lucide-react';
 import { AppProvider, useApp } from '@/lib/ctx';
 import { ToastProvider, useToast, Badge, useLoad, ErrorBox } from '@/components/ui';
 import { AttendanceCalendar } from '@/components/Calendar';
+import { MyInsuranceWeb } from '@/components/InsuranceSelf';
 import { LeaveNewsWatcher, LeaveSentPopup, LeaveSummary, QuickDates, QuickReasons, useLeavePreview } from '@/components/Leave';
 import { get, post, patch, upload, download, setToken, inr, fmtDate, fmtTime, fmtDT, hm, thisPeriod, today, fileUrl, apiBase } from '@/lib/api';
 
@@ -166,10 +167,11 @@ function More({ start }: { start?: string }) {
   const { me, logout, reload } = useApp(); const toast = useToast(); const [seg, setSeg] = useState(start ?? 'profile');
   const prof = useLoad<any>('/me/profile'); const assets = useLoad<any[]>('/me/assets'); const tasks = useLoad<any[]>('/me/tasks'); const logs = useLoad<any[]>('/me/worklogs'); const audio = useLoad<any>('/me/audio'); const notes = useLoad<any[]>('/me/notifications');
   const [edit, setEdit] = useState<any>(null); const [wl, setWl] = useState<any>(null); const [err, setErr] = useState<any>(null); const player = useRef<HTMLAudioElement | null>(null);
-  const segs: [string, string][] = [['profile', 'Profile'], ['assets', 'Assets'], ['tasks', 'Tasks'], ['worklog', 'Work log'], ['sounds', 'Sounds'], ['notifications', 'Alerts']];
+  const segs: [string, string][] = [['profile', 'Profile'], ['insurance', 'Insurance'], ['assets', 'Assets'], ['tasks', 'Tasks'], ['worklog', 'Work log'], ['sounds', 'Sounds'], ['notifications', 'Alerts']];
   const p = prof.data;
   return <div className="m-body" style={{ marginTop: 12 }}>
     <div className="seg">{segs.map(([k, l]) => <button key={k} className={seg === k ? 'on' : ''} onClick={() => setSeg(k)}>{l}</button>)}</div>
+    {seg === 'insurance' && <MyInsuranceWeb />}
     {seg === 'profile' && p && <div className="m-card"><div className="row mb"><div className="avatar" style={{ width: 54, height: 54, fontSize: 18 }}>{p.first_name[0]}{p.last_name?.[0]}</div><div><b style={{ fontSize: 17 }}>{p.first_name} {p.last_name}</b><div className="small muted">{p.employee_code} · {p.designation}</div></div></div>
       {[['Department', p.department], ['Project / site', `${p.project ?? '—'} / ${p.site ?? '—'}`], ['Reporting manager', p.manager_name], ['Shift', p.shift], ['Joining date', fmtDate(p.joining_date)], ['Mobile', p.phone], ['Email', p.email], ['Address', p.address], ['Emergency contact', `${p.emergency_contact_name ?? '—'} ${p.emergency_contact_phone ?? ''}`], ['Bank account', p.bank_account ?? '—'], ['Location consent', p.gps_consent_at && !p.gps_consent_revoked_at ? 'Granted (work hours only)' : 'Not granted']].map(([k, v]) => <div key={k} className="kv"><span className="muted small">{k}</span><span className="small" style={{ textAlign: 'right', maxWidth: '62%' }}>{v ?? '—'}</span></div>)}
       <div className="row mt"><button className="btn" onClick={() => setEdit(Object.fromEntries(p.self_editable_fields.filter((f: string) => f !== 'photo_file_id').map((f: string) => [f, p[f] ?? ''])))}><I.Pencil size={13} />Update my details</button>

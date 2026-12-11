@@ -182,3 +182,9 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - Merged feature/pending-erp-modules (profile change approval: migration 030, insurance premium tracking: 031, /insurance register) and security-ci-hardening (least-privilege CI, release needs tests, server installs only commits whose `test` check passed).
 - NOT merged: security/ci-hardening (duplicate of the above; strict `flutter analyze` breaks the Android build – 110 infos).
 - Fixes: PATCH me/profile ignores unchanged bank/ID/DOB/address values (forms send them back, masked IDs too) and refuses only real changes; /m web page sends real changes as a profile change request with a reason; Dart "\n" in request list; leave test made weekend-safe.
+
+## preview.78 — Employee insurance self-service (migration 032)
+- App: home tile "Meri Insurance" (also More → and Shree 'insurance'): profile completeness bar (9 items, pending HR approval counted), policy e-card, in-app policy PDF, TPA/insurer/HR call buttons, hospital steps, "Galti hai?" → correction request.
+- Family form: relation chips (Hindi/English), "Aadhaar card ki photo se bharein" – on-device ML Kit text recognition (google_mlkit_text_recognition), nothing leaves the phone.
+- API: GET me/profile-completeness, GET insurance/guide, PUT insurance/guide (employees.write), POST me/insurance/correction (→ complaints category 'insurance' + HR notify), GET me/insurance/corrections, GET insurance/incomplete, POST insurance/incomplete/remind. Policies have tpa_name / tpa_phone.
+- Web: /insurance has incomplete-profiles list with reminders + hospital guide editor; HR policy form has TPA fields; /m has an Insurance tab.

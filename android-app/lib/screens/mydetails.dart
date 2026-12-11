@@ -4,6 +4,7 @@ import '../core/api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
 import 'common.dart';
+import 'insurance.dart';
 
 /// Employee edits own details (contact, bank, PAN, Aadhaar, date of birth, nickname for login). HR & Accountant are told when bank / ID changes.
 class MyDetailsPage extends StatefulWidget { final Map profile; const MyDetailsPage({super.key, required this.profile}); @override State<MyDetailsPage> createState() => _MDState(); }
@@ -80,9 +81,13 @@ class _MFState extends State<MyFamilyPage> {
     DateTime? dob = m?['date_of_birth'] != null ? DateTime.tryParse('${m!['date_of_birth']}'.substring(0, 10)) : null;
     final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (c) => StatefulBuilder(builder: (c, set) => Padding(padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(c).viewInsets.bottom + 20), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(L.t(m == null ? 'Add family member' : 'Edit family member'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)), const SizedBox(height: 10),
+      OutlinedButton.icon(onPressed: () async { final r = await scanAadhaar(c); if (r == null) return; set(() { if (r['name'] != null && name.text.trim().isEmpty) name.text = r['name']!; if (r['aadhaar'] != null) aad.text = r['aadhaar']!; if (r['date_of_birth'] != null) dob = DateTime.tryParse(r['date_of_birth']!); }); },
+        icon: const Icon(Icons.document_scanner_outlined), label: Text(L.lang.value == 'en' ? 'Fill from Aadhaar card photo' : 'Aadhaar card ki photo se bharein')),
+      Text(L.lang.value == 'en' ? 'The photo is read on this phone only – please check the values.' : 'Photo sirf is phone me padhi jati hai – bhare hue details check kar lein.', style: const TextStyle(fontSize: 11.5, color: Colors.black54)), const SizedBox(height: 8),
       TextField(controller: name, decoration: InputDecoration(labelText: L.t('Name'))),
-      DropdownButtonFormField<String>(value: ['Wife', 'Husband', 'Son', 'Daughter', 'Mother', 'Father', 'Brother', 'Sister', 'Child', 'Spouse', 'Other'].contains(rel) ? rel : 'Other', decoration: InputDecoration(labelText: L.t('Relation')),
-        items: [for (final r in ['Wife', 'Husband', 'Son', 'Daughter', 'Mother', 'Father', 'Brother', 'Sister', 'Child', 'Spouse', 'Other']) DropdownMenuItem(value: r, child: Text(L.t(r)))], onChanged: (v) => set(() => rel = v!)),
+      Padding(padding: const EdgeInsets.only(top: 10, bottom: 4), child: Text(L.lang.value == 'en' ? 'Relation' : 'Rishta (relation)', style: const TextStyle(fontWeight: FontWeight.w700))),
+      Wrap(spacing: 6, runSpacing: 4, children: [for (final r in const [['Wife', 'पत्नी'], ['Husband', 'पति'], ['Son', 'बेटा'], ['Daughter', 'बेटी'], ['Mother', 'माँ'], ['Father', 'पिता'], ['Brother', 'भाई'], ['Sister', 'बहन'], ['Other', 'अन्य']])
+        ChoiceChip(label: Text(L.lang.value == 'en' ? r[0] : '${r[1]} / ${r[0]}'), selected: rel == r[0], onSelected: (_) => set(() => rel = r[0]))]),
       ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.cake_outlined), title: Text(dob == null ? L.t('Date of birth') : dmy(ymd(dob!))), onTap: () async { final d = await showDatePicker(context: c, initialDate: dob ?? DateTime(2000), firstDate: DateTime(1930), lastDate: DateTime.now()); if (d != null) set(() => dob = d); }),
       TextField(controller: aad, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('Aadhaar'), hintText: m?['aadhaar'] != null ? '${m!['aadhaar']} – ${L.t('type only to change')}' : '12 digits')),
       TextField(controller: ph, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: L.t('Mobile'))), const SizedBox(height: 14),

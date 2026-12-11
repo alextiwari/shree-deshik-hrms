@@ -5,6 +5,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import '../core/api.dart';
 import '../core/theme.dart';
 import 'common.dart';
+import 'insurance.dart';
 import 'tasks.dart';
 import 'owner.dart';
 import 'admin.dart';
@@ -154,7 +155,7 @@ class _ShreeState extends State<ShreeChat> {
     if (a['type'] == 'open') {
       const tabs = {'leave': [2, null], 'expenses': [3, null], 'payslip': [3, 'payslips'], 'profile': [4, 'profile'], 'settings': [4, null]};
       if (tabs.containsKey(pg) && widget.goTab != null) { final t = tabs[pg]!; Navigator.pop(context); widget.goTab!(t[0] as int, t[1] as String?); return; }
-      page = {'tasks': const TasksPage(), 'meetings': const MeetingsPage(), 'approvals': const ApprovalsPage(), 'insurance': const MyFamilyPage(), 'gps': const LivePage()}[pg];
+      page = {'tasks': const TasksPage(), 'meetings': const MeetingsPage(), 'approvals': const ApprovalsPage(), 'insurance': const MyInsurancePage(), 'gps': const LivePage()}[pg];
     }
     if (page != null) Navigator.push(context, MaterialPageRoute(builder: (_) => page!));
   }
