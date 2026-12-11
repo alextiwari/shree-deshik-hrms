@@ -175,3 +175,13 @@ Each phase requires: written scope, schema/API/UI changes, permission tests, uni
 - Select approved email, WhatsApp/SMS, payment gateway, maps and e-sign providers.
 - Confirm land/legal workflow and approval authority matrix.
 - Confirm customer data migration sources and opening balances.
+
+
+## Approved initial project portfolio (owner confirmation: 12 Dec 2026)
+The initial SDIHRMS rollout must include only these four projects:
+1. Ayodhya Villa — Namdha, Vapi.
+2. Shree Deshik Industrial Park — Kuchrva, Vapi.
+3. Divine Enclave — Sanjan.
+4. Rukhmani Heights — Daman.
+
+Do not create new project masters, seed data, dashboards, budgets, inventory, or workflows for Santorini Villa or Ananta Industrial Park 1/2. Do not delete or alter any historical records for excluded projects without a separate explicit owner instruction. The ERP remains multi-project capable, with project-level access and a consolidated Founder dashboard across the four approved projects.
