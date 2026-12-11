@@ -8,6 +8,20 @@ import { api, post, patch, del, upload, fmtDate, inr, fileUrl } from '@/lib/api'
 export function FamilyInsurance({ id, canWrite }: { id: number; canWrite: boolean }) {
   const toast = useToast(); const { data, reload, error } = useLoad<any>(`/employees/${id}/family-insurance`, [id]);
   const [edit, setEdit] = useState<any>(null); const [err, setErr] = useState<any>(null);
+  const [showPolicy, setShowPolicy] = useState(false); const [policyBusy, setPolicyBusy] = useState(false);
+  const [policy, setPolicy] = useState<any>({ premium_status: 'pending', members_text: '' });
+  const setP = (k: string, v: any) => setPolicy((p: any) => ({ ...p, [k]: v }));
+  const savePolicy = async () => {
+    setErr(null); setPolicyBusy(true);
+    try {
+      const members = String(policy.members_text ?? '').split('\n').map((line: string) => line.trim()).filter(Boolean).map((line: string) => {
+        const [name, relation, date_of_birth] = line.split(',').map((x: string) => x.trim());
+        return { name, relation: relation || 'Other', date_of_birth: date_of_birth || null };
+      });
+      await post('/employees/' + id + '/insurance', { ...policy, members, members_text: undefined, premium: policy.premium ? Number(policy.premium) : undefined });
+      setShowPolicy(false); setPolicy({ premium_status: 'pending', members_text: '' }); reload(); toast('Insurance policy saved ✓');
+    } catch (e) { setErr(e); } finally { setPolicyBusy(false); }
+  };
   if (error) return <ErrorBox e={error} />; if (!data) return <div className="empty">Loading…</div>;
   const saveFam = async () => {
     setErr(null); const b: any = { name: edit.name, relation: edit.relation, date_of_birth: edit.date_of_birth || null, phone: edit.phone || null };
@@ -24,15 +38,43 @@ export function FamilyInsurance({ id, canWrite }: { id: number; canWrite: boolea
           <button className="btn sm" onClick={async () => { if (!confirm(`Remove ${f.name}?`)) return; await del(`/employees/${id}/family/${f.id}`); reload(); }}><I.Trash2 size={13} /></button></td>}</tr>)}
     </tbody></table></div>
 
-    <div className="row mb"><h3 style={{ margin: 0 }}><I.HeartPulse size={16} /> Health insurance</h3></div>
+    <div className="row mb"><h3 style={{ margin: 0 }}><I.HeartPulse size={16} /> Health insurance</h3><span className="right" />{canWrite && <button className="btn sm primary" onClick={() => { setPolicy({ premium_status: 'pending', members_text: '' }); setShowPolicy(true); }}><I.Plus size={13} />Add policy</button>}</div>
+    {showPolicy && <div className="card mb" style={{ padding: 16 }}>
+      <div className="row mb"><b>Add / update health policy</b><span className="right" /><button className="btn sm" onClick={() => setShowPolicy(false)}>Close</button></div>
+      <ErrorBox e={err} />
+      <div className="form">
+        <label>Insurance Company *<input value={policy.insurer ?? ''} onChange={e => setP('insurer', e.target.value)} placeholder="e.g. Care Health Insurance" /></label>
+        <label>Plan Name<input value={policy.plan ?? ''} onChange={e => setP('plan', e.target.value)} /></label>
+        <label>Policy Number *<input value={policy.policy_no ?? ''} onChange={e => setP('policy_no', e.target.value.toUpperCase())} /></label>
+        <label>Policy / Cover Type<input value={policy.cover_type ?? ''} onChange={e => setP('cover_type', e.target.value)} placeholder="Group Mediclaim / Family Floater" /></label>
+        <label>Valid From<input type="date" value={policy.start_date ?? ''} onChange={e => setP('start_date', e.target.value)} /></label>
+        <label>Valid Until<input type="date" value={policy.end_date ?? ''} onChange={e => setP('end_date', e.target.value)} /></label>
+        <label>Total Premium (₹)<input type="number" min="0" value={policy.premium ?? ''} onChange={e => setP('premium', e.target.value)} /></label>
+        <label>Premium Payment Mode<input value={policy.payment_mode ?? ''} onChange={e => setP('payment_mode', e.target.value)} placeholder="Annual / Half-yearly / Monthly" /></label>
+        <label>Next Premium Due Date<input type="date" value={policy.premium_due_date ?? ''} onChange={e => setP('premium_due_date', e.target.value)} /></label>
+        <label>Premium Status<select value={policy.premium_status ?? 'pending'} onChange={e => setP('premium_status', e.target.value)}><option value="pending">Pending</option><option value="paid">Paid</option><option value="not_applicable">Not applicable</option></select></label>
+        <label>Premium Paid Date<input type="date" value={policy.premium_paid_at ?? ''} onChange={e => setP('premium_paid_at', e.target.value)} /></label>
+        <label>Sum Insured / Cover Amount<input value={policy.sum_insured ?? ''} onChange={e => setP('sum_insured', e.target.value)} placeholder="₹5,00,000" /></label>
+        <label>Insurance Contact Name<input value={policy.insurer_contact_name ?? ''} onChange={e => setP('insurer_contact_name', e.target.value)} /></label>
+        <label>Insurance Contact Mobile<input value={policy.insurer_contact_phone ?? ''} onChange={e => setP('insurer_contact_phone', e.target.value)} /></label>
+        <label>Insurance Contact Email<input type="email" value={policy.insurer_email ?? ''} onChange={e => setP('insurer_email', e.target.value)} /></label>
+        <label>Nominee<input value={policy.nominee ?? ''} onChange={e => setP('nominee', e.target.value)} /></label>
+        <label>Nominee Share<input value={policy.nominee_share ?? ''} onChange={e => setP('nominee_share', e.target.value)} /></label>
+        <label style={{ gridColumn: '1 / -1' }}>Covered Members (one per line: Name, Relation, DOB)<textarea rows={3} value={policy.members_text ?? ''} onChange={e => setP('members_text', e.target.value)} placeholder={'Employee Name, Self, 1990-05-15\nFamily Name, Wife, 1992-01-01'} /></label>
+        <label style={{ gridColumn: '1 / -1' }}>Notes<textarea rows={2} value={policy.medical_notes ?? ''} onChange={e => setP('medical_notes', e.target.value)} /></label>
+      </div>
+      <div className="row mt"><span className="right" /><button className="btn primary" disabled={policyBusy || !policy.policy_no?.trim()} onClick={savePolicy}>{policyBusy ? 'Saving…' : 'Save Policy'}</button></div>
+    </div>}
     {data.policies.length === 0 && <div className="note">No policy yet. Use <b>Employees → Insurance import</b> to load the Excel and PDFs.</div>}
     {data.policies.map((p: any) => <div key={p.id} className="card mb" style={{ padding: 16 }}>
       <div className="row"><div><div style={{ fontWeight: 800, fontSize: 16 }}>{p.insurer} · {p.plan ?? ''}</div><div className="small muted">Policy <b className="mono">{p.policy_no}</b> · {p.cover_type ?? ''}</div></div>
         <span className="right" /><Badge c={p.status === 'expired' ? 'b-red' : p.status === 'renew_soon' ? 'b-amber' : 'b-green'}>{p.status === 'renew_soon' ? 'renew soon' : p.status}</Badge></div>
-      <div className="dl mt"><dt>Valid</dt><dd>{fmtDate(p.start_date)} → {fmtDate(p.end_date)}</dd><dt>Premium paid</dt><dd>{inr(p.premium)}{p.payment_mode ? ` · ${p.payment_mode}` : ''}</dd>
+        <dt>Premium</dt><dd>{inr(p.premium)}{p.payment_mode ? (' · ' + p.payment_mode) : ''}</dd>
+        <dt>Next premium due</dt><dd>{fmtDate(p.premium_due_date)} · <Badge c={p.premium_status === 'paid' ? 'b-green' : p.premium_status === 'pending' ? 'b-amber' : 'b-gray'}>{p.premium_status ?? 'pending'}</Badge></dd>{p.premium_paid_at && <><dt>Paid date</dt><dd>{fmtDate(p.premium_paid_at)}</dd></>}
         <dt>Sum insured</dt><dd>{p.sum_insured ?? '—'}</dd><dt>Nominee</dt><dd>{p.nominee ?? '—'}{p.nominee_share ? ` (${p.nominee_share})` : ''}</dd>
         {p.medical_notes && <><dt>Medical declaration</dt><dd>{p.medical_notes}</dd></>}</div>
-      <div className="small muted mt">Covered: {p.members.map((m: any) => `${m.name} (${m.relation}${m.medical_note && m.medical_note !== '(restricted)' ? ` – ${m.medical_note}` : ''})`).join(', ') || '—'}</div>
+      {(p.insurer_contact_name || p.insurer_contact_phone || p.insurer_email) && <div className="small muted mt">Insurance contact: {[p.insurer_contact_name, p.insurer_contact_phone, p.insurer_email].filter(Boolean).join(' · ')}</div>}
+            <div className="small muted mt">Covered: {p.members.map((m: any) => `${m.name} (${m.relation}${m.medical_note && m.medical_note !== '(restricted)' ? ` – ${m.medical_note}` : ''})`).join(', ') || '—'}</div>
       <div className="row mt">{p.file_id ? <a className="btn sm" href={fileUrl(p.file_id)} target="_blank" rel="noreferrer"><I.FileText size={13} />Open policy PDF</a> : <span className="small muted">PDF not uploaded</span>}
         {canWrite && <label className="btn sm"><I.Upload size={13} />{p.file_id ? 'Replace PDF' : 'Upload PDF'}<input hidden type="file" accept="application/pdf" onChange={async e => { const f = e.target.files?.[0]; if (!f) return; try { await upload(`/insurance/${p.id}/file`, f); reload(); toast('PDF saved ✓'); } catch (x: any) { toast(x.message, true); } }} /></label>}</div>
     </div>)}
