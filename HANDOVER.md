@@ -170,3 +170,10 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - Delete: `POST crm/inventory/delete` (preview, reason, permission `crm.inventory.delete` = Super Admin / Admin only) → `crm_units_bin` (whole row, same id); `GET crm/inventory/bin`, `POST crm/inventory/restore`. Units with any booking, loan file or defect are never deleted. Deleted numbers can't be re-added (restore instead).
 - History: `crm_unit_history` (old/new jsonb, reason, batch, user, time) for add / edit / bulk edit / import / duplicate / delete / restore / price request / booked / booking cancelled.
 - Import: `POST crm/inventory/import` (multi-project via Project column, validation with row numbers, preview, optional create projects for org.manage), > 200 rows run in background (`crm_import_jobs`, progress via `GET crm/import-jobs/:id`), one transaction for the whole file, error report `GET crm/import-jobs/:id/errors`. Template = samples/units (now with Project & Remarks).
+
+## preview.73 — free improvements batch (migration 029)
+- Missed punch-out: auto-close at shift end (+4h, night-shift safe), employee fills real time from app (correction approval), HR page /attendance/missed, rule: 2 grace days → half day (settings key `missed_out`).
+- Unit variants (1/2/3 BHK) per project: crm_variants, crm_units.variant_id; Inventory → Variants tab; bulk price from variant.
+- Brochure → Gemini reads project/amenities/variants/tower layout → preview → apply (creates units, tower plan). Brochure only (public material).
+- Letters (receipt/allotment/demand/NOC) /crm/letter; Tally XML export; site-visit QR (/visit public); mobile construction screen; monthly buyer site photos; material auto-request 9am; owner 7pm summary; Shree business numbers; admin TOTP 2-step; backups page (super_admin, read-only /backups mount).
+- Not done (need paid accounts): WhatsApp/SMS, payment gateway, e-sign, face match.

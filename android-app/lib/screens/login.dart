@@ -25,7 +25,15 @@ class _S extends State<LoginScreen> {
     setState(() => busy = true);
     try {
       if (srv.text.trim() != Api.I.server) { await Api.I.setServer(srv.text.trim()); await Brand.load(); }
-      final r = await Api.I.post('/auth/login', {'email': id.text.trim(), 'password': pw.text});
+      dynamic r;
+      try { r = await Api.I.post('/auth/login', {'email': id.text.trim(), 'password': pw.text}); }
+      catch (e) {
+        // two-step login: ask the 6-digit code from the authenticator app and try again
+        if (!e.toString().contains('authenticator') || !mounted) rethrow;
+        final code = await askReason(context, title: L.t('6-digit code'), hint: L.t('Code from your authenticator app'), icon: Icons.verified_user_outlined);
+        if (code == null || code.trim().isEmpty) return;
+        r = await Api.I.post('/auth/login', {'email': id.text.trim(), 'password': pw.text, 'otp': code.trim()});
+      }
       await Api.I.setToken(r['token']); await afterLogin(pw.text);
     } catch (e) { if (mounted) toast(context, e.toString(), error: true); } finally { if (mounted) setState(() => busy = false); }
   }

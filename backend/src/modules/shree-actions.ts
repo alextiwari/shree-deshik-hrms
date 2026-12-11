@@ -84,6 +84,25 @@ export async function shreeActions(x: Ctx): Promise<ShreeAns | null> {
     return { intent: 'lang', action: { type: 'set_lang', lang }, reply: lang === 'en' ? 'Done! I will speak English now, and the app is in English. 🙏' : lang === 'gu' ? 'સારું! હવે એપ ગુજરાતીમાં છે. 🙏' : 'ठीक है! अब मैं हिंदी में बात करूँगी, और app भी हिंदी में है। 🙏' };
   }
 
+  // ---------- business numbers for owners: dues, collection, bookings, available units (optionally of one project)
+  if ((can(u, 'reports.read') || can(u, 'accounts.read') || can(u, '*')) && has(t, 'bakaya', 'baaki', 'baki', 'बकाया', 'बाकी', 'dues', 'due', 'vasooli', 'vasuli', 'वसूली', 'collection', 'booking', 'बुकिंग', 'available', 'khali', 'खाली', 'sales', 'बिक्री', 'bikri')
+    && has(t, 'kitna', 'kitni', 'kitne', 'कितना', 'कितनी', 'कितने', 'how much', 'how many', 'batao', 'बताओ', 'total', 'कुल', 'kul', 'report')
+    && !has(t, 'leave', 'chutti', 'chhutti', 'छुट्टी', 'salary', 'पगार', 'tankha', 'kharcha', 'expense')) {
+    const projs = await db.q('SELECT id, name FROM projects WHERE archived_at IS NULL'); const pr = projs.find((p: any) => p.name.toLowerCase().split(/\s+/).some((w: string) => w.length > 3 && t.includes(w)));
+    const P = pr ? `AND x.project_id=${Number(pr.id)}` : ''; const month = has(t, 'is mahine', 'इस महीने', 'this month', 'mahine', 'महीने'); const from = month ? today.slice(0, 8) + '01' : '2000-01-01';
+    const r = await db.one(`SELECT count(*) FILTER (WHERE b.booked_on >= $1)::int bookings, COALESCE(sum(b.price-b.discount) FILTER (WHERE b.booked_on >= $1),0)::float value,
+        COALESCE((SELECT sum(rc.amount) FROM crm_receipts rc JOIN crm_bookings bb ON bb.id=rc.booking_id JOIN crm_units xx ON xx.id=bb.unit_id WHERE bb.status='active' AND rc.paid_on >= $1 ${P.replace(/x\./g, 'xx.')}),0)::float collected,
+        COALESCE(sum(b.price-b.discount),0)::float total_value FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id WHERE b.status='active' ${P}`, [from]);
+    const tot = await db.one(`SELECT COALESCE(sum(rc.amount),0)::float s FROM crm_receipts rc JOIN crm_bookings b ON b.id=rc.booking_id JOIN crm_units x ON x.id=b.unit_id WHERE b.status='active' ${P}`);
+    const due = await db.one(`SELECT COALESCE(sum(GREATEST(d - g, 0)),0)::float s, count(*) FILTER (WHERE d > g + 1)::int n FROM (SELECT (SELECT COALESCE(sum(s.amount),0) FROM crm_booking_schedule s WHERE s.booking_id=b.id AND s.due_date <= CURRENT_DATE) d,
+        (SELECT COALESCE(sum(rc.amount),0) FROM crm_receipts rc WHERE rc.booking_id=b.id) g FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id WHERE b.status='active' ${P}) z`);
+    const av = await db.one(`SELECT count(*) FILTER (WHERE status='available')::int a, count(*)::int t FROM crm_units x WHERE true ${P}`);
+    const L = (v: number) => v >= 1e7 ? `₹${(v / 1e7).toFixed(2)} Cr` : v >= 1e5 ? `₹${(v / 1e5).toFixed(1)} L` : `₹${Math.round(v).toLocaleString('en-IN')}`;
+    const where = pr ? pr.name : T('सभी projects', 'all projects'); const per = month ? T('इस महीने', 'this month') : T('अब तक', 'till date');
+    return { intent: 'business', reply: T(`📊 ${where} (${per}):\n• Booking: ${r.bookings} (${L(r.value)})\n• वसूली: ${L(r.collected)}\n• Due हो चुका बकाया: ${L(due.s)} – ${due.n} buyers\n• कुल बाकी (पूरी कीमत में से): ${L(r.total_value - tot.s)}\n• खाली units: ${av.a} / ${av.t}`,
+      `📊 ${where} (${per}):\n• Bookings: ${r.bookings} (${L(r.value)})\n• Collected: ${L(r.collected)}\n• Overdue dues: ${L(due.s)} – ${due.n} buyers\n• Balance of total price: ${L(r.total_value - tot.s)}\n• Units available: ${av.a} / ${av.t}`) };
+  }
+
   // ---------- birthdays
   if (has(t, 'birthday', 'birth day', 'bday', 'janamdin', 'janmdin', 'जन्मदिन', 'जनमदिन', 'वर्षगांठ')) {
     const tom = has(t, 'kal', 'कल', 'tomorrow'); const month = has(t, 'mahine', 'महीने', 'month');

@@ -18,7 +18,9 @@ import { evaluateDay } from '@sdi/payroll-engine';
 export class AttendanceController implements OnModuleInit {
   constructor(private db: Db, private audit: Audit, private files: Files, private live: Live, private calc: Calc, private approvals: Approvals, private notify: Notify) {}
 
+  private missedTimer: any;
   onModuleInit() {
+    if (process.env.NODE_ENV !== 'test') this.missedTimer = setInterval(() => this.closeMissed().catch(e => console.warn('missed punch-out', e)), 15 * 60000);
     this.approvals.register('attendance_correction', {
       title: async (id, c) => { const r = (await c.query(`SELECT ac.*, e.first_name || ' ' || COALESCE(e.last_name,'') name, e.employee_code FROM attendance_corrections ac JOIN employees e ON e.id=ac.employee_id WHERE ac.id=$1`, [id])).rows[0];
         return { title: `Attendance correction ${r.work_date} – ${r.name} (${r.employee_code})`, employee_id: r.employee_id, summary: { work_date: r.work_date, requested_in: r.requested_in, requested_out: r.requested_out, reason: r.reason } }; },
@@ -31,8 +33,73 @@ export class AttendanceController implements OnModuleInit {
           [r.employee_id, r.work_date, toTs(r.requested_in), toTs(r.requested_out)])).rows[0];
         await this.recompute(after.id, c);
         await c.query(`INSERT INTO attendance_history(attendance_id, changed_by, change_type, before, after, reason) VALUES ($1,$2,'correction_approved',$3,$4,$5)`, [after.id, by.userId, before ? JSON.stringify(before) : null, JSON.stringify(after), r.reason]);
+        if (r.requested_out) { await c.query(`UPDATE attendance SET out_auto=false, out_missed=CASE WHEN out_missed IS NULL THEN NULL ELSE 'resolved' END WHERE id=$1`, [after.id]);
+          await c.query('UPDATE attendance_sessions SET out_at=$2 WHERE attendance_id=$1 AND seq=(SELECT max(seq) FROM attendance_sessions WHERE attendance_id=$1)', [after.id, toTs(r.requested_out)]); await this.recompute(after.id, c); }
       },
-      onRejected: async (id, c) => { await c.query(`UPDATE attendance_corrections SET status='rejected', decided_at=now() WHERE id=$1`, [id]); },
+      onRejected: async (id, c) => { const r = (await c.query(`UPDATE attendance_corrections SET status='rejected', decided_at=now() WHERE id=$1 RETURNING *`, [id])).rows[0];
+        if (r?.requested_out) await c.query(`UPDATE attendance SET out_missed='pending' WHERE employee_id=$1 AND work_date=$2 AND out_missed='filled'`, [r.employee_id, r.work_date]); },
+    });
+  }
+
+  /**
+   * Forgot to punch out: a punch still open some hours after the shift end (default 4 h; or from an earlier day) is closed at the shift end,
+   * GPS tracking stops, the day is marked "punch-out missed" and the employee is asked for the real time. Runs every 15 minutes and when the app opens.
+   */
+  async closeMissed(employeeId?: number) {
+    const st = await this.settings('missed_out'); const after = Math.max(1, Math.min(12, Number(st.close_after_hours ?? 4)));
+    const rows = await this.db.q(`SELECT s.id sid, s.attendance_id, s.employee_id, a.work_date, a.punch_out_at,
+        GREATEST(s.in_at, LEAST(now(), end_ts)) close_at
+      FROM attendance_sessions s JOIN attendance a ON a.id=s.attendance_id JOIN employees e ON e.id=s.employee_id LEFT JOIN shifts sh ON sh.id=e.shift_id,
+        LATERAL (SELECT ((a.work_date + COALESCE(sh.end_time, '19:00'::time) + CASE WHEN sh.end_time IS NOT NULL AND sh.start_time IS NOT NULL AND sh.end_time <= sh.start_time THEN interval '1 day' ELSE interval '0' END)::timestamp AT TIME ZONE 'Asia/Kolkata') end_ts) x
+      WHERE s.out_at IS NULL ${employeeId ? 'AND s.employee_id=$2' : ''} AND (now() > end_ts + make_interval(hours => $1::int) OR a.work_date < (now() AT TIME ZONE 'Asia/Kolkata')::date - 1)`, employeeId ? [after, employeeId] : [after]);
+    for (const x of rows) {
+      await this.db.tx(async c => {
+        await c.query('UPDATE attendance_sessions SET out_at=$2 WHERE id=$1 AND out_at IS NULL', [x.sid, x.close_at]);
+        await c.query(`UPDATE attendance SET punch_out_at=COALESCE(punch_out_at, $2), out_auto=true, out_missed='pending', updated_at=now() WHERE id=$1`, [x.attendance_id, x.close_at]);
+        await this.recompute(x.attendance_id, c);
+        await c.query(`INSERT INTO attendance_history(attendance_id, changed_by, change_type, after, reason) VALUES ($1,NULL,'auto_close',$2,$3)`, [x.attendance_id, JSON.stringify({ at: x.close_at }), 'Punch-out missed – closed at shift end automatically']);
+        await c.query(`UPDATE gps_sessions SET status='ended', ended_at=now() WHERE employee_id=$1 AND status='active'`, [x.employee_id]);
+      });
+      const uid = (await this.db.one('SELECT id FROM users WHERE employee_id=$1 AND is_active', [x.employee_id]))?.id;
+      if (uid) await this.notify.send([uid], '⏰ Punch out रह गया', `${String(x.work_date).slice(0, 10)} का punch out नहीं हुआ था – shift end पर बंद किया। App में असली समय भरें, वरना ${st.grace_days ?? 2} दिन बाद ${st.after_grace === 'absent' ? 'absent' : st.after_grace === 'full_day' ? 'पूरा दिन' : 'आधा दिन'} गिना जाएगा।`, 'attendance', { type: 'attendance', id: x.attendance_id });
+      this.live.emit('dashboard', 'attendance', { employee_id: x.employee_id, type: 'auto_close' });
+    }
+    return rows.length;
+  }
+  @Get('me/attendance/missed-out') async myMissed(@User() u: AuthUser) {
+    const eid = requireEmployee(u); const st = await this.settings('missed_out');
+    return { grace_days: st.grace_days ?? 2, after_grace: st.after_grace ?? 'half_day', rows: await this.db.q(`SELECT id, work_date, punch_in_at, punch_out_at, out_missed FROM attendance WHERE employee_id=$1 AND out_missed IN ('pending','filled') ORDER BY work_date DESC LIMIT 20`, [eid]) };
+  }
+  /** Employee gives the real punch-out time → goes for approval like any attendance correction. */
+  @Post('me/attendance/missed-out') async fillMissed(@Body() b: any, @User() u: AuthUser) {
+    const eid = requireEmployee(u); const d = pick(b, { attendance_id: { type: 'int', required: true }, out_time: { type: 'time', required: true }, reason: { type: 'text', required: true } });
+    const a = await this.db.one(`SELECT * FROM attendance WHERE id=$1 AND employee_id=$2`, [d.attendance_id, eid]); if (!a) throw new NotFoundException('Attendance not found');
+    if (a.out_missed !== 'pending') throw new BadRequestException(a.out_missed === 'filled' ? 'Time already sent – waiting for approval' : 'Nothing to fill for this day');
+    const inT = new Date(a.punch_in_at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
+    if (String(d.out_time).slice(0, 5) <= inT) throw new BadRequestException(`Punch-out time must be after punch-in (${inT})`);
+    return this.db.tx(async c => {
+      const r = (await c.query('INSERT INTO attendance_corrections(employee_id, work_date, requested_in, requested_out, reason) VALUES ($1,$2,NULL,$3,$4) RETURNING *', [eid, a.work_date, d.out_time, `Missed punch-out: ${d.reason}`])).rows[0];
+      await c.query(`UPDATE attendance SET out_missed='filled' WHERE id=$1`, [a.id]);
+      const wf = await this.approvals.start('attendance_correction', r.id, eid, c); return { ...r, workflow: wf };
+    });
+  }
+  @Perm('attendance.read') @Get('attendance/missed-out') async missedList(@Query('status') st: string, @User() u: AuthUser) {
+    await this.closeMissed().catch(() => 0); const p: any[] = []; const w = scopeFilter(u, 'e', p);
+    return this.db.q(`SELECT a.id, a.work_date, a.punch_in_at, a.punch_out_at, a.out_missed, a.day_status, e.id employee_id, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name, sh.end_time shift_end,
+        (SELECT ac.requested_out FROM attendance_corrections ac WHERE ac.employee_id=a.employee_id AND ac.work_date=a.work_date AND ac.status='pending' ORDER BY ac.id DESC LIMIT 1) requested_out
+      FROM attendance a JOIN employees e ON e.id=a.employee_id LEFT JOIN shifts sh ON sh.id=e.shift_id WHERE ${w} AND a.out_missed IN (${st === 'all' ? "'pending','filled','resolved'" : "'pending','filled'"}) ORDER BY a.work_date DESC, name LIMIT 500`, p);
+  }
+  /** HR closes it: accept the shift-end time, or set the real time. */
+  @Perm('attendance.manage') @Post('attendance/missed-out/:id/resolve') async resolveMissed(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const d = pick(b ?? {}, { out_time: 'time', note: 'text' }); const a = await this.db.one('SELECT * FROM attendance WHERE id=$1', [idParam(id)]); if (!a || !a.out_missed) throw new NotFoundException('Not a missed punch-out');
+    return this.db.tx(async c => {
+      if (d.out_time) { const ts = `${String(a.work_date).slice(0, 10)}T${String(d.out_time).slice(0, 5)}:00+05:30`;
+        if (new Date(ts) <= new Date(a.punch_in_at)) throw new BadRequestException('Punch-out time must be after punch-in');
+        await c.query('UPDATE attendance SET punch_out_at=$2 WHERE id=$1', [a.id, ts]); await c.query('UPDATE attendance_sessions SET out_at=$2 WHERE attendance_id=$1 AND seq=(SELECT max(seq) FROM attendance_sessions WHERE attendance_id=$1)', [a.id, ts]); }
+      const r = (await c.query(`UPDATE attendance SET out_auto=false, out_missed='resolved', updated_at=now() WHERE id=$1 RETURNING *`, [a.id])).rows[0]; await this.recompute(a.id, c);
+      await c.query(`UPDATE attendance_corrections SET status='rejected', decided_at=now() WHERE employee_id=$1 AND work_date=$2 AND status='pending' AND requested_out IS NOT NULL AND $3::boolean`, [a.employee_id, a.work_date, !!d.out_time]);
+      await c.query(`INSERT INTO attendance_history(attendance_id, changed_by, change_type, before, after, reason) VALUES ($1,$2,'missed_out_resolved',$3,$4,$5)`, [a.id, u.userId, JSON.stringify(a), JSON.stringify(r), d.note ?? (d.out_time ? `Punch-out set to ${d.out_time}` : 'Shift-end time accepted')]);
+      return r;
     });
   }
 
@@ -265,7 +332,7 @@ export class AttendanceController implements OnModuleInit {
   }
 
   @Get('me/attendance/today') async today(@User() u: AuthUser) {
-    const eid = requireEmployee(u); const date = istDate();
+    const eid = requireEmployee(u); const date = istDate(); await this.closeMissed(eid).catch(() => 0);
     // the open record may belong to yesterday (overnight shift)
     const a = await this.db.one(`SELECT * FROM attendance WHERE employee_id=$1 AND (work_date=$2 OR (work_date=$2::date - 1 AND punch_in_at IS NOT NULL AND punch_out_at IS NULL)) ORDER BY work_date DESC LIMIT 1`, [eid, date]);
     const s = await this.db.one(`SELECT gs.*, (SELECT max(recorded_at) FROM gps_points p WHERE p.session_id=gs.id) last_point_at, (SELECT accuracy_m FROM gps_points p WHERE p.session_id=gs.id ORDER BY recorded_at DESC LIMIT 1) last_accuracy FROM gps_sessions gs WHERE employee_id=$1 AND status='active'`, [eid]);
@@ -275,7 +342,8 @@ export class AttendanceController implements OnModuleInit {
     const closed = a ? await this.closedMinutes(a.id, this.db.pool) : 0;
     const decl = a ? await this.db.q(`SELECT action, reason, created_at FROM punch_out_declarations WHERE attendance_id=$1 ORDER BY id DESC LIMIT 5`, [a.id]) : [];
     const rem = await this.settings('punch_out_reminder'); const selfieMode = await this.selfieMode(eid); const photo = await this.settings('profile_photo');
-    return { date, attendance: a, sessions, open_session: open, worked_closed_minutes: closed, punched_in: !!open, declarations: decl,
+    const missed = await this.db.q(`SELECT id, work_date, punch_in_at, punch_out_at, out_missed FROM attendance WHERE employee_id=$1 AND out_missed='pending' ORDER BY work_date DESC LIMIT 5`, [eid]);
+    return { date, attendance: a, sessions, open_session: open, worked_closed_minutes: closed, punched_in: !!open, declarations: decl, missed_out: missed,
       reminder: { enabled: rem.enabled !== false, repeat_every_minutes: rem.repeat_every_minutes ?? 60, ask_reason_after_minutes: rem.ask_reason_after_minutes ?? 30, min_accuracy_m: rem.min_accuracy_m ?? 50 },
       selfie_required: selfieMode === 'required', selfie_mode: selfieMode, allow_gallery_photo: photo.allow_gallery !== false, site: e.site_name,
       gps: { consent: e.consent, session_active: !!s, last_update: s?.last_point_at ?? null, accuracy_m: s?.last_accuracy ?? null, freshness: s ? freshness(s.last_point_at ? new Date(s.last_point_at) : null) : 'unavailable' }, shift: { name: e.shift, start: e.start_time, end: e.end_time, grace: e.grace_minutes ?? 0 }, plan: await this.workPlan(eid, date).catch(() => null),

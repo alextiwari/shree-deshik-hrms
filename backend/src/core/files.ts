@@ -72,6 +72,8 @@ export class Files {
         construction: ['construction.view', 'construction.manage', 'purchase.manage', 'accounts.read'], accounts: ['accounts.read'],
       };
       let ok = own || (permByPurpose[f.purpose] ?? []).some(p => can(user, p)) || (f.uploaded_by != null && f.uploaded_by === user.userId && ['construction', 'accounts'].includes(f.purpose));
+      // a site photo shared with buyers as a construction update
+      if (!ok && f.purpose === 'construction' && (can(user, 'customer.portal') || can(user, 'partner.portal'))) ok = !!(await this.db.one('SELECT 1 FROM crm_project_updates WHERE photo_file_id=$1', [id]));
       if (!ok && f.purpose === 'audio') ok = !!(await this.db.one(`SELECT 1 FROM audio_clips WHERE file_id=$1 AND status='active' AND (owner_employee_id IS NULL OR owner_employee_id=$2)`, [id, user.employeeId]));
       if (!ok && f.purpose === 'loan' && can(user, 'loan.agent')) ok = !!(await this.db.one(`SELECT 1 FROM loan_agents a JOIN loan_files lf ON lf.agent_id=a.id AND lf.closed_at IS NULL WHERE a.user_id=$2 AND a.is_active AND (
           EXISTS (SELECT 1 FROM loan_docs d WHERE d.file_id=lf.id AND (d.current_file=$1 OR EXISTS (SELECT 1 FROM loan_doc_versions v WHERE v.doc_id=d.id AND v.file=$1)))

@@ -40,6 +40,25 @@ export class ShreeAi {
   async usedToday() { const r = await this.db.one(`SELECT count(*)::int n FROM assistant_log WHERE intent LIKE 'ai.%' AND (at AT TIME ZONE 'Asia/Kolkata')::date = $1::date`, [istDate()]).catch(() => null); return r?.n ?? 0; }
   async ready() { const s = await this.settings(); if (!s.enabled || !s.key_enc) return null; if ((await this.usedToday()) >= Number(s.daily_limit || 800)) return null; const key = decrypt(s.key_enc); return key ? { key, model: s.model || MODELS[0] } : null; }
 
+  /** Read a document (PDF / image) with Gemini and return JSON text. Used for project brochures (public marketing material – no personal data). */
+  async callFile(key: string, model: string, system: string, prompt: string, data: Buffer, mime: string, timeoutMs = 120000): Promise<string> {
+    const tryModels = [model, ...MODELS.filter(m => m !== model)]; let last = '';
+    for (const m of tryModels) {
+      const ac = new AbortController(); const t = setTimeout(() => ac.abort(), timeoutMs);
+      try {
+        const r = await fetch(`${process.env.GEMINI_BASE || 'https://generativelanguage.googleapis.com'}/v1beta/models/${encodeURIComponent(m)}:generateContent`, { method: 'POST', signal: ac.signal,
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+          body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mime, data: data.toString('base64') } }, { text: prompt }] }], generationConfig: { temperature: 0.1, maxOutputTokens: 8000, responseMimeType: 'application/json' } }) });
+        const j: any = await r.json().catch(() => ({}));
+        if (r.status === 404) { last = `model ${m} not found`; continue; }
+        if (!r.ok) throw new Error(r.status === 429 ? 'Google free limit reached for now – try again later' : r.status === 400 ? 'Google could not read this file (too big or not a PDF / image)' : r.status === 403 ? 'Google key not accepted' : `Google error ${r.status}`);
+        return j?.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? '').join('') ?? '';
+      } catch (e: any) { if (e?.name === 'AbortError') throw new Error('Google did not answer in time – try a smaller brochure'); throw e; }
+      finally { clearTimeout(t); }
+    }
+    throw new Error(last || 'No Gemini model available');
+  }
+
   /** Raw call. Returns the model's text, or throws with a short reason. */
   async call(key: string, model: string, system: string, user: string, timeoutMs = 9000): Promise<string> {
     const tryModels = [model, ...MODELS.filter(m => m !== model)];

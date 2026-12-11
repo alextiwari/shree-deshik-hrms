@@ -18,7 +18,7 @@ import { CAT, CFG, cleanXlsx, num } from './crm-import';
  * Every bulk change runs in one database transaction – if anything fails nothing is saved.
  */
 export const FACINGS = ['East', 'West', 'North', 'South', 'North-East', 'North-West', 'South-East', 'South-West'];
-const FIELDS = ['label', 'category', 'config', 'block', 'floor', 'area_sqft', 'carpet_sqft', 'saleable_sqft', 'rate', 'facing', 'status', 'note'] as const;
+const FIELDS = ['label', 'variant_id', 'category', 'config', 'block', 'floor', 'area_sqft', 'carpet_sqft', 'saleable_sqft', 'rate', 'facing', 'status', 'note'] as const;
 const EDIT_STATUSES = ['available', 'hold', 'blocked'];
 const CATS = ['Flat', 'Shop', 'Office', 'Row house', 'Villa', 'Plot', 'Industrial plot', 'Shed', 'Other'];
 const r0 = (n: number) => Math.round(n);
@@ -41,11 +41,12 @@ export class InventoryController {
     if (q.status) add('x.status = ?', String(q.status)); if (q.category) add('x.category = ?', String(q.category)); if (q.facing) add('x.facing = ?', String(q.facing));
     if (q.floor === 'none') w.push('x.floor IS NULL'); else if (q.floor !== undefined && q.floor !== '' && !isNaN(Number(q.floor))) add('x.floor = ?', Number(q.floor));
     if (q.block) add('x.block = ?', String(q.block));
+    if (q.variant_id === 'none') w.push('x.variant_id IS NULL'); else if (Number(q.variant_id)) add('x.variant_id = ?', Number(q.variant_id));
     if (q.q) { p.push(`%${String(q.q).slice(0, 60)}%`); const n = p.length; w.push(`(x.label ILIKE $${n} OR x.config ILIKE $${n} OR b.buyer_name ILIKE $${n})`); }
     if (Number(q.min_price)) add('x.rate >= ?', Number(q.min_price)); if (Number(q.max_price)) add('x.rate <= ?', Number(q.max_price));
     return { p, where: w.length ? 'WHERE ' + w.join(' AND ') : '' };
   }
-  private base = `FROM crm_units x JOIN projects pr ON pr.id=x.project_id LEFT JOIN crm_bookings b ON b.unit_id=x.id AND b.status='active'`;
+  private base = `FROM crm_units x JOIN projects pr ON pr.id=x.project_id LEFT JOIN crm_variants vr ON vr.id=x.variant_id LEFT JOIN crm_bookings b ON b.unit_id=x.id AND b.status='active'`;
 
   // ---------------------------------------------------------------- list / export / detail
   @Get('crm/inventory/units') async list(@Query() q: any, @User() u: AuthUser) {
@@ -54,11 +55,11 @@ export class InventoryController {
     const SORT: Record<string, string> = { label: 'pr.name, x.floor NULLS FIRST, length(x.label), x.label', price: 'x.rate NULLS LAST', price_desc: 'x.rate DESC NULLS LAST', status: 'x.status, x.label', updated: 'x.updated_at DESC' };
     const total = (await this.db.one(`SELECT count(*)::int n ${this.base} ${where}`, p))?.n ?? 0;
     const showBuyer = can(u, 'crm.bookings') || can(u, 'crm.leads.all');
-    const rows = await this.db.q(`SELECT x.id, x.project_id, pr.name project, x.label, x.category, x.config, x.block, x.floor, x.area_sqft::float, x.carpet_sqft::float, x.saleable_sqft::float, x.rate::float, x.facing, x.status, x.note, x.hold_until, x.updated_at,
+    const rows = await this.db.q(`SELECT x.id, x.project_id, pr.name project, x.label, x.category, x.config, x.block, x.floor, x.area_sqft::float, x.carpet_sqft::float, x.saleable_sqft::float, x.rate::float, x.facing, x.status, x.note, x.hold_until, x.updated_at, x.variant_id, vr.name variant,
         b.id booking_id, ${showBuyer ? 'b.buyer_name' : 'NULL'} buyer_name, EXISTS (SELECT 1 FROM crm_price_requests r WHERE r.unit_id=x.id AND r.status='pending') price_pending
       ${this.base} ${where} ORDER BY ${SORT[q.sort] ?? SORT.label} LIMIT ${size} OFFSET ${(page - 1) * size}`, p);
     const facets = await this.db.one(`SELECT COALESCE(json_agg(DISTINCT x.floor) FILTER (WHERE x.floor IS NOT NULL), '[]') floors, COALESCE(json_agg(DISTINCT x.block) FILTER (WHERE x.block IS NOT NULL), '[]') blocks,
-        COALESCE(json_agg(DISTINCT x.category) FILTER (WHERE x.category IS NOT NULL), '[]') categories, count(*) FILTER (WHERE x.status='available')::int available, count(*) FILTER (WHERE x.status='hold')::int hold,
+        COALESCE(json_agg(DISTINCT x.category) FILTER (WHERE x.category IS NOT NULL), '[]') categories, COALESCE(json_agg(DISTINCT jsonb_build_object('id', vr.id, 'name', vr.name)) FILTER (WHERE vr.id IS NOT NULL), '[]') variants, count(*) FILTER (WHERE x.status='available')::int available, count(*) FILTER (WHERE x.status='hold')::int hold,
         count(*) FILTER (WHERE x.status='booked')::int booked, count(*) FILTER (WHERE x.status='sold')::int sold, count(*) FILTER (WHERE x.status='blocked')::int blocked ${this.base} ${where}`, p);
     return { rows, total, page, size, pages: Math.ceil(total / size), facets };
   }
@@ -125,21 +126,26 @@ export class InventoryController {
     const ids = pick(b, { unit_ids: { type: 'int[]', required: true } }).unit_ids as number[]; const dry = b?.dry_run !== false; const reason = String(b?.reason ?? '').slice(0, 500) || null;
     if (!ids.length || ids.length > 5000) throw new BadRequestException('Select between 1 and 5000 units');
     const set = this.clean(b?.set ?? {}, true); delete set.label;
-    const pr = b?.price ? pick(b.price, { mode: { type: 'string', required: true, enum: ['set', 'add', 'pct', 'per_sqft'] }, value: { type: 'number', required: true }, round_to: { type: 'int', min: 1, max: 100000 } }) : null;
+    let variant: any = null; if (b?.set?.variant_id) { variant = await this.db.one('SELECT * FROM crm_variants WHERE id=$1', [Number(b.set.variant_id)]); if (!variant) throw new BadRequestException('Unknown variant'); }
+    const pr = b?.price ? pick(b.price, { mode: { type: 'string', required: true, enum: ['set', 'add', 'pct', 'per_sqft', 'variant'] }, value: { type: 'number', required: true }, round_to: { type: 'int', min: 1, max: 100000 } }) : null;
     if (pr && pr.mode === 'pct' && (pr.value <= -90 || pr.value > 200)) throw new BadRequestException('Percentage must be between −90 and 200');
     if (pr && ['set', 'per_sqft'].includes(pr.mode) && pr.value <= 0) throw new BadRequestException('Price must be above zero');
-    if (!Object.keys(set).length && !pr) throw new BadRequestException('Choose at least one field to change');
+    if (pr?.mode === 'variant' && !variant) throw new BadRequestException('Choose the variant whose price should be used');
+    if (!Object.keys(set).length && !pr && !variant) throw new BadRequestException('Choose at least one field to change');
     const units = await this.db.q(`SELECT x.*, EXISTS (SELECT 1 FROM crm_bookings k WHERE k.unit_id=x.id AND k.status='active') booked FROM crm_units x WHERE x.id = ANY($1::int[]) ORDER BY x.project_id, x.floor NULLS FIRST, length(x.label), x.label`, [ids]);
     if (units.length !== new Set(ids).size) throw new BadRequestException('Some selected units no longer exist – refresh the list');
     const direct = can(u, 'crm.price.approve'); const plan: any[] = [];
     for (const x of units) {
       const nv: any = { ...set }; const notes: string[] = [];
+      if (variant) { if (variant.project_id !== x.project_id) { plan.push({ id: x.id, project_id: x.project_id, label: x.label, changes: {}, notes: ['variant is of another project – skipped'], price_needs_approval: false }); continue; }
+        nv.variant_id = variant.id; for (const k of ['category', 'config', 'carpet_sqft', 'saleable_sqft', 'area_sqft']) if (variant[k] != null && nv[k] === undefined) nv[k] = ['carpet_sqft', 'saleable_sqft', 'area_sqft'].includes(k) ? Number(variant[k]) : variant[k]; }
       if (nv.status && (x.booked || ['booked', 'sold'].includes(x.status))) { delete nv.status; notes.push('status kept – unit is booked/sold (cancel the booking to free it)'); }
       if (pr) { const old = Number(x.rate ?? 0), rd = pr.round_to ?? 1; const area = Number(x.saleable_sqft ?? x.area_sqft ?? x.carpet_sqft ?? 0);
-        let n = pr.mode === 'set' ? pr.value : pr.mode === 'add' ? old + pr.value : pr.mode === 'pct' ? old * (1 + pr.value / 100) : area > 0 ? area * pr.value : NaN;
-        if (pr.mode !== 'set' && pr.mode !== 'per_sqft' && !x.rate) notes.push('no price yet – price not changed'); else if (isNaN(n)) notes.push('no area – per sq ft price not possible');
+        const vArea = Number(nv.saleable_sqft ?? nv.area_sqft ?? nv.carpet_sqft ?? area);
+        let n = pr.mode === 'set' ? pr.value : pr.mode === 'add' ? old + pr.value : pr.mode === 'pct' ? old * (1 + pr.value / 100) : pr.mode === 'variant' ? (variant.base_price ? Number(variant.base_price) : variant.rate_per_sqft && vArea > 0 ? vArea * Number(variant.rate_per_sqft) : NaN) : area > 0 ? area * pr.value : NaN;
+        if (!['set', 'per_sqft', 'variant'].includes(pr.mode) && !x.rate) notes.push('no price yet – price not changed'); else if (isNaN(n)) notes.push('no area – per sq ft price not possible');
         else { n = Math.round(n / rd) * rd; if (n <= 0) notes.push('price would be zero or less – not changed'); else nv.rate = r0(n); } }
-      const ch = diff(pickUnit(x), nv); plan.push({ id: x.id, project_id: x.project_id, label: x.label, changes: ch, notes, price_needs_approval: !!ch.rate && !direct });
+      const ch = diff({ ...pickUnit(x), variant_id: x.variant_id ?? null }, nv); plan.push({ id: x.id, project_id: x.project_id, label: x.label, changes: ch, notes, price_needs_approval: !!ch.rate && !direct });
     }
     const changing = plan.filter(p => Object.keys(p.changes).length);
     if (dry) return { dry_run: true, selected: units.length, will_change: changing.length, unchanged: units.length - changing.length, price_needs_approval: changing.some(p => p.price_needs_approval), rows: plan };

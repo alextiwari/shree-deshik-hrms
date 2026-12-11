@@ -34,6 +34,7 @@ export class Calc {
     const dates: string[] = []; for (let d = new Date(from + 'T00:00:00Z'); d <= new Date(to + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) dates.push(d.toISOString().slice(0, 10));
     let configError: string | null = null; const todayIst = istDate();
     const otNeedsReason = (await c.query(`SELECT value->>'overtime_needs_reason' v FROM system_settings WHERE key='punch_out_reminder'`)).rows[0]?.v !== 'false';
+    const mo = (await c.query(`SELECT value FROM system_settings WHERE key='missed_out'`)).rows[0]?.value ?? {}; const grace = Number(mo.grace_days ?? 2), afterGrace = String(mo.after_grace ?? 'half_day');
     const days: (DayResult & { attendance_id?: number; punch_in_at?: string; punch_out_at?: string; in_within_geofence?: boolean | null; duty_type?: string })[] = [];
     for (const date of dates) {
       const p = punches.get(date);
@@ -56,6 +57,12 @@ export class Calc {
       let r = evaluateDay({ date, policy: att.rules as AttendancePolicyRules, employee: info, shift, punch: p ? { punch_in_at: p.punch_in_at ? new Date(p.punch_in_at) : null, punch_out_at: p.punch_out_at ? new Date(p.punch_out_at) : null, gap_minutes: deductGap ? p.gap_minutes ?? 0 : 0 } : null, isHoliday, isWeeklyOff, leave, permissions: perms });
       // Overtime counts only when the employee gave a reason for staying after shift end (or HR approved it)
       if (otNeedsReason && p && !p.ot_reason && r.overtime_minutes > 0) r = { ...r, overtime_minutes: 0, notes: [...r.notes, 'Overtime not counted – no reason given'] };
+      // Punch-out missed and the real time not given within the grace days → counted as set by the admin (half day by default)
+      if (p?.out_auto && p.out_missed === 'pending' && r.status !== 'holiday' && r.status !== 'weekly_off') {
+        const age = Math.floor((new Date(todayIst + 'T00:00:00Z').getTime() - new Date(String(date) + 'T00:00:00Z').getTime()) / 864e5);
+        if (age > grace && afterGrace !== 'full_day') r = { ...r, status: afterGrace === 'absent' ? 'absent' : 'half_day', credited_minutes: afterGrace === 'absent' ? 0 : Math.round(r.required_minutes / 2), notes: [...r.notes, `Punch-out missed – real time not given in ${grace} days`] };
+        else r = { ...r, notes: [...r.notes, 'Punch-out missed – closed at shift end, waiting for the real time'] };
+      }
       if (wfh && (r.status === 'absent')) r = { ...r, status: 'present', credited_minutes: r.required_minutes, notes: [...r.notes, 'Approved work from home'] };
       // Future dates are not "absent" yet
       if (date > todayIst && !p && r.status === 'absent') r = { ...r, status: 'upcoming' as any, notes: [...r.notes, 'Upcoming day'] };

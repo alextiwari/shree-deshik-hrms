@@ -1,5 +1,7 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Patch, Post, Put, Query, UnauthorizedException, Headers, Ip } from '@nestjs/common';
 import bcrypt from 'bcryptjs';
+import { decrypt } from '../core/crypto';
+import { totpOk } from './extras';
 import crypto from 'node:crypto';
 import { Db } from '../core/db';
 import { Audit } from '../core/audit';
@@ -54,7 +56,7 @@ export class AuthController {
   }
 
   @Public() @Post('auth/login') async login(@Body() b: any, @Headers() h: any = {}, @Ip() ip?: string) {
-    const d = pick(b, { email: { type: 'string', required: true }, password: { type: 'string', required: true } });
+    const d = pick(b, { email: { type: 'string', required: true }, password: { type: 'string', required: true }, otp: 'string' });
     const ident = d.email.trim().toLowerCase();
     const u = await findLoginUser(this.db, d.email);
     if (u?.locked_until && new Date(u.locked_until) > new Date()) throw new UnauthorizedException('Account temporarily locked after failed attempts. Try again later.');
@@ -63,6 +65,12 @@ export class AuthController {
       await this.loginLog(u?.id ?? null, ident, 'password', false, h, ip);
       if (u) await this.db.q(`UPDATE users SET failed_logins=failed_logins+1, locked_until = CASE WHEN failed_logins+1 >= 5 THEN now() + interval '15 minutes' ELSE NULL END WHERE id=$1`, [u.id]);
       throw new UnauthorizedException('Wrong login or password (use email, mobile, employee ID, name or nickname)');
+    }
+    // Two-step login (authenticator app) when the person switched it on
+    if (u.totp_enabled) {
+      if (!d.otp) throw new UnauthorizedException('Enter the 6-digit code from your authenticator app');
+      const sec = decrypt(u.totp_secret);
+      if (!sec || !totpOk(sec, d.otp)) { await this.loginLog(u.id, ident, 'otp', false, h, ip); await this.db.q(`UPDATE users SET failed_logins=failed_logins+1, locked_until = CASE WHEN failed_logins+1 >= 5 THEN now() + interval '15 minutes' ELSE NULL END WHERE id=$1`, [u.id]); throw new UnauthorizedException('Wrong code from the authenticator app'); }
     }
     // Answer at once; bookkeeping runs in the background (faster login)
     const pw = d.password;

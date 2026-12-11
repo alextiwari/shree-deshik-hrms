@@ -30,7 +30,7 @@ function Login() {
   const { branding } = useApp();
   const company = branding?.company_name ?? 'Shree Deshik Infra';
   const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [show, setShow] = useState(false);
-  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [forgot, setForgot] = useState(false);
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [forgot, setForgot] = useState(false); const [otp, setOtp] = useState<string | null>(null);
   // server address is only needed in the Windows desktop app, or when the server can't be reached
   const [server, setServer] = useState(''); const [desktop, setDesktop] = useState(false); const [offline, setOffline] = useState(false); const [showServer, setShowServer] = useState(false);
   useEffect(() => {
@@ -41,8 +41,8 @@ function Login() {
   }, []);
   const submit = async (e: any) => {
     e.preventDefault(); setBusy(true); setErr('');
-    try { const r = await post('/auth/login', { email, password }); setToken(r.token); const me = await get('/auth/me'); const admin = me.permissions.length > 0; location.href = admin ? '/' : '/m/'; }
-    catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+    try { const r = await post('/auth/login', { email, password, ...(otp ? { otp } : {}) }); setToken(r.token); const me = await get('/auth/me'); const admin = me.permissions.length > 0; location.href = admin ? '/' : '/m/'; }
+    catch (e: any) { if (/authenticator/.test(e.message) && otp === null) { setOtp(''); setErr('Two-step login is on: enter the 6-digit code from your authenticator app'); } else setErr(e.message); } finally { setBusy(false); }
   };
   return <div className="auth">
     <div className="auth-art">
@@ -77,6 +77,7 @@ function Login() {
           <div className="pw"><input type={show ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} />
             <button type="button" className="eye" onClick={() => setShow(s => !s)} aria-label={show ? 'Hide password' : 'Show password'}>{show ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
         </div>
+        {otp !== null && <div className="fld"><label>6-digit code (authenticator app)</label><input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, ''))} autoFocus /></div>}
         <button type="button" className="link-btn" onClick={() => setForgot(f => !f)}>Forgot password?</button>
         {forgot && <Forgot login={email} />}
         <button className="btn primary signin" disabled={busy}><LogIn size={16} />{busy ? 'Signing in…' : 'Log in'}</button>

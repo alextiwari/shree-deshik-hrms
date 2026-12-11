@@ -315,6 +315,30 @@ export class AccountsController {
     await this.audit.log(u, 'reconcile', 'acc_lines', null, null, { ids: r.map((x: any) => x.id), cleared_on: d.cleared_on }); return { updated: r.length };
   }
 
+  // ---------------------------------------------------------------- Tally export (masters + vouchers, Tally Prime / ERP 9 XML import)
+  @Perm('accounts.read') @Get('accounts/export-tally') async tally(@Query() q: any, @Res() res: any) {
+    await this.acc.sync(); const { from, to } = this.range(q);
+    const x = (v: any) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const accs = await this.db.q('SELECT * FROM acc_accounts WHERE is_active ORDER BY code');
+    const lines = await this.db.q(`SELECT v.id, v.vno, v.vtype, v.vdate, v.narration, a.name account, a.sys_key, l.debit::float, l.credit::float, l.party_type, l.party_name FROM acc_vouchers v JOIN acc_lines l ON l.voucher_id=v.id JOIN acc_accounts a ON a.id=l.account_id
+      WHERE v.vdate BETWEEN $1 AND $2 ORDER BY v.vdate, v.id, l.id`, [from, to]);
+    // a customer / supplier / contractor line goes to the party's own ledger (Sundry Debtors / Creditors) so Tally shows party balances
+    const partyLedger = (l: any) => l.party_name && ['receivable', 'payable', 'contractor_payable'].includes(l.sys_key) ? `${l.party_name}${l.party_type === 'customer' ? ' (buyer)' : ''}` : l.account;
+    const group = (a: any) => a.is_cash ? 'Cash-in-Hand' : a.is_bank ? 'Bank Accounts' : a.type === 'equity' ? 'Capital Account' : a.type === 'income' ? (a.sys_key === 'sales' ? 'Sales Accounts' : 'Indirect Incomes')
+      : a.type === 'expense' ? (a.sys_key === 'purchases' ? 'Purchase Accounts' : ['labour'].includes(a.sys_key) ? 'Direct Expenses' : 'Indirect Expenses') : a.sys_key?.startsWith('gst') || a.sys_key?.startsWith('tds') ? 'Duties & Taxes'
+      : a.type === 'asset' ? 'Current Assets' : 'Current Liabilities';
+    const parties = new Map<string, string>(); for (const l of lines) { const n = partyLedger(l); if (n !== l.account) parties.set(n, l.party_type === 'customer' ? 'Sundry Debtors' : 'Sundry Creditors'); }
+    const ledger = (name: string, grp: string) => `<TALLYMESSAGE xmlns:UDF="TallyUDF"><LEDGER NAME="${x(name)}" ACTION="Create"><NAME.LIST><NAME>${x(name)}</NAME></NAME.LIST><PARENT>${x(grp)}</PARENT><ISBILLWISEON>No</ISBILLWISEON></LEDGER></TALLYMESSAGE>`;
+    const masters = [...accs.map((a: any) => ledger(a.name, group(a))), ...[...parties].map(([n, g]) => ledger(n, g))].join('\n');
+    const vt: Record<string, string> = { journal: 'Journal', payment: 'Payment', receipt: 'Receipt', contra: 'Contra', expense: 'Payment', sales: 'Journal', purchase: 'Journal' };
+    const byV = new Map<number, any[]>(); for (const l of lines) { if (!byV.has(l.id)) byV.set(l.id, []); byV.get(l.id)!.push(l); }
+    const vouchers = [...byV.values()].map(ls => { const v = ls[0]; const d = (v.vdate instanceof Date ? v.vdate.toISOString() : String(v.vdate)).slice(0, 10).replace(/-/g, '');
+      return `<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${vt[v.vtype]}" ACTION="Create" OBJVIEW="Accounting Voucher View"><DATE>${d}</DATE><VOUCHERTYPENAME>${vt[v.vtype]}</VOUCHERTYPENAME><VOUCHERNUMBER>${x(v.vno)}</VOUCHERNUMBER><NARRATION>${x(v.narration)}</NARRATION><PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>
+${ls.map(l => `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${x(partyLedger(l))}</LEDGERNAME><ISDEEMEDPOSITIVE>${l.debit > 0 ? 'Yes' : 'No'}</ISDEEMEDPOSITIVE><AMOUNT>${l.debit > 0 ? -l.debit : l.credit}</AMOUNT></ALLLEDGERENTRIES.LIST>`).join('')}</VOUCHER></TALLYMESSAGE>`; }).join('\n');
+    const xml = `<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>All Masters</REPORTNAME></REQUESTDESC><REQUESTDATA>\n${masters}\n</REQUESTDATA></IMPORTDATA><IMPORTDATA><REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME></REQUESTDESC><REQUESTDATA>\n${vouchers}\n</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8'); res.setHeader('Content-Disposition', `attachment; filename="tally-${from}-to-${to}.xml"`); res.send(xml);
+  }
+
   // ---------------------------------------------------------------- Excel export of any statement
   @Perm('accounts.read') @Get('accounts/export/:report') async export(@Param('report') rep: string, @Query() q: any, @Res() res: any) {
     const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet(rep.slice(0, 30)); const head = (h: string[]) => { ws.addRow(h).font = { bold: true }; };

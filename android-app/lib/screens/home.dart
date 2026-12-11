@@ -12,6 +12,7 @@ import '../core/theme.dart';
 import 'common.dart';
 import 'tasks.dart';
 import 'sitework.dart';
+import 'construction.dart';
 import '../core/lang.dart';
 import '../core/offline.dart';
 import '../core/greet.dart';
@@ -266,6 +267,7 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
               const SizedBox(height: 4), Wrap(spacing: 6, runSpacing: 4, children: [for (final p in [e?['employee_code'], e?['designation'], e?['site']]) if (p != null && '$p'.isNotEmpty) Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: Colors.white.withValues(alpha: .14), borderRadius: BorderRadius.circular(20)), child: Text('$p', style: const TextStyle(color: Colors.white, fontSize: 10.5)))])]))]),
         ]))),
       Transform.translate(offset: const Offset(0, -60), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final m in (today?['missed_out'] as List? ?? [])) ...[_missedCard(c, Map.from(m)), const SizedBox(height: 12)],
         punchCard,
         if (overCard != null) ...[const SizedBox(height: 12), overCard],
         const SizedBox(height: 14), Section(L.t('Quick actions')),
@@ -274,7 +276,8 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
           tile(Icons.emergency_outlined, L.t('Emergency'), Brand.err, () => widget.go(2, 'emergency')), tile(Icons.receipt_long, L.t('Add expense'), Brand.ok, () => widget.go(3, 'new')),
           tile(Icons.description_outlined, L.t('Payslips'), Brand.blue, () => widget.go(3, 'payslips')), tile(Icons.laptop_chromebook, L.t('My assets'), Brand.warn, () => widget.go(4, 'assets')),
           tile(Icons.edit_note, L.t('Work log'), Brand.orange, () => widget.go(4, 'worklog')), tile(Icons.edit_calendar, L.t('Correction'), Brand.ok, () => widget.go(1, 'correction')),
-          tile(Icons.task_alt, L.t('Tasks'), Brand.navy2, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksPage()))), if (isSiteRole) tile(Icons.construction, L.t('Site work'), Brand.warn, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SiteWorkPage())))]))),
+          tile(Icons.task_alt, L.t('Tasks'), Brand.navy2, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksPage()))), if (canDo(['construction.manage', 'construction.view'])) tile(Icons.apartment, L.t('Construction'), const Color(0xFF14B8A6), () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConstructionPage()))),
+          if (isSiteRole) tile(Icons.construction, L.t('Site work'), Brand.warn, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SiteWorkPage())))]))),
         if (sum != null) ...[const SizedBox(height: 14), Section('${DateFormat('MMMM').format(DateTime.now())} summary', action: 'View all', onAction: () => widget.go(1)),
           Card(child: Padding(padding: const EdgeInsets.all(12), child: Row(children: [stat('${sum['present'] ?? 0}', 'Present', Brand.ok), const SizedBox(width: 8), stat('${sum['late'] ?? 0}', 'Late', Brand.warn), const SizedBox(width: 8), stat('${sum['on_leave'] ?? 0}', 'Leave', Brand.blue), const SizedBox(width: 8), stat('${sum['absent'] ?? 0}', 'Absent', Brand.err)])))],
         for (final x in ann.take(3)) ...[const SizedBox(height: 12), Card(child: Padding(padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [const IconBox(Icons.campaign_outlined, Brand.orange, size: 40), const SizedBox(width: 12),
@@ -283,6 +286,21 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
     ]));
   }
   String _t(dynamic s) { if (s == null) return '--'; final p = '$s'.split(':'); final d = DateTime(2000, 1, 1, int.parse(p[0]), int.parse(p[1])); return DateFormat('hh:mm a').format(d); }
+  /// Punch-out was missed (closed automatically at shift end): give the real time – it goes for approval.
+  Widget _missedCard(BuildContext c, Map m) {
+    final d = DateTime.tryParse('${m['work_date']}'); final day = d == null ? '' : DateFormat('d MMM, EEE').format(d);
+    return Card(color: Brand.err.withValues(alpha: .08), child: Padding(padding: const EdgeInsets.all(14), child: Row(children: [
+      IconBox(Icons.alarm_off, Brand.err, size: 42), const SizedBox(width: 12),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('$day – ${L.t('punch out missed')}', style: const TextStyle(fontWeight: FontWeight.w800)),
+        Text('${L.t('Closed at shift end')} (${m['punch_out_at'] == null ? '' : hhmm(m['punch_out_at'])}). ${L.t('Give the real time, else it may count as half day.')}', style: const TextStyle(fontSize: 12.5))])),
+      const SizedBox(width: 8),
+      FilledButton(style: FilledButton.styleFrom(backgroundColor: Brand.err), onPressed: () async {
+        final t = await showTimePicker(context: c, initialTime: const TimeOfDay(hour: 19, minute: 0), helpText: L.t('Real punch-out time')); if (t == null || !c.mounted) return;
+        final r = await askReason(c, title: L.t('Why was punch out missed?'), hint: L.t('e.g. phone battery dead, forgot'), icon: Icons.alarm_off, chips: [L.t('Forgot'), L.t('Phone battery dead'), L.t('No internet'), L.t('Went to another site')]); if (r == null || r.isEmpty || !c.mounted) return;
+        try { await Api.I.post('/me/attendance/missed-out', {'attendance_id': m['id'], 'out_time': '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}', 'reason': r}); if (c.mounted) toast(c, L.t('Sent for approval ✓')); load(); }
+        catch (e) { if (c.mounted) toast(c, e.toString(), error: true); }
+      }, child: Text(L.t('Fill time')))]))); }
+
   Widget _workSummary(BuildContext c, Map a, Color muted) {
     final ss = List.from(today?['sessions'] ?? []); final ot = (num.tryParse('${a['overtime_minutes'] ?? 0}') ?? 0).toInt(); final early = (num.tryParse('${a['early_minutes'] ?? 0}') ?? 0).toInt();
     final st = '${a['day_status'] ?? ''}'.replaceAll('_', ' ');

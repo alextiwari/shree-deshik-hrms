@@ -21,7 +21,7 @@ services:
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?set DATA_ENCRYPTION_KEY}
       CORS_ORIGINS: https://${DOMAIN},tauri://localhost,http://tauri.localhost,https://tauri.localhost
       PUBLIC_BASE_URL: https://${DOMAIN}
-    volumes: [storage:/data/storage]
+    volumes: [storage:/data/storage, backups:/backups:ro]   # backups read-only: Super Admin can see / download them
     ports: ["127.0.0.1:4000:4000"]   # local only; public access via Nginx (below) or CloudPanel reverse proxy
   nginx:
     profiles: ["proxy"]   # started only on plain servers; skipped when CloudPanel provides Nginx + SSL
