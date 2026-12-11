@@ -7,14 +7,14 @@ import { config } from './config';
 import { AuthUser, can } from './auth';
 import { sniffAudio } from '@sdi/audio-studio';
 
-export type Purpose = 'receipt' | 'selfie' | 'audio' | 'logo' | 'favicon' | 'document' | 'payslip' | 'task' | 'asset_invoice' | 'resume' | 'photo' | 'material' | 'crm' | 'project' | 'loan';
+export type Purpose = 'receipt' | 'selfie' | 'audio' | 'logo' | 'favicon' | 'document' | 'payslip' | 'task' | 'asset_invoice' | 'resume' | 'photo' | 'material' | 'crm' | 'project' | 'loan' | 'construction' | 'accounts';
 const IMG = ['image/jpeg', 'image/png', 'image/webp'];
 const ALLOWED: Record<Purpose, string[]> = {
   receipt: [...IMG, 'application/pdf'], selfie: IMG, photo: IMG, audio: ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/webm'],
   logo: IMG, favicon: ['image/png', 'image/x-icon'], document: [...IMG, 'application/pdf'], payslip: ['application/pdf'],
-  task: [...IMG, 'application/pdf'], asset_invoice: [...IMG, 'application/pdf'], resume: ['application/pdf'], material: [...IMG, 'application/pdf'], crm: [...IMG, 'application/pdf'], project: [...IMG, 'application/pdf'], loan: [...IMG, 'application/pdf'],
+  task: [...IMG, 'application/pdf'], asset_invoice: [...IMG, 'application/pdf'], resume: ['application/pdf'], material: [...IMG, 'application/pdf'], crm: [...IMG, 'application/pdf'], project: [...IMG, 'application/pdf'], loan: [...IMG, 'application/pdf'], construction: [...IMG, 'application/pdf'], accounts: [...IMG, 'application/pdf'],
 };
-const MAX: Partial<Record<Purpose, number>> = { project: 40 << 20, loan: 15 << 20, audio: 5 << 20, logo: 2 << 20, favicon: 512 << 10, selfie: 3 << 20 };
+const MAX: Partial<Record<Purpose, number>> = { construction: 15 << 20, accounts: 15 << 20, project: 40 << 20, loan: 15 << 20, audio: 5 << 20, logo: 2 << 20, favicon: 512 << 10, selfie: 3 << 20 };
 
 export function sniff(buf: Buffer): string | null {
   if (buf.length < 12) return null;
@@ -69,8 +69,9 @@ export class Files {
         project: ['crm.inventory', 'crm.inventory.manage', 'crm.leads.own', 'crm.leads.all', 'partner.portal', 'customer.portal'],
         // home-loan documents (Aadhaar, PAN, salary slips …): only the loan team – an agent only for files assigned to him (below)
         loan: ['loan.manage', 'loan.work', 'loan.view'],
+        construction: ['construction.view', 'construction.manage', 'purchase.manage', 'accounts.read'], accounts: ['accounts.read'],
       };
-      let ok = own || (permByPurpose[f.purpose] ?? []).some(p => can(user, p));
+      let ok = own || (permByPurpose[f.purpose] ?? []).some(p => can(user, p)) || (f.uploaded_by != null && f.uploaded_by === user.userId && ['construction', 'accounts'].includes(f.purpose));
       if (!ok && f.purpose === 'audio') ok = !!(await this.db.one(`SELECT 1 FROM audio_clips WHERE file_id=$1 AND status='active' AND (owner_employee_id IS NULL OR owner_employee_id=$2)`, [id, user.employeeId]));
       if (!ok && f.purpose === 'loan' && can(user, 'loan.agent')) ok = !!(await this.db.one(`SELECT 1 FROM loan_agents a JOIN loan_files lf ON lf.agent_id=a.id AND lf.closed_at IS NULL WHERE a.user_id=$2 AND a.is_active AND (
           EXISTS (SELECT 1 FROM loan_docs d WHERE d.file_id=lf.id AND (d.current_file=$1 OR EXISTS (SELECT 1 FROM loan_doc_versions v WHERE v.doc_id=d.id AND v.file=$1)))

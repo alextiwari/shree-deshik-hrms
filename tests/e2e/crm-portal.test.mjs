@@ -28,7 +28,7 @@ before(async () => {
 });
 
 test('channel partner gets a mobile login, submits leads, sees inventory and only his own data', async () => {
-  const p = ok(await api('admin', 'POST', '/crm/partners', { name: 'Test Realty ' + base, contact_person: 'Manish', phone: ph(50), commission_pct: 2 })); S.partner = p.id;
+  const p = ok(await api('admin', 'POST', '/crm/partners', { name: 'Test Realty ' + base, contact_person: 'Manish', phone: ph(50), commission_pct: 2, commission_basis: 'booking' })); S.partner = p.id;
   const lg = ok(await api('admin', 'POST', `/crm/partners/${p.id}/login`, {})); assert.equal(lg.login, ph(50)); assert.ok(lg.temporary_password); assert.match(lg.whatsapp_text, /Password/);
   assert.equal(ok(await api('admin', 'POST', `/crm/partners/${p.id}/login`, {})).temporary_password, null, 'second call does not change the password');
   const emps = ok(await api('admin', 'GET', '/employees')); const ravi = emps.find(e => e.first_name === 'Ravi');

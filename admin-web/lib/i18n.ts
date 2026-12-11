@@ -1,18 +1,21 @@
 'use client';
 import dict from './i18n-dict.json';
+import gu from './i18n-gu.json';
 
 /**
  * Website language: English / हिंदी. Texts written in either language are switched on screen using one dictionary
  * (the same words the mobile app uses). Works on every page without touching each page's code.
  */
-export type Lang = 'en' | 'hi';
+export type Lang = 'en' | 'hi' | 'gu';
+const EN_GU: Record<string, string> = gu as any;
 const EN_HI: Record<string, string> = (dict as any).en_hi; const HI_EN: Record<string, string> = (dict as any).hi_en;
 const HI_TO_EN_BACK: Record<string, string> = Object.fromEntries(Object.entries(EN_HI).map(([e, h]) => [h, e]));
 export function getLang(): Lang { try { return (localStorage.getItem('sdi.lang') as Lang) || 'en'; } catch { return 'en'; } }
 export function setLang(l: Lang) { try { localStorage.setItem('sdi.lang', l); } catch {} location.reload(); }
 
 const NUM = /₹?-?\d[\d,]*(?:\.\d+)?%?/g;
-function exact(t: string, lang: Lang): string | undefined { return lang === 'en' ? HI_EN[t] ?? HI_TO_EN_BACK[t] : EN_HI[t]; }
+/** Gujarati: the English (or Hindi → English) text is looked up in the Gujarati word list; anything not listed stays as it is. */
+function exact(t: string, lang: Lang): string | undefined { if (lang === 'gu') return EN_GU[HI_EN[t] ?? HI_TO_EN_BACK[t] ?? t]; return lang === 'en' ? HI_EN[t] ?? HI_TO_EN_BACK[t] : EN_HI[t]; }
 /** Exact text, else the same text with numbers as {n} (e.g. "{n} नहीं आए"), numbers put back in order. */
 function one(t: string, lang: Lang): string | undefined {
   const e = exact(t, lang); if (e !== undefined) return e;

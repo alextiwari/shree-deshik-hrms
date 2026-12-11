@@ -62,9 +62,13 @@ export class CrmCore implements OnModuleInit, OnModuleDestroy {
   }
   /** Round-robin: the seller with the fewest leads received in the last 7 days. */
   async nextOwner(c?: Q): Promise<number | null> {
-    const s = (await this.sellers(c)).filter(x => !x.all); const pool = s.length ? s : await this.sellers(c); if (!pool.length) return null;
+    const s = (await this.sellers(c)).filter(x => !x.all); let pool = s.length ? s : await this.sellers(c); if (!pool.length) return null;
     const cnt = await (c ?? this.db.pool).query(`SELECT owner_user_id, count(*)::int n FROM crm_leads WHERE created_at > now() - interval '7 days' GROUP BY owner_user_id`);
     const m = new Map(cnt.rows.map((r: any) => [r.owner_user_id, r.n]));
+    // configurable active-lead limit: a seller who already holds that many open leads gets no new automatic lead (managers then assign by hand)
+    const lim = Number((await (c ?? this.db.pool).query(`SELECT value->>'active_lead_limit' l FROM system_settings WHERE key='crm_sources'`)).rows[0]?.l ?? 0);
+    if (lim > 0) { const open = new Map((await (c ?? this.db.pool).query(`SELECT owner_user_id, count(*)::int n FROM crm_leads WHERE status NOT IN ('booked','lost') GROUP BY owner_user_id`)).rows.map((r: any) => [r.owner_user_id, r.n]));
+      pool = pool.filter(x => ((open.get(x.id) as number) ?? 0) < lim); if (!pool.length) return null; }
     return pool.sort((a, b) => ((m.get(a.id) as number) ?? 0) - ((m.get(b.id) as number) ?? 0) || a.id - b.id)[0].id;
   }
   async managers(c?: Q) { return (await this.sellers(c)).filter(x => x.all).map(x => x.id); }
@@ -635,23 +639,23 @@ export class CrmController {
       (SELECT COALESCE(sum((b.price-b.discount)*cp.commission_pct/100),0)::float FROM crm_bookings b WHERE b.partner_id=cp.id AND b.status='active') commission FROM crm_partners cp ORDER BY cp.is_active DESC, cp.name`);
   }
   @Perm('crm.leads.all') @Post('crm/partners') async addPartner(@Body() b: any, @User() u: AuthUser) {
-    const d = pick(b, { name: { type: 'string', required: true }, contact_person: 'string', phone: 'string', email: 'email', rera_no: 'string', commission_pct: { type: 'number', min: 0, max: 20 } });
-    const r = (await this.db.q('INSERT INTO crm_partners(name, contact_person, phone, email, rera_no, commission_pct) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *', [d.name, d.contact_person ?? null, d.phone ?? null, d.email ?? null, d.rera_no ?? null, d.commission_pct ?? 0]))[0];
+    const d = pick(b, { name: { type: 'string', required: true }, contact_person: 'string', phone: 'string', email: 'email', rera_no: 'string', commission_pct: { type: 'number', min: 0, max: 20 }, commission_basis: { type: 'string', enum: ['booking', 'collection'] } });
+    const r = (await this.db.q('INSERT INTO crm_partners(name, contact_person, phone, email, rera_no, commission_pct, commission_basis) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *', [d.name, d.contact_person ?? null, d.phone ?? null, d.email ?? null, d.rera_no ?? null, d.commission_pct ?? 0, d.commission_basis ?? 'collection']))[0];
     await this.audit.log(u, 'crm.partner.create', 'crm_partner', r.id, {}); return r;
   }
   @Perm('crm.leads.all') @Patch('crm/partners/:id') async updPartner(@Param('id') id: string, @Body() b: any) {
-    const d = pick(b, { name: 'string', contact_person: 'string', phone: 'string', email: 'email', rera_no: 'string', commission_pct: { type: 'number', min: 0, max: 20 }, is_active: 'bool' }, true); const k = Object.keys(d); if (!k.length) throw new BadRequestException('Nothing to update');
+    const d = pick(b, { name: 'string', contact_person: 'string', phone: 'string', email: 'email', rera_no: 'string', commission_pct: { type: 'number', min: 0, max: 20 }, commission_basis: { type: 'string', enum: ['booking', 'collection'] }, is_active: 'bool' }, true); const k = Object.keys(d); if (!k.length) throw new BadRequestException('Nothing to update');
     return (await this.db.q(`UPDATE crm_partners SET ${k.map((x, i) => `"${x}"=$${i + 2}`).join(',')} WHERE id=$1 RETURNING *`, [idParam(id), ...k.map(x => d[x])]))[0];
   }
 
   // ---------------------------------------------------------------- lead sources (website, Facebook, Instagram, WhatsApp)
   @Perm('crm.leads.all', 'settings.manage') @Get('crm/sources') async sources() {
     const s = await this.core.ensureKeys();
-    return { all_sources: SOURCES, connections: ((s as any).connections ?? []).map((c: any) => ({ id: c.id, platform: c.platform, label: c.label ?? '', link: c.link ?? '', note: c.note ?? '', active: c.active !== false, has_key: !!c.key_enc, created_at: c.created_at })), website_key: s.website_key, verify_token: s.verify_token, fb_page_id: s.fb_page_id, fb_form_ids: s.fb_form_ids, has_fb_token: !!s.fb_token_enc, has_app_secret: !!s.app_secret_enc, wa_phone_number_id: s.wa_phone_number_id, auto_assign: s.auto_assign,
+    return { all_sources: SOURCES, connections: ((s as any).connections ?? []).map((c: any) => ({ id: c.id, platform: c.platform, label: c.label ?? '', link: c.link ?? '', note: c.note ?? '', active: c.active !== false, has_key: !!c.key_enc, created_at: c.created_at })), website_key: s.website_key, verify_token: s.verify_token, fb_page_id: s.fb_page_id, fb_form_ids: s.fb_form_ids, has_fb_token: !!s.fb_token_enc, has_app_secret: !!s.app_secret_enc, wa_phone_number_id: s.wa_phone_number_id, auto_assign: s.auto_assign, active_lead_limit: Number((s as any).active_lead_limit ?? 0),
       counts: await this.db.q(`SELECT source, count(*)::int n, count(*) FILTER (WHERE created_at > now() - interval '7 days')::int week FROM crm_leads GROUP BY source ORDER BY 2 DESC`) };
   }
   @Perm('settings.manage', 'crm.leads.all') @Put('crm/sources') async putSources(@Body() b: any, @User() u: AuthUser) {
-    const d = pick(b, { fb_page_id: 'string', fb_form_ids: 'string[]', fb_token: 'string', app_secret: 'string', wa_phone_number_id: 'string', auto_assign: 'bool', regenerate_website_key: 'bool' }, true);
+    const d = pick(b, { fb_page_id: 'string', fb_form_ids: 'string[]', fb_token: 'string', app_secret: 'string', wa_phone_number_id: 'string', auto_assign: 'bool', regenerate_website_key: 'bool', active_lead_limit: { type: 'int', min: 0, max: 5000 } }, true);
     const s = await this.core.ensureKeys();
     if (d.fb_page_id !== undefined) s.fb_page_id = (d.fb_page_id ?? '').replace(/\D/g, '');
     if (d.fb_form_ids !== undefined) s.fb_form_ids = (d.fb_form_ids ?? []).map((x: string) => x.replace(/\D/g, '')).filter(Boolean).slice(0, 20);
@@ -659,6 +663,7 @@ export class CrmController {
     if (d.app_secret) s.app_secret_enc = encrypt(d.app_secret); if (d.app_secret === null) s.app_secret_enc = null;
     if (d.wa_phone_number_id !== undefined) s.wa_phone_number_id = (d.wa_phone_number_id ?? '').replace(/\D/g, '');
     if (d.auto_assign !== undefined) s.auto_assign = d.auto_assign;
+    if (d.active_lead_limit !== undefined) (s as any).active_lead_limit = d.active_lead_limit;
     if (d.regenerate_website_key) s.website_key = crypto.randomBytes(12).toString('base64url');
     await this.core.saveSourceSettings(s); await this.audit.log(u, 'crm.sources.update', 'settings', null, { fb_page_id: s.fb_page_id, forms: s.fb_form_ids.length, token: !!d.fb_token });
     return this.sources();

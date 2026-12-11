@@ -47,18 +47,19 @@ export async function buildSchedule(c: Q, bk: { id: number; price: any; discount
 }
 
 /** Create (or reset) the mobile-number login of a buyer or a channel partner. The password is shown once to the staff member. */
-export async function ensureOutsideLogin(c: Q, d: { phone: string; role: 'customer' | 'channel_partner' | 'loan_agent'; partnerId?: number | null; reset?: boolean; password?: string; mustChange?: boolean }) {
+export async function ensureOutsideLogin(c: Q, d: { phone: string; role: 'customer' | 'channel_partner' | 'loan_agent' | 'vendor'; partnerId?: number | null; supplierId?: number | null; contractorId?: number | null; reset?: boolean; password?: string; mustChange?: boolean }) {
   const p10 = phone10(d.phone); if (p10.length !== 10) throw new BadRequestException('A 10-digit mobile number is needed for the login');
   const emp = (await c.query(`SELECT 1 FROM employees WHERE right(regexp_replace(COALESCE(phone,''),'\\D','','g'),10)=$1 LIMIT 1`, [p10])).rows[0];
   if (emp) throw new ConflictException('This mobile number belongs to an employee – use another number for this login');
   const role = (await c.query('SELECT id FROM roles WHERE key=$1', [d.role])).rows[0]; if (!role) throw new BadRequestException('Role missing');
   const ex = (await c.query('SELECT u.id, r.key role FROM users u JOIN roles r ON r.id=u.role_id WHERE u.login_phone=$1', [p10])).rows[0];
   if (ex && ex.role !== d.role) throw new ConflictException(`This mobile already has a ${ex.role.replace('_', ' ')} login`);
+  if (ex && (d.supplierId || d.contractorId)) await c.query('UPDATE users SET supplier_id=COALESCE($2, supplier_id), contractor_id=COALESCE($3, contractor_id), is_active=true WHERE id=$1', [ex.id, d.supplierId ?? null, d.contractorId ?? null]);
   if (ex && !d.reset && !d.password) { if (d.partnerId) await c.query('UPDATE users SET crm_partner_id=$2, is_active=true WHERE id=$1', [ex.id, d.partnerId]); return { user_id: ex.id, login: p10, created: false, temporary_password: null as string | null }; }
   const pw = d.password ?? tempPassword(); const hash = await bcrypt.hash(pw, 10); const mc = d.password ? d.mustChange === true : true;
   if (ex) { await c.query('UPDATE users SET password_hash=$2, must_change_password=$3, is_active=true, failed_logins=0, locked_until=NULL WHERE id=$1', [ex.id, hash, mc]); return { user_id: ex.id, login: p10, created: false, temporary_password: pw }; }
-  const u = (await c.query(`INSERT INTO users(email, password_hash, role_id, must_change_password, login_phone, crm_partner_id) VALUES ($1,$2,$3,$6,$4,$5) RETURNING id`,
-    [`${d.role === 'customer' ? 'buyer' : d.role === 'loan_agent' ? 'loanagent' : 'partner'}-${p10}@sdihrms.local`, hash, role.id, p10, d.partnerId ?? null, mc])).rows[0];
+  const u = (await c.query(`INSERT INTO users(email, password_hash, role_id, must_change_password, login_phone, crm_partner_id, supplier_id, contractor_id) VALUES ($1,$2,$3,$6,$4,$5,$7,$8) RETURNING id`,
+    [`${d.role === 'customer' ? 'buyer' : d.role === 'loan_agent' ? 'loanagent' : d.role === 'vendor' ? 'vendor' : 'partner'}-${p10}@sdihrms.local`, hash, role.id, p10, d.partnerId ?? null, mc, d.supplierId ?? null, d.contractorId ?? null])).rows[0];
   return { user_id: u.id, login: p10, created: true, temporary_password: pw };
 }
 export const loginText = (name: string, login: string, pw: string, site = 'https://sdihrms.com') => `Namaste ${name.split(' ')[0]} ji, Shree Deshik Infra app / website login:\nMobile: ${login}\nPassword: ${pw}\n(Change it after the first login)\nApp: ${site}/download/  Website: ${site}`;

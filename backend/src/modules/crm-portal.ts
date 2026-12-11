@@ -167,7 +167,7 @@ export class CrmPostSalesController {
   }
   @Perm('crm.leads.all', 'crm.receipts') @Get('crm/partners/:id/statement') async statement(@Param('id') id: string) {
     const pid = idParam(id);
-    const bookings = await this.db.q(`SELECT b.id, b.buyer_name, b.booked_on, (b.price-b.discount)::float net, x.label unit, p.name project, round((b.price-b.discount)*cp.commission_pct/100, 2)::float commission,
+    const bookings = await this.db.q(`SELECT b.id, b.buyer_name, b.booked_on, (b.price-b.discount)::float net, x.label unit, p.name project, round((CASE WHEN cp.commission_basis='collection' THEN LEAST(COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0), b.price-b.discount) ELSE b.price-b.discount END)*cp.commission_pct/100, 2)::float commission, round((b.price-b.discount)*cp.commission_pct/100, 2)::float full_commission, cp.commission_basis,
       COALESCE((SELECT sum(amount) FROM crm_partner_payouts o WHERE o.booking_id=b.id),0)::float paid, COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received
       FROM crm_bookings b JOIN crm_partners cp ON cp.id=b.partner_id JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id WHERE b.partner_id=$1 AND b.status='active' ORDER BY b.booked_on DESC`, [pid]);
     const payouts = await this.db.q('SELECT o.*, o.amount::float FROM crm_partner_payouts o WHERE partner_id=$1 ORDER BY paid_on DESC', [pid]);
@@ -177,6 +177,9 @@ export class CrmPostSalesController {
   @Perm('crm.leads.all', 'crm.receipts') @Post('crm/partners/:id/payouts') async payout(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
     const pid = idParam(id); const d = pick(b, { booking_id: 'int', amount: { type: 'money', required: true, min: 1 }, paid_on: { type: 'date', required: true }, reference: 'string' });
     if (d.booking_id && !(await this.db.one('SELECT 1 FROM crm_bookings WHERE id=$1 AND partner_id=$2', [d.booking_id, pid]))) throw new BadRequestException('This booking is not from this partner');
+    if (d.booking_id) { const e = await this.db.one(`SELECT round(CASE WHEN cp.commission_basis='collection' THEN LEAST(COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0), b.price-b.discount) ELSE b.price-b.discount END * cp.commission_pct/100, 2)::float earned,
+        COALESCE((SELECT sum(amount) FROM crm_partner_payouts o WHERE o.booking_id=b.id),0)::float paid, cp.commission_basis FROM crm_bookings b JOIN crm_partners cp ON cp.id=b.partner_id WHERE b.id=$1`, [d.booking_id]);
+      if (e && e.paid + d.amount > e.earned + 0.005) throw new BadRequestException(`Only ₹${Math.max(0, Math.round((e.earned - e.paid) * 100) / 100)} commission is eligible on this booking now${e.commission_basis === 'collection' ? ' (commission follows the money the buyer has paid)' : ''}`); }
     const r = (await this.db.q('INSERT INTO crm_partner_payouts(partner_id, booking_id, amount, paid_on, reference, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *', [pid, d.booking_id ?? null, d.amount, d.paid_on, d.reference ?? null, u.userId]))[0];
     const pu = await this.db.q('SELECT id FROM users WHERE crm_partner_id=$1 AND is_active', [pid]);
     await this.notify.send(pu.map((x: any) => x.id), 'Commission paid', `₹${Number(d.amount).toLocaleString('en-IN')} paid on ${d.paid_on}${d.reference ? ' · ' + d.reference : ''}`, 'crm');
@@ -203,9 +206,9 @@ export class PortalController {
   @Perm('partner.portal') @Get('partner/me') async pme(@User() u: AuthUser) {
     const p = await this.partner(u);
     const leads = await this.db.one(`SELECT count(*)::int total, count(*) FILTER (WHERE status NOT IN ('booked','lost'))::int open, count(*) FILTER (WHERE status IN ('visit_done','negotiation'))::int visited, count(*) FILTER (WHERE status='booked')::int booked FROM crm_leads WHERE partner_id=$1`, [p.id]);
-    const money = await this.db.one(`SELECT count(*)::int bookings, COALESCE(sum((b.price-b.discount)*$2/100),0)::float earned, COALESCE(sum(b.price-b.discount),0)::float sales FROM crm_bookings b WHERE b.partner_id=$1 AND b.status='active'`, [p.id, p.commission_pct]);
+    const money = await this.db.one(`SELECT count(*)::int bookings, COALESCE(sum((CASE WHEN cp.commission_basis='collection' THEN LEAST(COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0), b.price-b.discount) ELSE b.price-b.discount END)*$2/100),0)::float earned, COALESCE(sum((b.price-b.discount)*$2/100),0)::float on_full_payment, COALESCE(sum(b.price-b.discount),0)::float sales FROM crm_bookings b JOIN crm_partners cp ON cp.id=b.partner_id WHERE b.partner_id=$1 AND b.status='active'`, [p.id, p.commission_pct]);
     const paid = await this.db.one('SELECT COALESCE(sum(amount),0)::float paid FROM crm_partner_payouts WHERE partner_id=$1', [p.id]);
-    return { partner: { id: p.id, name: p.name, contact_person: p.contact_person, phone: p.phone, rera_no: p.rera_no, commission_pct: Number(p.commission_pct) }, leads, ...money, paid: paid.paid, due: Math.max(0, money.earned - paid.paid) };
+    return { partner: { id: p.id, name: p.name, contact_person: p.contact_person, phone: p.phone, rera_no: p.rera_no, commission_pct: Number(p.commission_pct), commission_basis: p.commission_basis }, leads, ...money, paid: paid.paid, due: Math.max(0, money.earned - paid.paid) };
   }
   @Perm('partner.portal') @Get('partner/leads') async pleads(@User() u: AuthUser) {
     const p = await this.partner(u);
@@ -229,8 +232,8 @@ export class PortalController {
   }
   @Perm('partner.portal') @Get('partner/bookings') async pbook(@User() u: AuthUser) {
     const p = await this.partner(u);
-    const rows = await this.db.q(`SELECT b.id, b.buyer_name, b.booked_on, x.label unit, pr.name project, (b.price-b.discount)::float net, round((b.price-b.discount)*$2/100,2)::float commission,
-      COALESCE((SELECT sum(amount) FROM crm_partner_payouts o WHERE o.booking_id=b.id),0)::float paid FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id WHERE b.partner_id=$1 AND b.status='active' ORDER BY b.booked_on DESC`, [p.id, p.commission_pct]);
+    const rows = await this.db.q(`SELECT b.id, b.buyer_name, b.booked_on, x.label unit, pr.name project, (b.price-b.discount)::float net, round((CASE WHEN cp.commission_basis='collection' THEN LEAST(COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0), b.price-b.discount) ELSE b.price-b.discount END)*$2/100,2)::float commission, COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received,
+      COALESCE((SELECT sum(amount) FROM crm_partner_payouts o WHERE o.booking_id=b.id),0)::float paid FROM crm_bookings b JOIN crm_partners cp ON cp.id=b.partner_id JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id WHERE b.partner_id=$1 AND b.status='active' ORDER BY b.booked_on DESC`, [p.id, p.commission_pct]);
     const payouts = await this.db.q('SELECT amount::float, paid_on, reference, booking_id FROM crm_partner_payouts WHERE partner_id=$1 ORDER BY paid_on DESC', [p.id]);
     return { bookings: rows, payouts };
   }

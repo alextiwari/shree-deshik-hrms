@@ -49,13 +49,15 @@ export class OperationsController {
     if (!can(u, 'materials.read') && !can(u, 'purchase.manage')) throw new ForbiddenException();
     return this.db.q(`SELECT s.*, COALESCE((SELECT sum(amount) FROM supplier_bills b WHERE b.supplier_id=s.id),0) billed, COALESCE((SELECT sum(amount) FROM supplier_payments p WHERE p.supplier_id=s.id),0) paid,
         COALESCE((SELECT sum(amount) FROM supplier_bills b WHERE b.supplier_id=s.id),0) - COALESCE((SELECT sum(amount) FROM supplier_payments p WHERE p.supplier_id=s.id),0) due,
-        (SELECT count(*) FROM purchase_orders o WHERE o.supplier_id=s.id)::int pos FROM suppliers s ORDER BY s.is_active DESC, s.name`);
+        (SELECT count(*) FROM purchase_orders o WHERE o.supplier_id=s.id)::int pos FROM suppliers s ORDER BY s.is_active DESC, s.name`).then(r => can(u, 'purchase.manage') ? r : r.map((x: any) => ({ ...x, bank_details: undefined, pan: undefined })));
   }
   @Perm('purchase.manage') @Post('suppliers') async saveSupplier(@Body() b: any, @User() u: AuthUser) {
-    const d = pick(b, { id: 'int', name: { type: 'string', required: true }, phone: 'string', gstin: 'string', address: 'text', category: 'string', is_active: 'bool' });
+    const d = pick(b, { id: 'int', name: { type: 'string', required: true }, phone: 'string', gstin: 'string', address: 'text', category: 'string', is_active: 'bool', pan: 'string', email: 'email', bank_details: 'text' });
     if (d.gstin && !/^[0-9A-Z]{15}$/.test(d.gstin.toUpperCase())) throw new BadRequestException('GSTIN must be 15 letters / digits');
+    if (d.pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(d.pan.toUpperCase())) throw new BadRequestException('PAN must look like ABCDE1234F');
     const r = d.id ? await this.db.one('UPDATE suppliers SET name=$2, phone=$3, gstin=$4, address=$5, category=$6, is_active=COALESCE($7,is_active) WHERE id=$1 RETURNING *', [d.id, d.name, d.phone ?? null, d.gstin?.toUpperCase() ?? null, d.address ?? null, d.category ?? null, d.is_active ?? null])
       : await this.db.one('INSERT INTO suppliers(name, phone, gstin, address, category) VALUES ($1,$2,$3,$4,$5) RETURNING *', [d.name, d.phone ?? null, d.gstin?.toUpperCase() ?? null, d.address ?? null, d.category ?? null]);
+    if (r && (d.pan !== undefined || d.email !== undefined || d.bank_details !== undefined)) await this.db.q('UPDATE suppliers SET pan=COALESCE($2, pan), email=COALESCE($3, email), bank_details=COALESCE($4, bank_details) WHERE id=$1', [r.id, d.pan?.toUpperCase() ?? null, d.email ?? null, d.bank_details ?? null]);
     await this.audit.log(u, d.id ? 'update' : 'create', 'suppliers', r.id); return r;
   }
   @Perm('purchase.manage') @Get('suppliers/:id/ledger') async ledger(@Param('id') id: string) {
@@ -65,8 +67,10 @@ export class OperationsController {
     return [...bills, ...pays].sort((a: any, b: any) => String(a.d).localeCompare(String(b.d)));
   }
   @Perm('purchase.manage') @Post('supplier-bills') async bill(@Body() b: any, @User() u: AuthUser) {
-    const d = pick(b, { supplier_id: { type: 'int', required: true }, po_id: 'int', bill_no: 'string', bill_date: { type: 'date', required: true }, amount: { type: 'money', required: true, min: 1 }, gst_amount: { type: 'money', min: 0 }, file_id: 'uuid', note: 'text' });
-    const r = await this.db.one('INSERT INTO supplier_bills(supplier_id, po_id, bill_no, bill_date, amount, gst_amount, file_id, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *', [d.supplier_id, d.po_id ?? null, d.bill_no ?? null, d.bill_date, d.amount, d.gst_amount ?? 0, d.file_id ?? null, d.note ?? null, u.userId]);
+    const d = pick(b, { supplier_id: { type: 'int', required: true }, po_id: 'int', bill_no: 'string', bill_date: { type: 'date', required: true }, amount: { type: 'money', required: true, min: 1 }, gst_amount: { type: 'money', min: 0 }, tds_amount: { type: 'money', min: 0 }, project_id: 'int', file_id: 'uuid', note: 'text' });
+    const proj = d.project_id ?? (d.po_id ? (await this.db.one('SELECT s.project_id FROM purchase_orders po JOIN sites s ON s.id=po.site_id WHERE po.id=$1', [d.po_id]))?.project_id : null) ?? null;
+    if ((d.tds_amount ?? 0) > d.amount + (d.gst_amount ?? 0)) throw new BadRequestException('TDS cannot be more than the bill');
+    const r = await this.db.one('INSERT INTO supplier_bills(supplier_id, po_id, bill_no, bill_date, amount, gst_amount, file_id, note, created_by, project_id, tds_amount) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *', [d.supplier_id, d.po_id ?? null, d.bill_no ?? null, d.bill_date, d.amount, d.gst_amount ?? 0, d.file_id ?? null, d.note ?? null, u.userId, proj, d.tds_amount ?? 0]);
     await this.audit.log(u, 'create', 'supplier_bills', r.id, null, r); return r;
   }
   @Perm('purchase.manage') @Post('supplier-payments') async pay(@Body() b: any, @User() u: AuthUser) {
@@ -110,12 +114,14 @@ export class OperationsController {
   @Get('contractors') contractors(@User() u: AuthUser) {
     if (!can(u, 'materials.read') && !siteOps(u)) throw new ForbiddenException();
     return this.db.q(`SELECT c.*, s.name site, COALESCE((SELECT sum(amount) FROM labour_attendance l WHERE l.contractor_id=c.id),0) earned, COALESCE((SELECT sum(amount) FROM contractor_payments p WHERE p.contractor_id=c.id),0) paid,
-        COALESCE((SELECT sum(workers) FROM labour_attendance l WHERE l.contractor_id=c.id AND l.work_date >= date_trunc('month', now())),0)::int man_days_month FROM contractors c LEFT JOIN sites s ON s.id=c.site_id ORDER BY c.is_active DESC, c.name`);
+        COALESCE((SELECT sum(workers) FROM labour_attendance l WHERE l.contractor_id=c.id AND l.work_date >= date_trunc('month', now())),0)::int man_days_month FROM contractors c LEFT JOIN sites s ON s.id=c.site_id ORDER BY c.is_active DESC, c.name`).then(r => can(u, 'purchase.manage') ? r : r.map((x: any) => ({ ...x, bank_details: undefined, pan: undefined })));
   }
   @Post('contractors') async saveContractor(@Body() b: any, @User() u: AuthUser) {
-    if (!siteOps(u)) throw new ForbiddenException(); const d = pick(b, { id: 'int', name: { type: 'string', required: true }, phone: 'string', trade: 'string', site_id: 'int', daily_rate: { type: 'money', min: 0 }, is_active: 'bool' });
-    return d.id ? this.db.one('UPDATE contractors SET name=$2, phone=$3, trade=$4, site_id=$5, daily_rate=$6, is_active=COALESCE($7,is_active) WHERE id=$1 RETURNING *', [d.id, d.name, d.phone ?? null, d.trade ?? null, d.site_id ?? null, d.daily_rate ?? null, d.is_active ?? null])
-      : this.db.one('INSERT INTO contractors(name, phone, trade, site_id, daily_rate) VALUES ($1,$2,$3,$4,$5) RETURNING *', [d.name, d.phone ?? null, d.trade ?? null, d.site_id ?? null, d.daily_rate ?? null]);
+    if (!siteOps(u)) throw new ForbiddenException(); const d = pick(b, { id: 'int', name: { type: 'string', required: true }, phone: 'string', trade: 'string', site_id: 'int', daily_rate: { type: 'money', min: 0 }, is_active: 'bool', pan: 'string', gstin: 'string', bank_details: 'text' });
+    const saved = await (d.id ? this.db.one('UPDATE contractors SET name=$2, phone=$3, trade=$4, site_id=$5, daily_rate=$6, is_active=COALESCE($7,is_active) WHERE id=$1 RETURNING *', [d.id, d.name, d.phone ?? null, d.trade ?? null, d.site_id ?? null, d.daily_rate ?? null, d.is_active ?? null])
+      : this.db.one('INSERT INTO contractors(name, phone, trade, site_id, daily_rate) VALUES ($1,$2,$3,$4,$5) RETURNING *', [d.name, d.phone ?? null, d.trade ?? null, d.site_id ?? null, d.daily_rate ?? null]));
+    if (saved && (d.pan || d.gstin || d.bank_details)) await this.db.q('UPDATE contractors SET pan=COALESCE($2, pan), gstin=COALESCE($3, gstin), bank_details=COALESCE($4, bank_details) WHERE id=$1', [saved.id, d.pan?.toUpperCase() ?? null, d.gstin?.toUpperCase() ?? null, d.bank_details ?? null]);
+    await this.audit.log(u, d.id ? 'update' : 'create', 'contractors', saved?.id); return saved;
   }
   @Post('labour-attendance') async labour(@Body() b: any, @User() u: AuthUser) {
     if (!siteOps(u)) throw new ForbiddenException(); const d = pick(b, { contractor_id: { type: 'int', required: true }, site_id: { type: 'int', required: true }, work_date: 'date', workers: { type: 'int', required: true, min: 0, max: 2000 }, rate: { type: 'money', min: 0 }, note: 'text', photo_file_id: 'uuid' });
@@ -131,8 +137,12 @@ export class OperationsController {
     return this.db.q(`SELECT l.*, c.name contractor, c.trade, s.name site FROM labour_attendance l JOIN contractors c ON c.id=l.contractor_id JOIN sites s ON s.id=l.site_id WHERE l.work_date BETWEEN $1 AND $2 ORDER BY l.work_date DESC, s.name LIMIT 1000`, p);
   }
   @Perm('purchase.manage') @Post('contractor-payments') async payContractor(@Body() b: any, @User() u: AuthUser) {
-    const d = pick(b, { contractor_id: { type: 'int', required: true }, amount: { type: 'money', required: true, min: 1 }, paid_on: 'date', mode: 'string', note: 'text' });
-    const r = await this.db.one('INSERT INTO contractor_payments(contractor_id, amount, paid_on, mode, note, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *', [d.contractor_id, d.amount, d.paid_on ?? istDate(), d.mode ?? null, d.note ?? null, u.userId]);
+    const d = pick(b, { contractor_id: { type: 'int', required: true }, amount: { type: 'money', required: true, min: 1 }, paid_on: 'date', mode: 'string', note: 'text', reference: 'string', project_id: 'int', ra_bill_id: 'int' });
+    let proj = d.project_id ?? null;
+    if (d.ra_bill_id) { const rb = await this.db.one('SELECT b.*, w.contractor_id, w.project_id FROM con_ra_bills b JOIN con_work_orders w ON w.id=b.work_order_id WHERE b.id=$1', [d.ra_bill_id]); if (!rb || rb.contractor_id !== d.contractor_id) throw new BadRequestException('This RA bill is not of this contractor'); if (!['approved', 'paid'].includes(rb.status)) throw new BadRequestException('Approve the RA bill before paying it'); if (Number(rb.paid_amount) + d.amount > Number(rb.net_payable) + 0.005) throw new BadRequestException(`Only ₹${Number(rb.net_payable) - Number(rb.paid_amount)} is due on this bill`); proj = rb.project_id; }
+    if (!proj) proj = (await this.db.one('SELECT s.project_id FROM contractors c JOIN sites s ON s.id=c.site_id WHERE c.id=$1', [d.contractor_id]))?.project_id ?? null;
+    const r = await this.db.tx(async c => { const x = (await c.query('INSERT INTO contractor_payments(contractor_id, amount, paid_on, mode, note, created_by, reference, project_id, ra_bill_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *', [d.contractor_id, d.amount, d.paid_on ?? istDate(), d.mode ?? null, d.note ?? null, u.userId, d.reference ?? null, proj, d.ra_bill_id ?? null])).rows[0];
+      if (d.ra_bill_id) await c.query(`UPDATE con_ra_bills SET paid_amount=paid_amount+$2, status=CASE WHEN paid_amount+$2 >= net_payable - 0.005 THEN 'paid' ELSE status END WHERE id=$1`, [d.ra_bill_id, d.amount]); return x; });
     await this.audit.log(u, 'create', 'contractor_payments', r.id, null, r); return r;
   }
 

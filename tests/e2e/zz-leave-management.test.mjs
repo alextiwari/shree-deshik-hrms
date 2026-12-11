@@ -129,13 +129,13 @@ test('parallel duplicate submissions create exactly one request', async () => {
 // ------------------------------------------------------------------ approval hierarchy (policy §7)
 test('approval chain follows staff category: labour → site supervisor → project manager; senior management → management → director', async () => {
   const ramesh = ids.ramesh; // site labour at Ayodhya Villa, supervisor Ravi, project manager Vikram
-  const l = ok(await api('hr', 'POST', '/leave-requests', { employee_id: ramesh, request_kind: 'full_day', leave_type_id: types.CL, from_date: await workDay(ramesh, addDays(today, 20)), reason: 'Village function' }));
+  const l = ok(await api('hr', 'POST', '/leave-requests', { employee_id: ramesh, request_kind: 'full_day', leave_type_id: types.CL, from_date: await workDay(ramesh, addDays(today, 20).slice(0, 4) === today.slice(0, 4) ? addDays(today, 20) : addDays(today, 4)), reason: 'Village function' }));
   const trail = ok(await api('hr', 'GET', `/leave-requests/${l.id}/trail`));
   assert.deepEqual(trail.map(t => t.approver_kind), ['site_supervisor', 'project_manager']);
   assert.equal(trail[0].approver_email, 'ravi@shreedeshik.demo'); assert.equal(trail[1].approver_email, 'pm@shreedeshik.demo');
   assert.equal(trail[0].status, 'pending'); assert.equal(trail[1].status, 'waiting');
   const pmDash = ok(await api('pm', 'GET', '/leave/team/dashboard')); assert.ok(pmDash.team.some(t => t.id === ramesh), 'project manager sees project staff');
-  const md = ok(await api('hr', 'POST', '/leave-requests', { employee_id: ids.rajesh, request_kind: 'full_day', leave_type_id: types.CL, from_date: await workDay(ids.rajesh, addDays(today, 22)), reason: 'Board meeting travel' }));
+  const md = ok(await api('hr', 'POST', '/leave-requests', { employee_id: ids.rajesh, request_kind: 'full_day', leave_type_id: types.CL, from_date: await workDay(ids.rajesh, addDays(today, 22).slice(0, 4) === today.slice(0, 4) ? addDays(today, 22) : addDays(today, 6)), reason: 'Board meeting travel' }));
   const t2 = ok(await api('hr', 'GET', `/leave-requests/${md.id}/trail`)); assert.ok(t2.length >= 1 && ['management', 'director', 'super_admin', 'hr'].includes(t2[0].approver_kind), JSON.stringify(t2));
   assert.ok(!t2.some(t => t.approver_email === 'admin@shreedeshik.demo'), 'nobody approves own leave');
 });
@@ -169,7 +169,11 @@ test('approved paid leave → no salary deduction; approved LWP → loss of pay 
 
 // ------------------------------------------------------------------ compensatory off & festival holiday work
 test('comp-off: earned on weekly off (expiry), double wages for festival holiday, cannot be claimed for a working day or twice', async () => {
-  const sun = '2026-11-29', diwali = '2026-11-08', monday = '2026-11-30';
+  // recent dates (claims are allowed within 30 days): last Sunday, the Monday after it, and a festival holiday a few days before that Sunday
+  let sun = addDays(today, -1); while (new Date(sun + 'T00:00:00Z').getUTCDay() !== 0) sun = addDays(sun, -1);
+  const monday = addDays(sun, 1), diwali = addDays(sun, -3);
+  await sql(`DELETE FROM holidays WHERE holiday_date=$1 AND scope='company'`, [diwali]);
+  await sql(`INSERT INTO holidays(holiday_date, name, scope, is_paid, holiday_type) VALUES ($1, 'Test festival', 'company', true, 'festival')`, [diwali]);
   await sql(`DELETE FROM attendance WHERE employee_id=$1 AND work_date IN ($2,$3)`, [ids.sunita, sun, diwali]);
   for (const d of [sun, diwali]) await sql(`INSERT INTO attendance(employee_id, work_date, punch_in_at, punch_out_at, worked_minutes, duty_type, source) VALUES ($1,$2,($2::date + time '04:00')::timestamptz,($2::date + time '12:30')::timestamptz,510,'office','admin')`, [ids.sunita, d]);
   fails(await api('sunita', 'POST', '/me/comp-off', { work_date: monday, reason: 'x' }), 400, 'normal working day');

@@ -233,6 +233,7 @@ export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: 
       <Fld label="Mode" req><select value={r.mode} onChange={e => setR({ ...r, mode: e.target.value })}>{m.pay_modes.map((x: string) => <option key={x}>{x}</option>)}</select></Fld><Fld label="UTR / cheque no."><input value={r.reference ?? ''} onChange={e => setR({ ...r, reference: e.target.value })} /></Fld></div>
       <div className="row mt"><button className="btn primary" onClick={async () => { try { await post(`/crm/bookings/${id}/receipts`, { ...r, amount: Number(r.amount) }); toast('Payment recorded'); setR(null); setErr(null); B.reload(); onChanged?.(); } catch (e) { setErr(e); } }}>Save receipt</button><button className="btn" onClick={() => setR(null)}>Cancel</button></div></div>
       : <button className="btn primary mt" onClick={() => setR({ paid_on: new Date().toISOString().slice(0, 10), amount: bal > 0 ? bal : '', mode: 'RTGS' })}><I.Plus size={14} />Record payment</button>)}
+    {b.status === 'cancelled' && m?.me.receipts && <Refunds id={id} received={b.received} />}
     <PostSales booking={b} onChanged={B.reload} />
     <div className="row mt"><button className="btn" onClick={() => window.print()}><I.Printer size={14} />Print</button>{m?.me.all && b.status === 'active' && <button className="btn right" style={{ color: 'var(--c-danger)' }} onClick={async () => { const why = prompt('Reason for cancelling this booking?'); if (!why) return; try { await post(`/crm/bookings/${id}/cancel`, { reason: why }); toast('Booking cancelled – unit is free again'); onChanged?.(); onClose(); } catch (e) { setErr(e); } }}>Cancel booking</button>}</div>
   </Modal>;
@@ -450,7 +451,8 @@ export function CrmPartners() {
       { key: 'leads', label: 'Leads', num: true }, { key: 'bookings', label: 'Bookings', num: true }, { key: 'commission', label: 'Commission earned', num: true, render: r => inr(r.commission) }, { key: 'is_active', label: 'Status', render: r => <Badge s={r.is_active ? 'active' : 'inactive'} /> }]} /></div>
     {n && <Modal title="Add channel partner" onClose={() => setN(null)} footer={<button className="btn primary" onClick={async () => { try { await post('/crm/partners', n); toast('Partner added'); setN(null); P.reload(); } catch (e) { setErr(e); } }}>Save</button>}><ErrorBox e={err} />
       <div className="form">{[['name', 'Firm name', true], ['contact_person', 'Contact person'], ['phone', 'Mobile'], ['email', 'Email'], ['rera_no', 'RERA no.']].map(([k, l, r]: any) => <Fld key={k} label={l} req={r}><input value={n[k] ?? ''} onChange={e => setN({ ...n, [k]: e.target.value })} /></Fld>)}
-        <Fld label="Commission %"><input type="number" step="0.25" value={n.commission_pct} onChange={e => setN({ ...n, commission_pct: Number(e.target.value) })} /></Fld></div></Modal>}
+        <Fld label="Commission %"><input type="number" step="0.25" value={n.commission_pct} onChange={e => setN({ ...n, commission_pct: Number(e.target.value) })} /></Fld>
+        <Fld label="Commission is earned on"><select value={n.commission_basis ?? 'collection'} onChange={e => setN({ ...n, commission_basis: e.target.value })}><option value="collection">Money the buyer has paid (collection)</option><option value="booking">Full booking value at booking</option></select></Fld></div></Modal>}
     {sel && <PartnerDetail p={sel} onClose={() => { setSel(null); P.reload(); }} />}</>;
 }
 
@@ -518,6 +520,21 @@ export function CrmSources() {
         <div className="form mt"><Fld label="WhatsApp phone number ID"><input value={f.wa ?? s.wa_phone_number_id ?? ''} onChange={e => setF({ ...f, wa: e.target.value })} /></Fld></div><button className="btn mt" onClick={() => save({ wa_phone_number_id: f.wa ?? s.wa_phone_number_id })}>Save</button>
         <p className="small muted mt">Click-to-WhatsApp ads (Facebook / Instagram ads with a WhatsApp button) also arrive here.</p></div></div>
       <div className="card"><div className="card-h"><h3>🏠 99acres, MagicBricks, Housing.com</h3></div><div className="card-b"><p className="small muted">Download the enquiries from the portal as Excel and press <b>Leads → Import Excel</b>. Mobile numbers already in the CRM are not added twice. (Direct portal connection needs their paid API – can be added later.)</p>
-        <label className="check mt"><input type="checkbox" checked={s.auto_assign} onChange={e => save({ auto_assign: e.target.checked })} />Give new leads to sales staff automatically (round-robin)</label></div></div>
+        <label className="check mt"><input type="checkbox" checked={s.auto_assign} onChange={e => save({ auto_assign: e.target.checked })} />Give new leads to sales staff automatically (round-robin)</label>
+        <div className="row mt"><span className="small">Max open leads per person (0 = no limit):</span><input type="number" min="0" style={{ width: 90 }} defaultValue={s.active_lead_limit ?? 0} onBlur={e => Number(e.target.value) !== (s.active_lead_limit ?? 0) && save({ active_lead_limit: Number(e.target.value) || 0 })} /></div></div></div>
     </div></>;
+}
+
+/** Refunds on a cancelled booking (cannot be more than what the buyer paid). */
+function Refunds({ id, received }: { id: number; received: number }) {
+  const R = useLoad<any[]>(`/crm/bookings/${id}/refunds`); const toast = useToast(); const [f, setF] = useState<any>(null); const [err, setErr] = useState<any>(null);
+  const done = (R.data ?? []).reduce((s: number, x: any) => s + x.amount, 0); const left = Math.max(0, received - done);
+  return <div className="card card-in mt"><div className="card-b"><h3 style={{ marginTop: 0 }}>Refunds</h3><ErrorBox e={err} />
+    {(R.data ?? []).map(x => <div key={x.id} className="kv"><span>{fmtDate(x.paid_on)} · {x.mode}{x.reference ? ' · ' + x.reference : ''} · {x.reason}</span><b>{inr(x.amount)}</b></div>)}
+    <div className="muted small">Received {inr(received)} · refunded {inr(done)} · left to refund {inr(left)}</div>
+    {left > 0 && (f ? <><div className="form mt"><Fld label="Amount" req><input type="number" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} /></Fld><Fld label="Date"><input type="date" value={f.paid_on} onChange={e => setF({ ...f, paid_on: e.target.value })} /></Fld>
+      <Fld label="Mode"><select value={f.mode} onChange={e => setF({ ...f, mode: e.target.value })}>{['NEFT', 'RTGS', 'UPI', 'Cheque', 'DD', 'Cash'].map(x => <option key={x}>{x}</option>)}</select></Fld><Fld label="UTR / cheque no."><input value={f.reference ?? ''} onChange={e => setF({ ...f, reference: e.target.value })} /></Fld>
+      <Fld label="Reason" req><input value={f.reason ?? ''} onChange={e => setF({ ...f, reason: e.target.value })} /></Fld></div>
+      <div className="row mt"><button className="btn primary" onClick={async () => { try { await post(`/crm/bookings/${id}/refunds`, { ...f, amount: Number(f.amount) }); toast('Refund recorded – books updated'); setF(null); setErr(null); R.reload(); } catch (e) { setErr(e); } }}>Save refund</button><button className="btn" onClick={() => setF(null)}>Cancel</button></div></>
+      : <button className="btn mt" onClick={() => setF({ amount: left, paid_on: new Date().toISOString().slice(0, 10), mode: 'NEFT' })}><I.Undo2 size={14} />Record refund</button>)}</div></div>;
 }

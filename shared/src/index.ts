@@ -17,11 +17,15 @@ export const PERMISSIONS = {
   'loan.manage': 'Home loans: all loan files, assign agents, banks, disbursements, commission', 'loan.work': 'Home loans: work on loan files (internal loan team)', 'loan.view': 'Home loans: see loan files & reports (read only)',
   'loan.agent': 'Loan agent login: own assigned loan files, documents & daily report',
   'partner.portal': 'Channel partner login: own leads, inventory, bookings & commission', 'customer.portal': 'Customer login: own booking, payments, documents & construction updates',
+  'accounts.read': 'Accounts: ledgers, books, trial balance, P&L, balance sheet', 'accounts.post': 'Accounts: post vouchers (journal, payment, receipt, contra, expense)', 'accounts.manage': 'Accounts: chart of accounts, reversals, bank reconciliation, period lock',
+  'construction.view': 'Construction: see stages, work orders, progress reports, issues, budgets', 'construction.manage': 'Construction: manage stages, work orders, RA bills, DPR, issues, budgets',
+  'sales.targets': 'Sales: set monthly targets & incentives',
+  'vendor.portal': 'Vendor / contractor login: own purchase orders, work orders, bills & payments',
   'reports.read': 'Reports & exports', 'roles.manage': 'Manage users, roles & permissions', 'settings.manage': 'System settings', 'audit.read': 'Audit logs',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 /** Portal rights belong only to outside logins (channel partners, buyers), never to staff roles. */
-export const PORTAL_PERMS = ['partner.portal', 'customer.portal', 'loan.agent'];
+export const PORTAL_PERMS = ['partner.portal', 'customer.portal', 'loan.agent', 'vendor.portal'];
 const all = (Object.keys(PERMISSIONS) as Permission[]).filter(p => !PORTAL_PERMS.includes(p));
 const OWNER_EXCLUDED: string[] = ['employees.write', 'roles.manage', 'settings.manage', 'salary.edit', 'org.manage', 'branding.manage', 'workflows.manage', 'policies.manage', 'audio.manage'];
 export const SYSTEM_ROLES: Record<string, { name: string; permissions: string[] }> = {
@@ -31,20 +35,23 @@ export const SYSTEM_ROLES: Record<string, { name: string; permissions: string[] 
   /** Founder / Director: see everything, approve, give tasks — cannot add employees, change rights, settings or salaries. */
   founder: { name: 'Founder', permissions: all.filter(p => !OWNER_EXCLUDED.includes(p)) },
   director: { name: 'Director', permissions: all.filter(p => !OWNER_EXCLUDED.includes(p)) },
-  hr_manager: { name: 'HR Manager', permissions: all.filter(p => !['roles.manage', 'settings.manage', 'payroll.lock', 'payments.record', 'branding.manage'].includes(p) && !p.startsWith('crm.')) },
-  accountant: { name: 'Accountant', permissions: ['purchase.manage', 'meetings.request', 'employees.read', 'employees.sensitive', 'attendance.read', 'payroll.run', 'expenses.read_all', 'expenses.review', 'payments.record', 'ledger.read', 'reports.read', 'approvals.act', 'tasks.manage', 'materials.read', 'leave.reports', 'crm.inventory', 'crm.bookings', 'crm.receipts'] },
-  site_manager: { name: 'Site Manager', permissions: ['materials.read', 'materials.write', 'employees.read', 'attendance.read', 'attendance.manage', 'gps.view', 'approvals.act', 'tasks.manage', 'assets.manage', 'reports.read', 'expenses.read_all', 'leave.team'] },
+  hr_manager: { name: 'HR Manager', permissions: all.filter(p => !['roles.manage', 'settings.manage', 'payroll.lock', 'payments.record', 'branding.manage', 'accounts.post', 'accounts.manage', 'sales.targets'].includes(p) && !p.startsWith('crm.')) },
+  accountant: { name: 'Accountant', permissions: ['purchase.manage', 'meetings.request', 'employees.read', 'employees.sensitive', 'attendance.read', 'payroll.run', 'expenses.read_all', 'expenses.review', 'payments.record', 'ledger.read', 'reports.read', 'approvals.act', 'tasks.manage', 'materials.read', 'leave.reports', 'crm.inventory', 'crm.bookings', 'crm.receipts', 'accounts.read', 'accounts.post', 'accounts.manage', 'construction.view'] },
+  site_manager: { name: 'Site Manager', permissions: ['materials.read', 'materials.write', 'employees.read', 'attendance.read', 'attendance.manage', 'gps.view', 'approvals.act', 'tasks.manage', 'assets.manage', 'reports.read', 'expenses.read_all', 'leave.team', 'construction.manage', 'construction.view'] },
   department_head: { name: 'Department Head', permissions: ['employees.read', 'attendance.read', 'approvals.act', 'tasks.manage', 'reports.read', 'gps.view', 'leave.team'] },
   reception: { name: 'Reception', permissions: ['visitors.manage', 'meetings.request'] },
-  sales_manager: { name: 'Sales Manager', permissions: ['crm.leads.own', 'crm.leads.all', 'crm.telecall', 'crm.inventory', 'crm.inventory.manage', 'crm.price.approve', 'crm.bookings', 'reports.read', 'meetings.request'] },
+  sales_manager: { name: 'Sales Manager', permissions: ['crm.leads.own', 'crm.leads.all', 'crm.telecall', 'crm.inventory', 'crm.inventory.manage', 'crm.price.approve', 'crm.bookings', 'reports.read', 'meetings.request', 'sales.targets'] },
   sales_executive: { name: 'Sales Executive', permissions: ['crm.leads.own', 'crm.inventory', 'crm.bookings'] },
   telecaller: { name: 'Telecaller', permissions: ['crm.leads.own', 'crm.telecall', 'crm.inventory'] },
   channel_partner: { name: 'Channel Partner', permissions: ['partner.portal'] },
   customer: { name: 'Customer (buyer)', permissions: ['customer.portal'] },
   loan_manager: { name: 'Loan Manager', permissions: ['loan.manage', 'loan.work', 'loan.view', 'crm.inventory', 'reports.read', 'meetings.request'] },
   loan_team: { name: 'Loan Team (internal)', permissions: ['loan.work', 'loan.view', 'crm.inventory'] },
-  auditor: { name: 'Auditor (read only)', permissions: ['loan.view', 'reports.read', 'crm.inventory'] },
+  auditor: { name: 'Auditor (read only)', permissions: ['loan.view', 'reports.read', 'crm.inventory', 'accounts.read', 'construction.view'] },
   loan_agent: { name: 'Loan Agent (external)', permissions: ['loan.agent'] },
+  vendor: { name: 'Vendor / Contractor (external)', permissions: ['vendor.portal'] },
+  purchase_officer: { name: 'Purchase Team', permissions: ['purchase.manage', 'materials.read', 'materials.write', 'construction.view', 'meetings.request'] },
+  site_engineer: { name: 'Site Engineer', permissions: ['materials.read', 'materials.write', 'construction.manage', 'construction.view', 'tasks.manage', 'attendance.read'] },
   employee: { name: 'Employee', permissions: [] },
 };
 /** Roles whose visibility is limited to their own scope (site / department / reports). */
