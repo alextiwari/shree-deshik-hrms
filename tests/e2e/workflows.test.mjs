@@ -80,7 +80,9 @@ test('employee creation and editing (auto ID, login, salary authorization, audit
   ok(await api('ravi', 'PATCH', '/me/profile', { phone: '9899999999' }));
   assert.equal((await api('ravi', 'PATCH', '/me/profile', { monthly_salary: 1 })).status, 400, 'self-service cannot touch non-editable fields');
   assert.equal((await api('ravi', 'PATCH', '/me/profile', { bank_account: '111122223333' })).status, 400, 'sensitive profile fields cannot bypass approval');
-  const request = ok(await api('ravi', 'POST', '/me/profile-change-requests', { bank_account: '111122223333', ifsc: 'SBIN0001234', reason: 'Updated bank account' }));
+  assert.equal((await api('ravi', 'POST', '/me/profile-change-requests', { pan: 'ABCDE12', reason: 'Invalid PAN' })).status, 400, 'invalid PAN is rejected');
+  assert.equal((await api('ravi', 'POST', '/me/profile-change-requests', { aadhaar: '12345', reason: 'Invalid Aadhaar' })).status, 400, 'invalid Aadhaar is rejected');
+  const request = ok(await api('ravi', 'POST', '/me/profile-change-requests', { bank_account: '111122223333', ifsc: 'SBIN0001234', pan: 'abcde1234f', aadhaar: '1234 5678 9012', reason: 'Updated bank account and KYC' }));
   assert.equal(request.status, 'pending');
   const mine = ok(await api('ravi', 'GET', '/me/profile-change-requests'));
   assert.ok(mine.some(x => x.id === request.id && x.status === 'pending'), 'employee can track own request');
@@ -91,6 +93,8 @@ test('employee creation and editing (auto ID, login, salary authorization, audit
   ok(await api('hr', 'POST', `/approvals/${task.id}/decide`, { decision: 'approve', comment: 'Verified' }));
   const updated = ok(await api('hr', 'GET', `/employees/${ids.ravi}`));
   assert.equal(updated.bank_account, '111122223333', 'approved value is applied to employee profile');
+  assert.equal(updated.pan, 'ABCDE1234F', 'PAN is normalized and applied after approval');
+  assert.equal(updated.aadhaar, '123456789012', 'Aadhaar whitespace is removed and applied after approval');
 });
 
 // ---------------------------------------------------------------- Attendance & GPS
