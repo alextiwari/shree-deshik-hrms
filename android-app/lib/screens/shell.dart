@@ -60,14 +60,16 @@ class _BottomBar extends StatelessWidget {
   final int index; final void Function(int) onTap; final List<(IconData, IconData, String)> items;
   const _BottomBar({required this.index, required this.onTap, required this.items});
   @override Widget build(BuildContext c) {
-    final cs = Theme.of(c).colorScheme; final on = Brand.orange; final off = cs.onSurface.withValues(alpha: .62);
+    final cs = Theme.of(c).colorScheme; final off = cs.onSurface.withValues(alpha: .62);
+    const tabColors = [Color(0xFFF97316), Color(0xFF22C55E), Color(0xFF3B82F6), Color(0xFFA855F7), Color(0xFFEC4899), Color(0xFF14B8A6), Color(0xFFEAB308)];
     return Material(color: Theme.of(c).navigationBarTheme.backgroundColor ?? cs.surfaceContainer, elevation: 6, child: SafeArea(top: false, child: SizedBox(height: 64, child: Row(children: [
       for (var k = 0; k < items.length; k++) Expanded(child: InkWell(key: ValueKey('nav_$k'), onTap: () => onTap(k), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
         AnimatedContainer(duration: const Duration(milliseconds: 200), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          decoration: BoxDecoration(color: k == index ? on.withValues(alpha: .16) : Colors.transparent, borderRadius: BorderRadius.circular(14)),
-          child: Icon(k == index ? items[k].$2 : items[k].$1, size: 22, color: k == index ? on : off)),
+          decoration: BoxDecoration(gradient: k == index ? LinearGradient(colors: [Color.lerp(tabColors[k % 7], Colors.white, .2)!, tabColors[k % 7]]) : null, borderRadius: BorderRadius.circular(14),
+            boxShadow: k == index ? [BoxShadow(color: tabColors[k % 7].withValues(alpha: .35), blurRadius: 10, offset: const Offset(0, 3))] : null),
+          child: Icon(k == index ? items[k].$2 : items[k].$1, size: 22, color: k == index ? Colors.white : tabColors[k % 7].withValues(alpha: .85))),
         const SizedBox(height: 3),
         Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: FittedBox(fit: BoxFit.scaleDown, child: Text(items[k].$3, maxLines: 1, softWrap: false,
-          style: TextStyle(fontSize: 11, fontWeight: k == index ? FontWeight.w800 : FontWeight.w600, color: k == index ? on : off))))])))]))));
+          style: TextStyle(fontSize: 11, fontWeight: k == index ? FontWeight.w800 : FontWeight.w600, color: k == index ? tabColors[k % 7] : off))))])))]))));
   }
 }

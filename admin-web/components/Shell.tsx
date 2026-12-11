@@ -27,6 +27,9 @@ const NAV: [string, Item[]][] = [
 ];
 
 const ALL_HREFS = NAV.flatMap(([, items]) => items.map(i => i.href));
+/** Colourful menu icons (like the demo): every menu item gets its own bright colour, the same on every visit. */
+const ICON_COLORS = ['#F97316', '#22C55E', '#3B82F6', '#A855F7', '#EC4899', '#14B8A6', '#EAB308', '#EF4444', '#6366F1', '#06B6D4', '#84CC16', '#F43F5E'];
+const iconColor = (href: string) => { let h = 7; for (const ch of href) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return ICON_COLORS[h % ICON_COLORS.length]; };
 
 export function Shell({ children }: { children: ReactNode }) {
   const { me, branding, loading, can, logout, mode, setMode } = useApp(); const path = usePathname(); const router = useRouter();
@@ -45,7 +48,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <div className="brand"><img src={branding?.logo_url ? apiBase() + branding.logo_url.slice(4) : '/sdi-mark.png'} alt="" onError={e => ((e.target as HTMLImageElement).src = '/sdi-mark.png')} /><div><b>{(branding?.company_name ?? 'SHREE DESHIK INFRA').toUpperCase()}</b><small>{branding?.tagline ?? 'YOUR FUTURE, OUR FOUNDATION'}</small></div></div>
       <nav className="nav">{NAV.map(([g, items]) => { const vis = items.filter(i => (i.roles ? i.roles.includes(me.role) : !OUTSIDE.includes(me.role)) && (!i.perm || can(...i.perm))); if (!vis.length) return null;
         return <div key={g}><div className="nav-group">{g}</div>{vis.map(i => { const Ico = i.icon; const act = i.href === '/' ? path === '/' : path.startsWith(i.href) && !ALL_HREFS.some(h => h.length > i.href.length && h.startsWith(i.href) && path.startsWith(h));
-          return <Link key={i.href} href={i.href} title={i.label} className={act ? 'active' : ''}><Ico size={16} /><span className="lbl">{i.label}</span>{i.href === '/approvals/' && pending > 0 && <span className="count">{pending}</span>}</Link>; })}</div>; })}
+          return <Link key={i.href} href={i.href} title={i.label} className={act ? 'active' : ''}><i className="ni" style={{ ['--ic' as any]: iconColor(i.href) }}><Ico size={15} strokeWidth={2.3} /></i><span className="lbl">{i.label}</span>{i.href === '/approvals/' && pending > 0 && <span className="count">{pending}</span>}</Link>; })}</div>; })}
         {!OUTSIDE.includes(me.role) && <><div className="nav-group">Employee</div><Link href="/m/" title="Employee App (preview)"><I.Smartphone size={16} /><span className="lbl">Employee App (preview)</span></Link></>}
         {ver && <div className="nav-group lbl" style={{ textTransform: 'none', opacity: .7, marginTop: 14 }}>Website {/^\d/.test(ver) ? `v${ver}` : ver}</div>}
       </nav>

@@ -453,3 +453,10 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: #E4773C
 .cs-tbl th { background: #14264B; color: #fff; padding: 7px; text-align: left; } .cs-tbl td { padding: 6px 7px; border-bottom: 1px solid #e5e5e5; } .cs-total td { font-weight: 800; font-size: 15px; background: #FFF4EC; border-top: 2px solid #E4773C; }
 .cs-notes { color: #555; padding-left: 18px; } .cs-sign { display: flex; justify-content: space-between; margin-top: 50px; font-size: 13px; } .cs-sign div { border-top: 1px solid #999; padding-top: 6px; min-width: 200px; text-align: center; }
 @media print { .no-print, .sidebar, .topbar, nav, header { display: none !important; } .cs-sheet { box-shadow: none; padding: 0; } body { background: #fff !important; } }
+
+/* colourful menu icons */
+.nav a .ni { flex: none; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: #fff; font-style: normal;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--ic) 75%, #fff), var(--ic)); box-shadow: 0 4px 10px -4px var(--ic); transition: transform .15s; }
+.nav a:hover .ni { transform: scale(1.08); }
+.nav a.active .ni { background: rgba(255,255,255,.22); box-shadow: none; }
+.nav a { opacity: .92; }

@@ -48,7 +48,10 @@ class Section extends StatelessWidget {
 /// Rounded tinted icon box.
 class IconBox extends StatelessWidget {
   final IconData icon; final Color color; final double size; const IconBox(this.icon, this.color, {super.key, this.size = 44});
-  @override Widget build(BuildContext c) => Container(width: size, height: size, decoration: BoxDecoration(color: color.withValues(alpha: Theme.of(c).brightness == Brightness.dark ? .2 : .12), borderRadius: BorderRadius.circular(size * .32)), child: Icon(icon, color: color, size: size * .48));
+  /// Colourful icon tile (like the demo): bright gradient with a white icon.
+  @override Widget build(BuildContext c) => Container(width: size, height: size, decoration: BoxDecoration(borderRadius: BorderRadius.circular(size * .32),
+    gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color.lerp(color, Colors.white, .22)!, color]),
+    boxShadow: [BoxShadow(color: color.withValues(alpha: .35), blurRadius: 10, offset: const Offset(0, 4))]), child: Icon(icon, color: Colors.white, size: size * .5));
 }
 
 /// Profile photo (file or network) or initials.
