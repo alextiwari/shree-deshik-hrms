@@ -52,7 +52,7 @@ async function loadXlsx(buf: Buffer) {
 
 type Person = { name: string; relation: string; dob: string | null; aadhaar: string | null; marital?: string | null };
 type Holder = { excel_name: string; self: Person | null; family: Person[] };
-type Policy = { holder: string; policy_no: string; plan?: string; cover_type?: string; start_date?: string | null; end_date?: string | null; premium?: number | null; sum_insured?: string; nominee?: string; nominee_share?: string; medical_notes?: string | null; source_pdf?: string; members: Person[] & { medical?: string }[] };
+type Policy = { holder: string; policy_no: string; plan?: string; cover_type?: string; start_date?: string | null; end_date?: string | null; premium?: number | null; payment_mode?: string; premium_due_date?: string | null; premium_paid_at?: string | null; premium_status?: string; insurer_contact_name?: string; insurer_contact_phone?: string; insurer_email?: string; sum_insured?: string; nominee?: string; nominee_share?: string; medical_notes?: string | null; source_pdf?: string; members: Person[] & { medical?: string }[] };
 
 @Controller()
 export class PeopleController implements OnModuleInit, OnModuleDestroy {
@@ -250,7 +250,7 @@ export class PeopleController implements OnModuleInit, OnModuleDestroy {
           const no = String(r['policy no.'] ?? '').trim().toUpperCase(); if (!/^[A-Z0-9-]{5,}$/.test(no)) continue;
           const med = [r['pre-existing / medical declaration'], r['other medical history']].map(x => String(x ?? '').trim()).filter(x => x && !/^none/i.test(x)).join('; ');
           policies.push({ holder: String(r['policyholder']).trim(), policy_no: no, plan: r['plan'] ?? undefined, cover_type: r['cover type'] ?? undefined, start_date: dateOf(r['start date']), end_date: dateOf(r['end date']),
-            premium: money(r['premium (₹)']), sum_insured: r['sum insured'] != null ? (typeof r['sum insured'] === 'number' ? `₹${Number(r['sum insured']).toLocaleString('en-IN')}` : String(r['sum insured'])) : undefined,
+            premium: money(r['premium (₹)']), payment_mode: r['payment mode'] ?? undefined, premium_due_date: dateOf(r['premium due date']), premium_paid_at: dateOf(r['premium paid date']), premium_status: String(r['premium status'] ?? 'pending').toLowerCase(), insurer_contact_name: r['insurance contact name'] ?? undefined, insurer_contact_phone: r['insurance contact phone'] ?? undefined, insurer_email: r['insurance email'] ?? undefined, sum_insured: r['sum insured'] != null ? (typeof r['sum insured'] === 'number' ? `₹${Number(r['sum insured']).toLocaleString('en-IN')}` : String(r['sum insured'])) : undefined,
             nominee: r['nominee'] ?? undefined, nominee_share: r['nominee share'] ?? undefined, medical_notes: med || null, source_pdf: r['source pdf'] ?? undefined, members: [] as any });
         }
         continue;
@@ -348,7 +348,16 @@ export class PeopleController implements OnModuleInit, OnModuleDestroy {
       await this.sendLang(hr, ['🩺 Insurance renew करें', `${p.name.trim()} की health policy ${p.policy_no} ${days} दिन में ख़त्म होगी (${String(p.end_date).slice(0, 10)})।`], ['🩺 Renew insurance', `${p.name.trim()}'s health policy ${p.policy_no} ends in ${days} days (${String(p.end_date).slice(0, 10)}).`], 'insurance', { type: 'employees', id: p.employee_id });
       if (p.user_id) await this.sendLang([p.user_id], ['🩺 आपकी health policy', `आपकी policy ${p.policy_no} ${days} दिन में ख़त्म होगी। HR इसे renew करेगा।`], ['🩺 Your health policy', `Your policy ${p.policy_no} ends in ${days} days. HR will renew it.`], 'insurance');
     }
-    return rows.length;
+    const premiumRows = await this.db.q(`SELECT p.*, e.first_name || ' ' || COALESCE(e.last_name,'') name, (SELECT u.id FROM users u WHERE u.employee_id=e.id AND u.is_active) user_id
+      FROM insurance_policies p JOIN employees e ON e.id=p.employee_id
+      WHERE p.premium_status='pending' AND p.premium_due_date IN ($1::date + 30, $1::date + 7, $1::date + 1)`, [day]);
+    const hrUsers = (await this.db.q(`SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.is_active AND r.key IN ('super_admin','admin','hr_manager','accountant')`)).map((x: any) => x.id);
+    for (const p of premiumRows) {
+      const days = Math.round((Date.parse(String(p.premium_due_date).slice(0, 10)) - Date.parse(day)) / 86400000);
+      await this.sendLang(hrUsers, ['💳 Insurance premium जमा करें', `${p.name.trim()} की policy ${p.policy_no} का premium ${days} दिन में due है (${String(p.premium_due_date).slice(0, 10)})। Amount: ₹${p.premium ?? '—'}`],
+        ['💳 Insurance premium due', `${p.name.trim()}'s policy ${p.policy_no} premium is due in ${days} days (${String(p.premium_due_date).slice(0, 10)}). Amount: ₹${p.premium ?? '—'}`], 'insurance', { type: 'employees', id: p.employee_id });
+    }
+    return rows.length + premiumRows.length;
   }
   @Perm('settings.manage') @Post('jobs/birthdays/run') runBirthdays(@Body() b: any) { const d = pick(b, { date: 'date' }); return this.birthdays(d.date ?? istDate()); }
   private async tick() {
