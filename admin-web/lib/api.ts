@@ -29,7 +29,8 @@ export const del = <T = any>(p: string) => api<T>(p, { method: 'DELETE' });
 export const upload = <T = any>(p: string, file: File | Blob, fields: Record<string, any> = {}, name = 'file') => { const f = new FormData(); Object.entries(fields).forEach(([k, v]) => v != null && f.append(k, String(v))); f.append(name, file); return api<T>(p, { form: f }); };
 /** Authenticated download (bills, payslips, exports). */
 export async function download(path: string, filename?: string) {
-  const r = await fetch(apiBase() + path, { headers: { Authorization: `Bearer ${token()}` } });
+  let lang = 'en'; try { lang = localStorage.getItem('sdi.lang') || 'en'; } catch { /* private mode */ }
+  const r = await fetch(apiBase() + path, { headers: { Authorization: `Bearer ${token()}`, 'X-Lang': lang } });
   if (!r.ok) throw new ApiError(r.status, 'Download failed');
   const blob = await r.blob(); const url = URL.createObjectURL(blob); const a = document.createElement('a');
   a.href = url; a.download = filename || decodeURIComponent((r.headers.get('content-disposition') || '').match(/filename="?([^"]+)"?/)?.[1] || 'download'); a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);

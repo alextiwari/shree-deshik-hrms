@@ -8,6 +8,7 @@ import { idParam, periodParam } from '../core/validate';
 import { Calc, istDate } from './calc';
 import { LeaveEngine, r2 } from './leave-engine';
 import { teamFilter } from './leave';
+import { DocLang, docLang, dt, pdfFonts } from '../core/doclang';
 
 type Col = { key: string; label: string; width?: number; num?: boolean };
 type Report = { title: string; subtitle: string; cols: Col[]; rows: any[]; totals?: Record<string, any> };
@@ -33,10 +34,11 @@ export class LeaveReportsController {
     if (!LEAVE_REPORTS[key]) throw new NotFoundException('Unknown report');
     if (!can(u, 'leave.manage') && !can(u, 'leave.reports') && ['lwp', 'annual', 'el_carry_forward'].includes(key) && !q.employee_id) { /* managers: team only via filter */ }
     const r = await this.build(key, q, u);
+    const lang = docLang(res.req);
     const fmt = q.format ?? 'json';
     const file = `${key}-${(q.date ?? q.period ?? q.year ?? q.from ?? istDate())}`.replace(/[^\w-]/g, '_');
-    if (fmt === 'xlsx') { const buf = await this.xlsx(r); res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); res.setHeader('Content-Disposition', `attachment; filename="${file}.xlsx"`); return res.end(buf); }
-    if (fmt === 'pdf') { const buf = await this.pdf(r); res.setHeader('Content-Type', 'application/pdf'); res.setHeader('Content-Disposition', `attachment; filename="${file}.pdf"`); return res.end(buf); }
+    if (fmt === 'xlsx') { const buf = await this.xlsx(r, lang); res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); res.setHeader('Content-Disposition', `attachment; filename="${file}.xlsx"`); return res.end(buf); }
+    if (fmt === 'pdf') { const buf = await this.pdf(r, lang); res.setHeader('Content-Type', 'application/pdf'); res.setHeader('Content-Disposition', `attachment; filename="${file}.pdf"`); return res.end(buf); }
     if (fmt !== 'json') throw new BadRequestException('format must be json, xlsx or pdf');
     return res.json(r);
   }
@@ -219,44 +221,47 @@ export class LeaveReportsController {
   }
 
   // ------------------------------------------------------------------ exporters
-  private async xlsx(r: Report) {
+  private async xlsx(r: Report, lang: DocLang = 'en') {
+    const T = (s: string) => dt(lang, s);
     const brand = await this.db.one(`SELECT value->>'company_name' n FROM system_settings WHERE key='branding'`).catch(() => null);
     const wb = new ExcelJS.Workbook(); wb.creator = 'SDI HRMS'; const ws = wb.addWorksheet(r.title.slice(0, 30));
     ws.addRow([brand?.n || 'Shree Deshik Infra']).font = { bold: true, size: 14 };
-    ws.addRow([r.title]).font = { bold: true, size: 12 }; ws.addRow([r.subtitle]).font = { italic: true, color: { argb: 'FF555555' } }; ws.addRow([`Generated ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}`]).font = { size: 9, color: { argb: 'FF888888' } };
+    ws.addRow([T(r.title)]).font = { bold: true, size: 12 }; ws.addRow([r.subtitle]).font = { italic: true, color: { argb: 'FF555555' } }; ws.addRow([`${T('Generated')} ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}`]).font = { size: 9, color: { argb: 'FF888888' } };
     ws.addRow([]);
-    const hr = ws.addRow(r.cols.map(c => c.label)); hr.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    const hr = ws.addRow(r.cols.map(c => T(c.label))); hr.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     hr.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F3A5F' } }; c.alignment = { vertical: 'middle', wrapText: true }; });
     for (const row of r.rows) ws.addRow(r.cols.map(c => { const v = row[c.key]; return v == null ? '' : c.num ? Number(v) : v instanceof Date ? v.toISOString().slice(0, 10) : String(v); }));
-    if (r.totals) { const t = ws.addRow(r.cols.map((c, i) => i === 0 ? 'TOTAL' : r.totals![c.key] ?? '')); t.font = { bold: true }; }
+    if (r.totals) { const t = ws.addRow(r.cols.map((c, i) => i === 0 ? T('TOTAL') : r.totals![c.key] ?? '')); t.font = { bold: true }; }
     r.cols.forEach((c, i) => { ws.getColumn(i + 1).width = c.width ?? (c.num ? 11 : 15); if (c.num) ws.getColumn(i + 1).numFmt = '#,##0.##'; });
     ws.views = [{ state: 'frozen', ySplit: 6 }]; ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: 6, column: r.cols.length } };
     return Buffer.from(await wb.xlsx.writeBuffer());
   }
-  private pdf(r: Report): Promise<Buffer> {
+  private pdf(r: Report, lang: DocLang = 'en'): Promise<Buffer> {
+    const T = (s: string) => dt(lang, s);
     return new Promise((resolve, reject) => {
       const doc = new PDFDocument({ size: 'A4', layout: r.cols.length > 7 ? 'landscape' : 'portrait', margin: 28 }); const chunks: Buffer[] = [];
       doc.on('data', c => chunks.push(c)); doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject);
+      const F = pdfFonts(doc, lang); const S = (t: string) => F.unicode ? t : safe(t);
       const W = doc.page.width - 56; const weights = r.cols.map(c => c.width ?? (c.num ? 8 : 12)); const tw = weights.reduce((a, b) => a + b, 0); const widths = weights.map(w => (w / tw) * W);
       const fs = r.cols.length > 11 ? 6.5 : r.cols.length > 8 ? 7.5 : 8.5;
       const header = () => {
-        doc.font('Helvetica-Bold').fontSize(13).fillColor('#1f3a5f').text('Shree Deshik Infra', 28, 28); doc.fontSize(11).fillColor('#000').text(safe(r.title));
-        doc.font('Helvetica').fontSize(8).fillColor('#555').text(safe(r.subtitle), { width: W }); doc.fontSize(7).fillColor('#888').text(`Generated ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} | SDI HRMS`); doc.moveDown(0.4);
-        row(r.cols.map(c => safe(c.label)), true);
+        doc.font(F.B).fontSize(13).fillColor('#1f3a5f').text('Shree Deshik Infra', 28, 28); doc.fontSize(11).fillColor('#000').text(S(T(r.title)));
+        doc.font(F.R).fontSize(8).fillColor('#555').text(S(r.subtitle), { width: W }); doc.fontSize(7).fillColor('#888').text(`${T('Generated')} ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} | SDI HRMS`); doc.moveDown(0.4);
+        row(r.cols.map(c => S(T(c.label))), true);
       };
       const row = (cells: string[], head = false) => {
-        const h = Math.max(14, ...cells.map((t, i) => doc.font(head ? 'Helvetica-Bold' : 'Helvetica').fontSize(fs).heightOfString(t, { width: widths[i] - 4 }) + 5));
+        const h = Math.max(14, ...cells.map((t, i) => doc.font(head ? F.B : F.R).fontSize(fs).heightOfString(t, { width: widths[i] - 4 }) + 5));
         if (doc.y + h > doc.page.height - 36) { doc.addPage(); header(); }
         const y = doc.y; let x = 28;
         if (head) doc.rect(28, y, W, h).fill('#1f3a5f'); else doc.rect(28, y, W, h).strokeColor('#e3e6ea').lineWidth(0.5).stroke();
-        cells.forEach((t, i) => { doc.font(head ? 'Helvetica-Bold' : 'Helvetica').fontSize(fs).fillColor(head ? '#fff' : '#111').text(t, x + 2, y + 3, { width: widths[i] - 4, align: !head && r.cols[i].num ? 'right' : 'left' }); x += widths[i]; });
+        cells.forEach((t, i) => { doc.font(head ? F.B : F.R).fontSize(fs).fillColor(head ? '#fff' : '#111').text(t, x + 2, y + 3, { width: widths[i] - 4, align: !head && r.cols[i].num ? 'right' : 'left' }); x += widths[i]; });
         doc.x = 28; doc.y = y + h;
       };
       header();
-      const fmt = (c: Col, v: any) => v == null || v === '' ? '' : c.num ? String(Math.round(Number(v) * 100) / 100) : v instanceof Date ? v.toISOString().slice(0, 10) : safe(String(v));
-      if (!r.rows.length) doc.font('Helvetica').fontSize(9).fillColor('#555').text('No records for the selected filters.', 28, doc.y + 6);
+      const fmt = (c: Col, v: any) => v == null || v === '' ? '' : c.num ? String(Math.round(Number(v) * 100) / 100) : v instanceof Date ? v.toISOString().slice(0, 10) : S(String(v));
+      if (!r.rows.length) doc.font(F.R).fontSize(9).fillColor('#555').text(T('No records for the selected filters.'), 28, doc.y + 6);
       for (const x of r.rows) row(r.cols.map(c => fmt(c, x[c.key])));
-      if (r.totals) row(r.cols.map((c, i) => i === 0 ? 'TOTAL' : r.totals![c.key] != null ? String(r.totals![c.key]) : ''), false);
+      if (r.totals) row(r.cols.map((c, i) => i === 0 ? T('TOTAL') : r.totals![c.key] != null ? String(r.totals![c.key]) : ''), false);
       doc.end();
     });
   }

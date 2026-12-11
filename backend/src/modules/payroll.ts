@@ -1,6 +1,5 @@
 import { BadRequestException, Body, Controller, ConflictException, ForbiddenException, Get, NotFoundException, OnModuleInit, Param, Post, Query, Res } from '@nestjs/common';
 import PDFDocument from 'pdfkit';
-import fs from 'node:fs';
 import path from 'node:path';
 import { Db, Q } from '../core/db';
 import { Audit } from '../core/audit';
@@ -10,6 +9,7 @@ import { config } from '../core/config';
 import { AuthUser, Perm, User, can, requireEmployee } from '../core/auth';
 import { idParam, periodParam, pick } from '../core/validate';
 import { Calc, istDate } from './calc';
+import { DocLang, docLang, dt, pdfFonts } from '../core/doclang';
 const nextDay = (d: string) => new Date(Date.parse(d + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
 import { computePayroll, daysOfPeriod, validateAttendancePolicy, validateSalaryPolicy, PayrollResult } from '@sdi/payroll-engine';
 
@@ -197,6 +197,7 @@ export class PayrollController implements OnModuleInit {
     if (!r) throw new NotFoundException('Payslip not available'); return r;
   }
   @Get('payslips/:id.pdf') async pdf(@Param('id') id: string, @User() u: AuthUser, @Res() res: any) {
+    const lang = docLang(res.req);
     const it = await this.db.one(`SELECT i.*, r.period, r.status run_status, r.payslips_published, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name, e.joining_date, d.name department, g.name designation, e.bank_name, e.ifsc
       FROM payroll_items i JOIN payroll_runs r ON r.id=i.payroll_run_id JOIN employees e ON e.id=i.employee_id LEFT JOIN departments d ON d.id=e.department_id LEFT JOIN designations g ON g.id=e.designation_id WHERE i.id=$1`, [idParam(id)]);
     if (!it) throw new NotFoundException();
@@ -205,7 +206,7 @@ export class PayrollController implements OnModuleInit {
     if (!own && !can(u, 'payroll.run') && !can(u, 'payroll.lock')) throw new ForbiddenException();
     const brand = await this.db.one('SELECT b.*, f.stored_name, f.mime_type FROM branding b LEFT JOIN files f ON f.id=b.logo_file_id WHERE b.id=1');
     const footer = (await this.db.one(`SELECT value FROM system_settings WHERE key='payroll'`))?.value?.payslip_footer ?? '';
-    const buf = await payslipPdf(it, brand, footer, it.run_status !== 'locked');
+    const buf = await payslipPdf(it, brand, footer, it.run_status !== 'locked', lang);
     res.setHeader('Content-Type', 'application/pdf'); res.setHeader('Content-Disposition', `attachment; filename="Payslip-${it.employee_code}-${it.period}.pdf"`); res.send(buf);
   }
 }
@@ -217,40 +218,39 @@ export function toCsv(rows: any[]) {
 }
 
 const inr = (n: number) => '₹ ' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export function payslipPdf(it: any, brand: any, footer: string, draft: boolean): Promise<Buffer> {
+export function payslipPdf(it: any, brand: any, footer: string, draft: boolean, lang: DocLang = 'en'): Promise<Buffer> {
+  const T = (s: string) => dt(lang, s);
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 40 }); const chunks: Buffer[] = [];
     doc.on('data', c => chunks.push(c)); doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject);
-    const font = path.join(__dirname, '../../assets/DejaVuSans.ttf'); const bold = path.join(__dirname, '../../assets/DejaVuSans-Bold.ttf');
-    const hasFont = fs.existsSync(font); if (hasFont) { doc.registerFont('R', font); doc.registerFont('B', fs.existsSync(bold) ? bold : font); }
-    const R = hasFont ? 'R' : 'Helvetica', B = hasFont ? 'B' : 'Helvetica-Bold'; const money = (n: number) => hasFont ? inr(n) : 'Rs. ' + Number(n).toFixed(2);
+    const { R, B, unicode: hasFont } = pdfFonts(doc, lang); const money = (n: number) => hasFont ? inr(n) : 'Rs. ' + Number(n).toFixed(2);
     const navy = '#14264B', orange = '#E06A37';
     doc.rect(0, 0, doc.page.width, 90).fill(navy);
     if (brand?.stored_name && /image\/(png|jpeg)/.test(brand.mime_type)) { try { const lp = path.join(config.storageDir, brand.stored_name); doc.save(); doc.roundedRect(40, 15, 60, 60, 6).fill('#FFFFFF'); doc.restore(); doc.image(lp, 44, 19, { fit: [52, 52] }); } catch { /* ignore */ } }
     doc.fillColor('#FFFFFF').font(B).fontSize(18).text(brand?.company_name ?? 'Company', 115, 25);
     doc.font(R).fontSize(9).fillColor('#F2C9B5').text(brand?.tagline ?? '', 115, 50);
-    doc.font(B).fontSize(12).fillColor('#FFFFFF').text(`PAYSLIP — ${it.period}`, 380, 35, { width: 175, align: 'right' });
-    if (draft) { doc.save(); doc.rotate(-30, { origin: [300, 420] }); doc.font(B).fontSize(70).fillColor('#E06A37').opacity(0.12).text('DRAFT', 130, 380); doc.restore(); doc.opacity(1); }
+    doc.font(B).fontSize(12).fillColor('#FFFFFF').text(`${T('PAYSLIP')} — ${it.period}`, 380, 35, { width: 175, align: 'right' });
+    if (draft) { doc.save(); doc.rotate(-30, { origin: [300, 420] }); doc.font(B).fontSize(70).fillColor('#E06A37').opacity(0.12).text(T('DRAFT'), 130, 380); doc.restore(); doc.opacity(1); }
     doc.fillColor('#16213A'); let y = 110;
     const info: [string, string][] = [['Employee', it.name], ['Employee ID', it.employee_code], ['Department', it.department ?? '-'], ['Designation', it.designation ?? '-'], ['Joining date', it.joining_date ?? '-'], ['Bank', it.bank_name ? `${it.bank_name} ${it.ifsc ?? ''}` : '-']];
-    info.forEach(([k, v], i) => { const x = i % 2 ? 310 : 40; if (i % 2 === 0 && i) y += 18; doc.font(R).fontSize(9).fillColor('#5B6680').text(k, x, y); doc.font(B).fillColor('#16213A').text(String(v), x + 80, y, { width: 170 }); });
+    info.forEach(([k, v], i) => { const x = i % 2 ? 310 : 40; if (i % 2 === 0 && i) y += 18; doc.font(R).fontSize(9).fillColor('#5B6680').text(T(k), x, y); doc.font(B).fillColor('#16213A').text(String(v), x + 80, y, { width: 170 }); });
     y += 30; const bd = it.breakdown; const dd = bd.days;
     doc.roundedRect(40, y, 515, 44, 6).fill('#F4F6FA'); doc.fillColor('#16213A');
     const stats: [string, any][] = [['Calendar days', dd.calendar], ['Payable days', dd.payable], ['Present', dd.present + dd.short_hours], ['Half days', dd.half_day], ['Paid leave', dd.paid_leave], ['Unpaid/absent', dd.absent + dd.unpaid_leave], ['OT hours', Math.round(dd.overtime_minutes / 6) / 10]];
-    stats.forEach(([k, v], i) => { const x = 48 + i * 73; doc.font(R).fontSize(7.5).fillColor('#5B6680').text(k, x, y + 8, { width: 70 }); doc.font(B).fontSize(11).fillColor(navy).text(String(v), x, y + 22, { width: 70 }); });
+    stats.forEach(([k, v], i) => { const x = 48 + i * 73; doc.font(R).fontSize(7.5).fillColor('#5B6680').text(T(k), x, y + 8, { width: 70 }); doc.font(B).fontSize(11).fillColor(navy).text(String(v), x, y + 22, { width: 70 }); });
     y += 60;
     const table = (title: string, lines: any[], x: number, color: string) => {
-      let yy = y; doc.rect(x, yy, 250, 22).fill(color); doc.fillColor('#FFFFFF').font(B).fontSize(10).text(title, x + 8, yy + 6); yy += 26;
+      let yy = y; doc.rect(x, yy, 250, 22).fill(color); doc.fillColor('#FFFFFF').font(B).fontSize(10).text(T(title), x + 8, yy + 6); yy += 26;
       for (const l of lines) { doc.font(R).fontSize(9).fillColor('#16213A').text(l.label, x + 8, yy, { width: 150 }); doc.font(B).text(money(l.amount), x + 150, yy, { width: 92, align: 'right' }); yy += 14; doc.font(R).fontSize(6.5).fillColor('#5B6680').text(l.reason, x + 8, yy, { width: 234 }); yy += doc.heightOfString(l.reason, { width: 234 }) + 6; }
       return yy;
     };
     const y1 = table('EARNINGS', bd.earnings, 40, navy); const y2 = table('DEDUCTIONS', bd.deductions, 305, orange);
     y = Math.max(y1, y2) + 10;
     doc.moveTo(40, y).lineTo(555, y).strokeColor('#E2E6EE').stroke(); y += 8;
-    doc.font(B).fontSize(10).fillColor('#16213A').text(`Gross: ${money(it.gross)}`, 40, y).text(`Deductions: ${money(it.total_deductions)}`, 305, y); y += 22;
-    doc.roundedRect(40, y, 515, 36, 6).fill(navy); doc.fillColor('#FFFFFF').font(B).fontSize(14).text(`NET PAY  ${money(it.net)}`, 52, y + 10);
-    y += 50; doc.font(R).fontSize(7.5).fillColor('#5B6680').text(`Policies: ${bd.policies?.salary?.name ?? ''} v${bd.policies?.salary?.version ?? ''} / ${bd.policies?.attendance?.name ?? ''} v${bd.policies?.attendance?.version ?? ''}. Day rate ${money(bd.rates.day_rate)}, divisor ${bd.rates.divisor}.`, 40, y, { width: 515 });
-    if (bd.warnings?.length) { y += 14; doc.fillColor(orange).text('Reviewed notes: ' + bd.warnings.join(' | '), 40, y, { width: 515 }); }
+    doc.font(B).fontSize(10).fillColor('#16213A').text(`${T('Gross')}: ${money(it.gross)}`, 40, y).text(`${T('Deductions')}: ${money(it.total_deductions)}`, 305, y); y += 22;
+    doc.roundedRect(40, y, 515, 36, 6).fill(navy); doc.fillColor('#FFFFFF').font(B).fontSize(14).text(`${T('NET PAY')}  ${money(it.net)}`, 52, y + 10);
+    y += 50; doc.font(R).fontSize(7.5).fillColor('#5B6680').text(`${T('Policies')}: ${bd.policies?.salary?.name ?? ''} v${bd.policies?.salary?.version ?? ''} / ${bd.policies?.attendance?.name ?? ''} v${bd.policies?.attendance?.version ?? ''}. ${T('Day rate')} ${money(bd.rates.day_rate)}, ${T('divisor')} ${bd.rates.divisor}.`, 40, y, { width: 515 });
+    if (bd.warnings?.length) { y += 14; doc.fillColor(orange).text(T('Reviewed notes') + ': ' + bd.warnings.join(' | '), 40, y, { width: 515 }); }
     doc.fillColor('#5B6680').fontSize(7.5).text(footer, 40, 790, { width: 515, align: 'center' });
     doc.end();
   });

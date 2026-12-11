@@ -213,3 +213,9 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - All Hindi / Gujarati word lists cleaned (590 app texts, 219+182 web texts), Gujarati list grew 121 → ~990 (from the app lists + new translations); menu in sentence case, fully translated.
 - `documentation/STYLE_GUIDE.md`; checks in `tests/e2e/i18n-style.test.mjs`.
 - Next phases: page content (cards, tables, forms) module by module (HR, Sales/CRM, Accounts/Construction), app screens with hardcoded text, PDF/Excel headings.
+
+## Language phases 5–6 (#36)
+- Phase 5 (app): remaining app screens (loans, site work, leave, sales CRM, updater, Shree, missed punch) now go through `L.t` with English default and clean Hindi/Gujarati in `android-app/lib/core/lang.dart`.
+- Phase 6 (downloads): website `download()` and the app send `X-Lang`; `backend/src/core/doclang.ts` translates headings only (`dt`) and picks the PDF font (`pdfFonts`): DejaVu for English, Noto Sans Devanagari / Gujarati (OFL, `backend/assets`) for Hindi / Gujarati. Done for payslip PDF and all leave reports (PDF + Excel). Hindi names in leave-report PDFs no longer get stripped in Hindi/Gujarati mode.
+- Stay English on purpose: legal letters, cost sheet, Excel files that are imported back (employee / inventory / client templates), CSV registers, and the scheduled WhatsApp attendance PDF.
+- Test: `tests/e2e/zzzz-doc-language.test.mjs`.

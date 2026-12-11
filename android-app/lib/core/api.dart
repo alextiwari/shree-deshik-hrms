@@ -5,6 +5,7 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+import 'lang.dart';
 
 /// Single API client for the employee app. Same backend + database as the Windows / web admin.
 class Api {
@@ -33,7 +34,7 @@ class Api {
   Future<void> setToken(String? t) async { token = t; if (t == null) { await _store.delete(key: 'token'); } else { await _store.write(key: 'token', value: t); } }
 
   Uri _u(String p) => Uri.parse('$server/api$p');
-  Map<String, String> get _dev => {if (installId != null) 'X-Device-Id': installId!, if (deviceName != null) 'X-Device-Name': deviceName!.replaceAll(RegExp(r'[^\x20-\x7E]'), ''), 'X-App-Build': '$_build'};
+  Map<String, String> get _dev => {if (installId != null) 'X-Device-Id': installId!, if (deviceName != null) 'X-Device-Name': deviceName!.replaceAll(RegExp(r'[^\x20-\x7E]'), ''), 'X-App-Build': '$_build', 'X-Lang': L.lang.value};
   Map<String, String> get _h => {'Content-Type': 'application/json', if (token != null) 'Authorization': 'Bearer $token', ..._dev};
   String fileUrl(String id) => '$server/api/files/$id?access_token=${Uri.encodeComponent(token ?? '')}';
 
