@@ -185,3 +185,36 @@ The initial SDIHRMS rollout must include only these four projects:
 4. Rukhmani Heights — Daman.
 
 Do not create new project masters, seed data, dashboards, budgets, inventory, or workflows for Santorini Villa or Ananta Industrial Park 1/2. Do not delete or alter any historical records for excluded projects without a separate explicit owner instruction. The ERP remains multi-project capable, with project-level access and a consolidated Founder dashboard across the four approved projects.
+
+
+## Employee offer letter and onboarding workflow (owner request: 12 Dec 2026)
+Build a complete, easy-to-use employee hiring and offer-letter workflow inside HRMS. This is a required HR module, not just a static sample document.
+
+### Employee-wise offer letter builder
+- Create and manage reusable company-approved offer letter templates; allow HR/Super Admin to edit wording, header, logo, footer, clauses and language.
+- Generate an individual offer letter for every candidate/employee from saved profile data; never require retyping the same details.
+- Candidate fields: full legal name, address/contact, applied designation, department, reporting manager, work location/site, joining date, employment type, probation duration, working days/hours, weekly off, salary structure, benefits, notice period, leave policy reference and special conditions.
+- Salary breakup configurable by role and company policy: basic, HRA, allowances, gross, employer contributions and deductions where applicable. Show monthly and annual CTC clearly; do not invent statutory rates.
+- Support English, Hindi and Gujarati templates, with editable preview before generation.
+- Generate print-ready PDF with unique offer number, issue date, validity/expiry, authorized signatory and company details.
+- Track Draft → Pending approval → Approved → Sent → Viewed/Downloaded → Accepted/Declined/Expired/Withdrawn; preserve versions and timestamps.
+- Offer acceptance: record acceptance date, candidate confirmation and optional signed copy/e-sign provider integration after approval.
+- Send through configured email/WhatsApp only when provider is connected; otherwise download/share PDF manually.
+- Convert an accepted offer into an employee profile and onboarding checklist without duplicate data entry.
+
+### Hiring approvals and employee onboarding
+- Configurable approval matrix by designation, department, salary band and hiring location; maker-checker for offer approval and salary changes.
+- HR dashboard: offers pending approval, sent offers awaiting response, joining due, expired offers and candidates not joined.
+- Joining checklist: identity/address documents, education/experience proofs, bank/payroll details, emergency contact, policy acknowledgements, asset issue, access/role assignment and induction.
+- Sensitive Aadhaar/PAN/bank details remain encrypted and masked; never include full sensitive numbers in offer PDFs, logs or AI prompts.
+- Employee file: offer versions, acceptance, appointment letter, joining forms, documents, salary revisions, promotion/transfer history and exit/full-and-final records.
+- Role-based access: HR manages candidate/employee records; authorized approvers approve offers and compensation; employees can view their own issued documents; sensitive fields remain restricted.
+- Bulk generation from selected approved candidates, with an individual preview and audit trail for each letter; no bulk send without explicit confirmation.
+- Reports/export: offer register, joining pipeline, department/designation headcount and compensation summary with permission checks.
+
+### Acceptance and safety rules
+- No offer is sent until required approval is complete.
+- No offer automatically changes payroll or employee status until candidate acceptance and HR confirmation.
+- Every generated/revised/sent/accepted offer is auditable and retrievable.
+- Existing employee and payroll records must not be overwritten during offer conversion.
+- Add unit and e2e tests for permissions, approval, PDF generation, expiry, acceptance, duplicate prevention and onboarding conversion.
