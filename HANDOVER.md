@@ -207,3 +207,9 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - /insurance: Add policy (any employee; click a name in "without active policy"), Edit (all fields, covered members), move to the right employee (reason; PDF owner + document entry follow; audited 'move'), Upload/Replace PDF, Delete, Import Excel / PDFs. "Premium pending" counts all pending.
 - API: PATCH insurance/:id; POST employees/:id/insurance now refuses (409) a policy number that belongs to another employee instead of silently moving it.
 - Web श्री button: round, Hindi only; small › hides it into the right edge (tab stays, tap to bring back; remembered per device). App bubble: push it past the screen edge to tuck, tap to bring back.
+
+## preview.83 — Issue #36 phase 1 (language & style)
+- English default on website and app (app: new installs / users who never chose a language). Owner chose: simple Hindi in Devanagari (familiar English words written in Devanagari), work in phases.
+- All Hindi / Gujarati word lists cleaned (590 app texts, 219+182 web texts), Gujarati list grew 121 → ~990 (from the app lists + new translations); menu in sentence case, fully translated.
+- `documentation/STYLE_GUIDE.md`; checks in `tests/e2e/i18n-style.test.mjs`.
+- Next phases: page content (cards, tables, forms) module by module (HR, Sales/CRM, Accounts/Construction), app screens with hardcoded text, PDF/Excel headings.

@@ -86,7 +86,7 @@ function Login() {
         {(desktop || offline) && <button type="button" className="btn ghost sm" style={{ alignSelf: 'center' }} onClick={() => setShowServer(s => !s)}><Server size={13} />Server connection</button>}
         {(desktop || offline) && showServer && <div className="fld"><label>Server URL</label><input value={server} placeholder="https://sdihrms.com" onChange={e => setServer(e.target.value)} /><div className="hint">{offline ? 'Server not reachable – check the address. ' : ''}Current: {apiBase()}</div>
           <button type="button" className="btn sm mt" onClick={() => { server ? localStorage.setItem('sdi.server', server) : localStorage.removeItem('sdi.server'); location.reload(); }}>Save &amp; reconnect</button></div>}
-        {help?.phone && <p className="legal" style={{ fontSize: 14 }}>Login me dikkat? Call karein: <a href={`tel:${help.tel}`} style={{ fontWeight: 700 }}>{help.phone}</a></p>}
+        {help?.phone && <p className="legal" style={{ fontSize: 14 }}>Trouble logging in? Call: <a href={`tel:${help.tel}`} style={{ fontWeight: 700 }}>{help.phone}</a></p>}
         <p className="legal">For authorised {company} staff, channel partners and buyers. Activity is recorded for security.</p>
       </form>
     </div>

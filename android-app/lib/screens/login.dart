@@ -119,7 +119,7 @@ class _S extends State<LoginScreen> {
           FilledButton(onPressed: busy ? null : login, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Text(busy ? 'Please wait…' : 'Login'), if (!busy) ...[const SizedBox(width: 8), const Icon(Icons.arrow_forward, size: 19)]])),
           if (returning) TextButton(onPressed: () => setState(() { switched = true; id.clear(); pw.clear(); }), child: Text('Not ${(s.name ?? '').split(' ').first}? Switch account')),
           if (helpPhone != null && helpTel != null && helpTel!.isNotEmpty) TextButton.icon(onPressed: () => launchUrl(Uri(scheme: 'tel', path: helpTel)), icon: const Icon(Icons.call, size: 16),
-            label: Text('${L.lang.value == 'en' ? 'Trouble logging in? Call' : 'Login me dikkat? Call karein'}: $helpPhone', textAlign: TextAlign.center)),
+            label: Text('${L.lang.value == 'en' ? 'Trouble logging in? Call' : 'लॉगिन में दिक़्क़त? कॉल करें'}: $helpPhone', textAlign: TextAlign.center)),
           TextButton(onPressed: () => setState(() => showSrv = !showSrv), child: Text(L.t('Server settings'), style: TextStyle(fontSize: 12, color: t.colorScheme.onSurfaceVariant))),
           if (showSrv) TextField(controller: srv, decoration: InputDecoration(labelText: L.t('Server URL'), hintText: 'https://sdihrms.com')),
           const SizedBox(height: 6), Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.verified_user_outlined, size: 13, color: t.colorScheme.onSurfaceVariant), const SizedBox(width: 4), Text('Secure login · ${Uri.tryParse(Api.I.server)?.host ?? ''}', style: TextStyle(fontSize: 11.5, color: t.colorScheme.onSurfaceVariant))]),

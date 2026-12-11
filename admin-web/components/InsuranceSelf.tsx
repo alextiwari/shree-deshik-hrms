@@ -10,11 +10,11 @@ export function MyInsuranceWeb() {
   const toast = useToast();
   const c = useLoad<any>('/me/profile-completeness'); const d = useLoad<any>('/me/family-insurance'); const g = useLoad<any>('/insurance/guide');
   const [fix, setFix] = useState<any>(null); const [err, setErr] = useState<any>(null);
-  const send = async () => { setErr(null); try { await post('/me/insurance/correction', fix); toast('HR ko bhej diya ✓'); setFix(null); } catch (e) { setErr(e); } };
+  const send = async () => { setErr(null); try { await post('/me/insurance/correction', fix); toast('Sent to HR ✓'); setFix(null); } catch (e) { setErr(e); } };
   return <div>
-    {c.data && <div className="m-card"><div className="row mb"><b>Meri details – {c.data.percent}% puri</b></div>
+    {c.data && <div className="m-card"><div className="row mb"><b>My details: {c.data.percent}% complete</b></div>
       <div style={{ height: 10, borderRadius: 6, background: 'var(--c-border, #eee)', overflow: 'hidden' }}><div style={{ width: `${c.data.percent}%`, height: '100%', background: c.data.percent === 100 ? '#1F7A4D' : '#E4773C' }} /></div>
-      {c.data.items.filter((i: any) => i.status !== 'done').map((i: any) => <div key={i.key} className="kv small"><span>{i.hi} / {i.en}</span><Badge c={i.status === 'pending' ? 'b-amber' : 'b-red'}>{i.status === 'pending' ? 'HR approval' : 'baaki'}</Badge></div>)}
+      {c.data.items.filter((i: any) => i.status !== 'done').map((i: any) => <div key={i.key} className="kv small"><span>{i.en}</span><Badge c={i.status === 'pending' ? 'b-amber' : 'b-red'}>{i.status === 'pending' ? 'With HR for approval' : 'Missing'}</Badge></div>)}
     </div>}
     {(d.data?.policies ?? []).map((p: any) => <div key={p.id} className="m-card" style={{ background: 'linear-gradient(135deg,#E4773C,#8E2E12)', color: '#fff' }}>
       <div className="row"><b style={{ fontSize: 16 }}>{p.insurer}</b><span className="right" /><Badge c={p.status === 'expired' ? 'b-red' : p.status === 'renew_soon' ? 'b-amber' : 'b-green'}>{p.status === 'renew_soon' ? 'renew soon' : p.status}</Badge></div>
@@ -25,13 +25,13 @@ export function MyInsuranceWeb() {
         {p.file_id && <a className="btn sm" href={fileUrl(p.file_id)} target="_blank" rel="noreferrer"><I.FileText size={13} />Policy PDF</a>}
         {p.tpa_phone && <a className="btn sm" href={`tel:${String(p.tpa_phone).replace(/[^\d+]/g, '')}`}><I.Phone size={13} />{p.tpa_name ?? 'TPA'} helpline</a>}
         {p.insurer_contact_phone && <a className="btn sm" href={`tel:${String(p.insurer_contact_phone).replace(/[^\d+]/g, '')}`}><I.Phone size={13} />Insurance company</a>}
-        <button className="btn sm" onClick={() => setFix({ policy_id: p.id, message: '' })}><I.MessageSquareWarning size={13} />Galti hai?</button>
+        <button className="btn sm" onClick={() => setFix({ policy_id: p.id, message: '' })}><I.MessageSquareWarning size={13} />Something wrong?</button>
       </div></div>)}
-    {d.data && !d.data.policies.length && <div className="m-card small muted">Abhi koi health policy nahi hai – HR add karega.</div>}
-    {g.data && <div className="m-card"><b>Hospital me kya karein</b><ol className="small" style={{ paddingLeft: 18 }}>{(g.data.steps_hi ?? []).map((s: string, i: number) => <li key={i} style={{ marginTop: 6 }}>{s}</li>)}</ol>
+    {d.data && !d.data.policies.length && <div className="m-card small muted">No health policy yet – HR will add it.</div>}
+    {g.data && <div className="m-card"><b>At the hospital – what to do</b><ol className="small" style={{ paddingLeft: 18 }}>{(g.data.steps_en ?? []).map((s: string, i: number) => <li key={i} style={{ marginTop: 6 }}>{s}</li>)}</ol>
       {g.data.hr_phone && <a className="btn sm" href={`tel:${String(g.data.hr_phone).replace(/[^\d+]/g, '')}`}><I.Phone size={13} />{g.data.hr_name ?? 'HR'}: {g.data.hr_phone}</a>}</div>}
-    {fix && <div className="m-card"><b>HR ko batayein kya galat hai</b><ErrorBox e={err} />
-      <textarea rows={3} style={{ width: '100%', marginTop: 8 }} value={fix.message} onChange={e => setFix({ ...fix, message: e.target.value })} placeholder="Jaise: meri beti ka naam policy me nahi hai" />
+    {fix && <div className="m-card"><b>Tell HR what is wrong</b><ErrorBox e={err} />
+      <textarea rows={3} style={{ width: '100%', marginTop: 8 }} value={fix.message} onChange={e => setFix({ ...fix, message: e.target.value })} placeholder="e.g. my daughter is missing from the policy" />
       <div className="row mt"><button className="btn sm" onClick={() => setFix(null)}>Cancel</button><span className="right" /><button className="btn sm primary" disabled={!fix.message.trim()} onClick={send}>Send to HR</button></div></div>}
   </div>;
 }
@@ -42,7 +42,7 @@ export function IncompleteProfiles() {
   const remind = async (ids?: number[]) => { setBusy(true); try { const x = await post('/insurance/incomplete/remind', ids ? { employee_ids: ids } : {}); toast(`Reminder sent to ${x.sent}${x.without_login ? ` · ${x.without_login} without app login` : ''}`); } catch (e: any) { toast(e.message, true); } finally { setBusy(false); } };
   const LABEL: any = { phone: 'Mobile', date_of_birth: 'DOB', address: 'Address', emergency_contact: 'Emergency contact', photo: 'Photo', aadhaar: 'Aadhaar', pan: 'PAN', bank: 'Bank', family: 'Family' };
   return <div className="card mb"><div className="card-b"><div className="row"><b>Employees with incomplete details</b><span className="right" />{!!r.data?.length && <button className="btn sm primary" disabled={busy} onClick={() => remind()}><I.BellRing size={13} />Remind all</button>}</div>
-    {r.data && !r.data.length && <div className="small muted mt">Sabki details puri hain ✓</div>}
+    {r.data && !r.data.length && <div className="small muted mt">Everyone's details are complete ✓</div>}
     <div className="tbl-wrap mt"><table className="tbl"><thead><tr><th>Employee</th><th>Complete</th><th>Missing</th><th /></tr></thead><tbody>
       {(r.data ?? []).map(e => <tr key={e.id}><td><b>{e.name}</b><div className="small muted">{e.employee_code}{e.department ? ` · ${e.department}` : ''}</div></td>
         <td><Badge c={e.percent < 50 ? 'b-red' : 'b-amber'}>{e.percent}%</Badge></td>
