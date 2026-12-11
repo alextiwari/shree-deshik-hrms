@@ -1,12 +1,12 @@
 name: build-apk-windows-installer
 on:
   push: { branches: [main, 'app-*'] }
+  pull_request: { branches: [main] }
   workflow_dispatch: {}
-permissions: { contents: write }
+permissions: { contents: read }
 jobs:
   test:
     runs-on: ubuntu-24.04
-    continue-on-error: true
     services:
       postgres: { image: "postgres:17", env: { POSTGRES_USER: hrms, POSTGRES_PASSWORD: hrms, POSTGRES_DB: hrms }, ports: ["54329:5432"], options: "--health-cmd pg_isready --health-interval 5s --health-retries 10" }
     env: { DATABASE_URL: "postgres://hrms:hrms@127.0.0.1:54329/hrms", DEMO_PASSWORD: "CiDemoPass123", STORAGE_DIR: /tmp/sdi-storage, GEMINI_BASE: "http://127.0.0.1:54399" }
@@ -57,18 +57,21 @@ jobs:
           echo "$KS" | base64 -d > android/app/sdi-release.jks
           printf 'storeFile=sdi-release.jks\nstorePassword=%s\nkeyAlias=sdi\nkeyPassword=%s\n' "${KS_PASS:-sdi-hrms-2026}" "${KS_PASS:-sdi-hrms-2026}" > android/key.properties
           python3 tool/use_release_signing.py
-      - run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
         working-directory: android-app
-      # Real app screenshots (sample data) → branch "app-shots" for review
+      # Screenshot tests are non-blocking; keep their output as an artifact, not a write-enabled branch push.
       - name: App screenshots
         working-directory: android-app
         continue-on-error: true
         run: |
           mkdir -p test/fonts && curl -sfL -o test/fonts/NotoSansDevanagari.ttf "https://github.com/google/fonts/raw/main/ofl/notosansdevanagari/NotoSansDevanagari%5Bwdth,wght%5D.ttf" || true
           flutter test --update-goldens test/screens_test.dart
-          cd .. && git config user.name "ci" && git config user.email "ci@users.noreply.github.com"
-          git checkout --orphan shots-tmp && git rm -rq --cached . && git add -f android-app/test/goldens/*.png && git commit -qm "App screenshots ${GITHUB_SHA::7}" && git push -qf origin HEAD:app-shots
-          git checkout -q -f ${GITHUB_SHA}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-screenshots
+          path: android-app/test/goldens/*.png
+          if-no-files-found: ignore
       # Server URL: set repo variable API_URL (Settings → Secrets and variables → Actions → Variables). Users can also change it on the login screen.
       - run: flutter build apk --release --build-name=1.1.${{ github.run_number }} --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --dart-define=API_URL=${{ vars.API_URL || 'https://sdihrms.com' }}
         working-directory: android-app
@@ -83,10 +86,11 @@ jobs:
         with: { name: android-apk-aab, path: dist-android/* }
 
   release:
-    needs: [windows, android]
-    # Publish only from main, and only when the Android app built (so /releases/latest always has the APK)
-    if: ${{ always() && github.ref == 'refs/heads/main' && needs.android.result == 'success' }}
+    needs: [test, windows, android]
+    # Publish only from main after every required validation and build succeeds.
+    if: ${{ github.ref == 'refs/heads/main' && needs.test.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-24.04
+    permissions: { contents: write }
     steps:
       - uses: actions/download-artifact@v4
         with: { path: artifacts }
