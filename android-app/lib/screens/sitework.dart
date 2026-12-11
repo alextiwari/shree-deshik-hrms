@@ -13,7 +13,7 @@ class SiteWorkPage extends StatelessWidget {
   @override Widget build(BuildContext c) {
     void go(Widget w) => Navigator.push(c, MaterialPageRoute(builder: (_) => w));
     Widget tile(IconData i, String t, String s, Color col, Widget w) => Card(child: ListTile(leading: IconBox(i, col), title: Text(t, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text(s), trailing: const Icon(Icons.chevron_right), onTap: () => go(w)));
-    return Scaffold(appBar: AppBar(title: const Text('Site work')), body: ListView(padding: const EdgeInsets.all(12), children: [Constrained(child: Column(children: [
+    return Scaffold(appBar: AppBar(title: Text(L.t('Site work'))), body: ListView(padding: const EdgeInsets.all(12), children: [Constrained(child: Column(children: [
       tile(Icons.inventory_2_outlined, L.t('Material माँगें'), L.t('Cement, steel… site के लिए request'), Brand.orange, const MaterialRequestPage()),
       tile(Icons.groups_outlined, L.t('मज़दूर हाज़िरी'), L.t('Contractor के आज कितने मज़दूर'), Brand.ok, const LabourPage()),
       tile(Icons.local_shipping_outlined, L.t('गाड़ी / fuel'), L.t('Km और diesel / petrol'), Brand.blue, const VehicleLogPage()),
@@ -26,7 +26,7 @@ class SiteWorkPage extends StatelessWidget {
 }
 
 Future<int?> _pickSite(BuildContext c, List sites, int? cur) async => sites.length == 1 ? sites.first['id'] as int : cur;
-Widget _siteBox(List sites, int? v, ValueChanged<int?> on) => DropdownButtonFormField<int>(value: v, decoration: const InputDecoration(labelText: 'Site *'), items: [for (final s in sites) DropdownMenuItem(value: s['id'] as int, child: Text('${s['name']}'))], onChanged: on);
+Widget _siteBox(List sites, int? v, ValueChanged<int?> on) => DropdownButtonFormField<int>(value: v, decoration: InputDecoration(labelText: L.t('Site *')), items: [for (final s in sites) DropdownMenuItem(value: s['id'] as int, child: Text('${s['name']}'))], onChanged: on);
 Future<String?> _photo(BuildContext c) async { final x = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 60, maxWidth: 1400); if (x == null) return null; final f = await Api.I.upload('/me/files?purpose=task', File(x.path)); return f['id']; }
 
 class MaterialRequestPage extends StatefulWidget { const MaterialRequestPage({super.key}); @override State<MaterialRequestPage> createState() => _MRState(); }
@@ -36,12 +36,12 @@ class _MRState extends State<MaterialRequestPage> {
   @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('Material माँगें'))), body: ListView(padding: const EdgeInsets.all(16), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     _siteBox(sites, site, (v) => setState(() => site = v)), const SizedBox(height: 12),
     for (final (i, l) in lines.indexed) Padding(padding: const EdgeInsets.only(bottom: 8), child: Row(children: [
-      Expanded(flex: 3, child: DropdownButtonFormField<int>(value: l['material_id'] as int?, isExpanded: true, decoration: const InputDecoration(labelText: 'Material'), items: [for (final m in mats) DropdownMenuItem(value: m['id'] as int, child: Text('${m['name']} (${m['unit']})', overflow: TextOverflow.ellipsis))], onChanged: (v) => setState(() => l['material_id'] = v))),
-      const SizedBox(width: 8), Expanded(child: TextFormField(initialValue: '${l['qty']}', keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Qty'), onChanged: (v) => l['qty'] = v)),
+      Expanded(flex: 3, child: DropdownButtonFormField<int>(value: l['material_id'] as int?, isExpanded: true, decoration: InputDecoration(labelText: L.t('Material')), items: [for (final m in mats) DropdownMenuItem(value: m['id'] as int, child: Text('${m['name']} (${m['unit']})', overflow: TextOverflow.ellipsis))], onChanged: (v) => setState(() => l['material_id'] = v))),
+      const SizedBox(width: 8), Expanded(child: TextFormField(initialValue: '${l['qty']}', keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('Qty')), onChanged: (v) => l['qty'] = v)),
       if (lines.length > 1) IconButton(onPressed: () => setState(() => lines.removeAt(i)), icon: const Icon(Icons.close))])),
     TextButton.icon(onPressed: () => setState(() => lines.add({'material_id': null, 'qty': ''})), icon: const Icon(Icons.add), label: Text(L.t('और material'))),
     ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.event), title: Text(need == null ? L.t('कब तक चाहिए (optional)') : dmy(ymd(need!))), onTap: () async { final d = await showDatePicker(context: c, firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 90))); if (d != null) setState(() => need = d); }),
-    TextField(controller: note, decoration: InputDecoration(labelText: 'Note', suffixIcon: MicButton(controller: note))), const SizedBox(height: 16),
+    TextField(controller: note, decoration: InputDecoration(labelText: L.t('Note'), suffixIcon: MicButton(controller: note))), const SizedBox(height: 16),
     FilledButton.icon(onPressed: busy ? null : () async {
       final items = [for (final l in lines) if (l['material_id'] != null && (num.tryParse('${l['qty']}') ?? 0) > 0) {'material_id': l['material_id'], 'qty': num.parse('${l['qty']}')}];
       if (site == null || items.isEmpty) { toast(c, L.t('Site और material भरें'), error: true); return; }
@@ -81,7 +81,7 @@ class _VState extends State<VehicleLogPage> {
   @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('गाड़ी / fuel'))), body: ListView(padding: const EdgeInsets.all(16), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     DropdownButtonFormField<int>(value: v, decoration: InputDecoration(labelText: L.t('गाड़ी *')), items: [for (final x in vs) DropdownMenuItem(value: x['id'] as int, child: Text('${x['number']} ${x['kind'] ?? ''} (last ${x['last_km'] ?? '-'} km)'))], onChanged: (x) => setState(() => v = x)),
     const SizedBox(height: 10), Row(children: [Expanded(child: TextField(controller: s, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('शुरू km')))), const SizedBox(width: 8), Expanded(child: TextField(controller: e, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('आख़िरी km'))))]),
-    const SizedBox(height: 10), Row(children: [Expanded(child: TextField(controller: l, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Fuel (litre)'))), const SizedBox(width: 8), Expanded(child: TextField(controller: a, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Fuel ₹')))]),
+    const SizedBox(height: 10), Row(children: [Expanded(child: TextField(controller: l, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('Fuel (litre)')))), const SizedBox(width: 8), Expanded(child: TextField(controller: a, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('Fuel ₹'))))]),
     const SizedBox(height: 10), TextField(controller: p, decoration: InputDecoration(labelText: L.t('कहाँ गए / काम'), suffixIcon: MicButton(controller: p))),
     TextButton.icon(onPressed: () async { final id = await _photo(c); if (id != null) setState(() => bill = id); }, icon: Icon(bill == null ? Icons.receipt_long : Icons.check_circle, color: bill == null ? null : Brand.ok), label: Text(L.t('Fuel bill की photo'))),
     const SizedBox(height: 10), FilledButton.icon(onPressed: busy ? null : () async {
@@ -103,7 +103,7 @@ class _CkState extends State<CheckPage> {
     Card(child: Column(children: [for (final i in items) CheckboxListTile(value: i['ok'] == true, title: Text('${i['text']}'), onChanged: (v) => setState(() => i['ok'] = v == true))])),
     Wrap(spacing: 8, children: [for (final p in photos) ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(Api.I.fileUrl(p), width: 70, height: 70, fit: BoxFit.cover)),
       if (photos.length < 6) IconButton.filledTonal(onPressed: () async { final id = await _photo(c); if (id != null) setState(() => photos.add(id)); }, icon: const Icon(Icons.add_a_photo))]),
-    TextField(controller: note, decoration: InputDecoration(labelText: 'Note', suffixIcon: MicButton(controller: note))), const SizedBox(height: 12),
+    TextField(controller: note, decoration: InputDecoration(labelText: L.t('Note'), suffixIcon: MicButton(controller: note))), const SizedBox(height: 12),
     FilledButton.icon(onPressed: busy ? null : () async {
       if (site == null) { toast(c, L.t('Site चुनें'), error: true); return; } setState(() => busy = true);
       try { final r = await Api.I.post('/site-checks', {'site_id': site, 'kind': widget.kind, 'items': items, 'photo_ids': photos, if (note.text.trim().isNotEmpty) 'note': note.text.trim()}); if (c.mounted) { toast(c, 'Save ✓ – score ${r['score']}%'); Navigator.pop(c); } }
@@ -120,14 +120,14 @@ class _PgState extends State<ProgressPage> {
       Text('${p['name']} – ${s['stage']}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
       Text('${v.round()}%', textAlign: TextAlign.center, style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: Brand.orange)),
       Slider(value: v, min: 0, max: 100, divisions: 20, onChanged: (x) => set(() => v = x)),
-      TextField(controller: note, decoration: InputDecoration(labelText: 'Note', suffixIcon: MicButton(controller: note))),
+      TextField(controller: note, decoration: InputDecoration(labelText: L.t('Note'), suffixIcon: MicButton(controller: note))),
       TextButton.icon(onPressed: () async { final id = await _photo(c); if (id != null) set(() => photo = id); }, icon: Icon(photo == null ? Icons.add_a_photo : Icons.check_circle), label: const Text('Photo')),
       FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save'))]))));
     if (ok != true) return;
     try { await Api.I.post('/project-progress', {'project_id': p['id'], 'stage': s['stage'], 'percent': v.round(), if (note.text.trim().isNotEmpty) 'note': note.text.trim(), if (photo != null) 'photo_file_id': photo}); if (mounted) setState(() => k++); }
     catch (x) { if (mounted) toast(context, x.toString(), error: true); }
   }
-  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: const Text('Project progress')), body: Loader<List>(key: ValueKey(k), load: () async => List.from(await Api.I.get('/project-progress')), builder: (c, d, _) => ListView(padding: const EdgeInsets.all(12), children: [
+  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('Project progress'))), body: Loader<List>(key: ValueKey(k), load: () async => List.from(await Api.I.get('/project-progress')), builder: (c, d, _) => ListView(padding: const EdgeInsets.all(12), children: [
     for (final p in d) Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [Expanded(child: Text('${p['name']}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))), Text('${p['overall']}%', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Brand.orange))]),
       for (final s in List.from(p['stages'])) InkWell(onTap: () => edit(p, s), child: Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

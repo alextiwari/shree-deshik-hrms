@@ -304,7 +304,7 @@ class _SalesReportsS extends State<SalesReports> {
             CircleAvatar(backgroundColor: kGold, child: Text(initials('${t['name']}'), style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w900))), const SizedBox(width: 10), Expanded(child: Text('${t['name']}', style: const TextStyle(fontWeight: FontWeight.w800))),
             _stat('${t['open']}', 'Open'), _stat('${t['calls']}', 'Calls'), _stat('${t['visits']}', 'Visits'), _stat('${t['bookings']}', 'Booked')])))],
         if (tab == 'projects') for (final p in (dash['units'] as List? ?? [])) Padding(padding: const EdgeInsets.only(bottom: 10), child: SizedBox(height: 178, child: projectMini(c, Map.from(p), () {}))),
-        if (tab == 'activity') ...[pipelineCard(c, dash, title: 'Sales Pipeline'), const SizedBox(height: 10),
+        if (tab == 'activity') ...[pipelineCard(c, dash, title: L.t('Sales pipeline')), const SizedBox(height: 10),
           Row(children: [_box('${ins['conversion_pct'] ?? 0}%', 'Conversion Rate', big: true), _box('${ins['avg_closing_days'] ?? 0} ${L.t('Days')}', 'Avg. Closing Time', big: true)]),
           const SizedBox(height: 10), for (final s in (dash['sources'] as List? ?? [])) ListTile(dense: true, title: Text('${s['source']}'), trailing: Text('${s['n']} ${L.t('leads')} · ${s['booked']} ${L.t('booked')}'))],
       ]); }));
