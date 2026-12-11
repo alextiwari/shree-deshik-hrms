@@ -128,7 +128,8 @@ export class PeopleController implements OnModuleInit, OnModuleDestroy {
   // ================= Insurance — write (HR / Admin)
   @Perm('employees.write') @Post('employees/:id/insurance') async addPolicy(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
     const eid = idParam(id);
-    const d = pick(b, { insurer: 'string', plan: 'string', policy_no: { type: 'string', required: true }, cover_type: 'string', start_date: 'date', end_date: 'date', premium: { type: 'money', min: 0 }, payment_mode: 'string', sum_insured: 'string', nominee: 'string', nominee_share: 'string', medical_notes: 'text', members: 'json' });
+    const d = pick(b, { insurer: 'string', plan: 'string', policy_no: { type: 'string', required: true }, cover_type: 'string', start_date: 'date', end_date: 'date', premium: { type: 'money', min: 0 }, payment_mode: 'string', sum_insured: 'string', nominee: 'string', nominee_share: 'string', medical_notes: 'text', premium_due_date: 'date', premium_paid_at: 'date', premium_status: 'string', insurer_contact_name: 'string', insurer_contact_phone: 'string', insurer_email: 'email', members: 'json' });
+    if (d.premium_status && !['pending','paid','not_applicable'].includes(d.premium_status)) throw new BadRequestException('Premium status must be pending, paid or not applicable');
     if (typeof d.members === 'string') { try { d.members = JSON.parse(d.members); } catch { d.members = []; } }
     const p = await this.upsertPolicy(eid, { ...d, policy_no: d.policy_no.trim().toUpperCase() }, (Array.isArray(d.members) ? d.members : []).map((m: any) => ({ name: String(m.name ?? ''), relation: relation(m.relation), dob: dateOf(m.date_of_birth), aadhaar: null, medical: m.medical_note ?? null })).filter((m: any) => m.name));
     await this.audit.log(u, 'upsert', 'insurance_policies', p); return { id: p };
@@ -148,13 +149,16 @@ export class PeopleController implements OnModuleInit, OnModuleDestroy {
     return { policy_id: p.id, policy_no: p.policy_no, file_id: f.id };
   }
   private async upsertPolicy(eid: number, d: any, members: any[]) {
-    const r = await this.db.one(`INSERT INTO insurance_policies(employee_id, insurer, plan, policy_no, cover_type, start_date, end_date, premium, payment_mode, sum_insured, nominee, nominee_share, medical_notes, source_pdf)
-      VALUES ($1,COALESCE($2,'Care Health Insurance'),$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+    const r = await this.db.one(`INSERT INTO insurance_policies(employee_id, insurer, plan, policy_no, cover_type, start_date, end_date, premium, payment_mode, sum_insured, nominee, nominee_share, medical_notes, source_pdf, premium_due_date, premium_paid_at, premium_status, insurer_contact_name, insurer_contact_phone, insurer_email)
+      VALUES ($1,COALESCE($2,'Care Health Insurance'),$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,COALESCE($17,'pending'),$18,$19,$20)
       ON CONFLICT (policy_no) DO UPDATE SET employee_id=EXCLUDED.employee_id, insurer=EXCLUDED.insurer, plan=COALESCE(EXCLUDED.plan, insurance_policies.plan), cover_type=COALESCE(EXCLUDED.cover_type, insurance_policies.cover_type),
         start_date=COALESCE(EXCLUDED.start_date, insurance_policies.start_date), end_date=COALESCE(EXCLUDED.end_date, insurance_policies.end_date), premium=COALESCE(EXCLUDED.premium, insurance_policies.premium),
         payment_mode=COALESCE(EXCLUDED.payment_mode, insurance_policies.payment_mode), sum_insured=COALESCE(EXCLUDED.sum_insured, insurance_policies.sum_insured), nominee=COALESCE(EXCLUDED.nominee, insurance_policies.nominee),
-        nominee_share=COALESCE(EXCLUDED.nominee_share, insurance_policies.nominee_share), medical_notes=COALESCE(EXCLUDED.medical_notes, insurance_policies.medical_notes), source_pdf=COALESCE(EXCLUDED.source_pdf, insurance_policies.source_pdf), updated_at=now()
-      RETURNING id`, [eid, d.insurer ?? null, d.plan ?? null, d.policy_no, d.cover_type ?? null, d.start_date ?? null, d.end_date ?? null, d.premium ?? null, d.payment_mode ?? null, d.sum_insured ?? null, d.nominee ?? null, d.nominee_share ?? null, d.medical_notes ?? null, d.source_pdf ?? null]);
+        nominee_share=COALESCE(EXCLUDED.nominee_share, insurance_policies.nominee_share), medical_notes=COALESCE(EXCLUDED.medical_notes, insurance_policies.medical_notes), source_pdf=COALESCE(EXCLUDED.source_pdf, insurance_policies.source_pdf),
+        premium_due_date=COALESCE(EXCLUDED.premium_due_date, insurance_policies.premium_due_date), premium_paid_at=COALESCE(EXCLUDED.premium_paid_at, insurance_policies.premium_paid_at),
+        premium_status=COALESCE(EXCLUDED.premium_status, insurance_policies.premium_status), insurer_contact_name=COALESCE(EXCLUDED.insurer_contact_name, insurance_policies.insurer_contact_name),
+        insurer_contact_phone=COALESCE(EXCLUDED.insurer_contact_phone, insurance_policies.insurer_contact_phone), insurer_email=COALESCE(EXCLUDED.insurer_email, insurance_policies.insurer_email), updated_at=now()
+      RETURNING id`, [eid, d.insurer ?? null, d.plan ?? null, d.policy_no, d.cover_type ?? null, d.start_date ?? null, d.end_date ?? null, d.premium ?? null, d.payment_mode ?? null, d.sum_insured ?? null, d.nominee ?? null, d.nominee_share ?? null, d.medical_notes ?? null, d.source_pdf ?? null, d.premium_due_date ?? null, d.premium_paid_at ?? null, d.premium_status ?? null, d.insurer_contact_name ?? null, d.insurer_contact_phone ?? null, d.insurer_email ?? null]);
     if (members.length) {
       await this.db.q('DELETE FROM insurance_members WHERE policy_id=$1', [r.id]);
       for (const m of members) await this.db.q('INSERT INTO insurance_members(policy_id, name, relation, date_of_birth, medical_note) VALUES ($1,$2,$3,$4,$5)', [r.id, title(m.name), m.relation, m.dob, m.medical && !/^none/i.test(m.medical) ? m.medical : null]);
@@ -290,6 +294,7 @@ export class PeopleController implements OnModuleInit, OnModuleDestroy {
 
   @Perm('employees.read') @Get('insurance') async all() {
     return this.db.q(`SELECT p.id, p.employee_id, e.first_name || ' ' || COALESCE(e.last_name,'') employee, e.employee_code, p.insurer, p.plan, p.policy_no, p.cover_type, p.start_date, p.end_date, p.premium, p.sum_insured, p.file_id,
+        p.premium_due_date, p.premium_paid_at, p.premium_status, p.insurer_contact_name, p.insurer_contact_phone, p.insurer_email,
         (SELECT count(*)::int FROM insurance_members m WHERE m.policy_id=p.id) members FROM insurance_policies p JOIN employees e ON e.id=p.employee_id ORDER BY p.end_date NULLS LAST`);
   }
   @Perm('employees.read') @Get('insurance/missing') async missing() {
