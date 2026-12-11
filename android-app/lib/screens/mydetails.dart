@@ -64,7 +64,7 @@ class _MDState extends State<MyDetailsPage> {
         leading: Icon(r['status'] == 'approved' ? Icons.check_circle : r['status'] == 'rejected' ? Icons.cancel : Icons.hourglass_top,
           color: r['status'] == 'approved' ? Colors.green : r['status'] == 'rejected' ? Colors.red : Brand.orange),
         title: Text(List.from(r['changed_fields'] ?? []).join(', '), style: const TextStyle(fontWeight: FontWeight.w700)),
-        subtitle: Text('${r['reason'] ?? ''} · ${r['submitted_at'] ?? ''}${r['decision_comment'] != null ? '\\n${r['decision_comment']}' : ''}'),
+        subtitle: Text('${r['reason'] ?? ''} · ${r['submitted_at'] ?? ''}${r['decision_comment'] != null ? '\n${r['decision_comment']}' : ''}'),
         trailing: chip('${r['status']}'),
       )),
     ])),

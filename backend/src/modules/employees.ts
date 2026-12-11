@@ -155,8 +155,18 @@ export class EmployeesController {
     const eid = requireEmployee(u); const e = await this.db.one('SELECT * FROM employees WHERE id=$1', [eid]);
     const allowed = (e.self_editable_fields as string[]).filter(f => SELF_ALLOWED.includes(f));
     const schema: Schema = {}; for (const f of allowed) schema[f] = f === 'photo_file_id' ? 'uuid' : f === 'email' ? 'email' : f === 'date_of_birth' ? 'date' : 'string';
-    if (Object.keys(b ?? {}).some(k => SELF_APPROVAL_FIELDS.includes(k))) throw new BadRequestException('Bank, identity, date of birth and address changes must be submitted through profile change approval.');
-    const data = pick(b, schema, true); if (!Object.keys(data).length) throw new BadRequestException('No editable fields supplied');
+    // Bank / ID / DOB / address need HR approval. Forms often send every field back unchanged (masked IDs too): those are ignored, only real changes are refused.
+    b = { ...(b ?? {}) }; const changedCtl: string[] = []; const hadCtl = SELF_APPROVAL_FIELDS.some(k => k in b);
+    const ymdOf = (x: any) => x instanceof Date ? `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}` : String(x ?? '').slice(0, 10);
+    for (const k of SELF_APPROVAL_FIELDS) {
+      if (!(k in b)) continue;
+      const v = String(b[k] ?? '').trim(); const sens = SELF_SENSITIVE.includes(k);
+      const cur = sens ? (decrypt(e[`${k}_enc`]) ?? '') : k === 'date_of_birth' ? (e[k] ? ymdOf(e[k]) : '') : String(e[k] ?? '');
+      const same = v === cur.trim() || (sens && cur && v === mask(cur)) || (k === 'date_of_birth' && v.slice(0, 10) === cur) || (sens && k !== 'bank_account' && v.replace(/\s/g, '').toUpperCase() === cur.replace(/\s/g, '').toUpperCase());
+      if (!same) changedCtl.push(k); delete b[k];
+    }
+    if (changedCtl.length) throw new BadRequestException(`Bank, ID, date of birth and address changes need HR approval – send them with a reason as a profile change request (${changedCtl.join(', ')}).`);
+    const data = pick(b, schema, true); if (!Object.keys(data).length) { if (hadCtl) return { ok: true, updated: [] }; throw new BadRequestException('No editable fields supplied'); }
     if (data.ifsc && !/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(data.ifsc)) throw new BadRequestException('IFSC looks wrong (example: SBIN0001234)');
     if (data.pan && !/^[A-Za-z]{5}\d{4}[A-Za-z]$/.test(data.pan)) throw new BadRequestException('PAN looks wrong (example: ABCDE1234F)');
     if (data.aadhaar && !/^\d{12}$/.test(String(data.aadhaar).replace(/\s/g, ''))) throw new BadRequestException('Aadhaar must be 12 digits');

@@ -78,7 +78,8 @@ test('policy defaults match the Shree Deshik Infra policy and are editable only 
 
 // ------------------------------------------------------------------ application rules
 test('notice periods, emergency exception, holidays & weekly offs excluded, unique request IDs', async () => {
-  const tomorrow = addDays(today, 1);
+  // a working day less than 2 days away (today, or the next working day when today is a weekly off / holiday)
+  const tomorrow = await workDay(ids.sunita, today);
   fails(await api('sunita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.CL, from_date: tomorrow, reason: 'Personal' }), 400, 'CL needs 2 days notice');
   const em = ok(await api('sunita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.CL, from_date: tomorrow, reason: 'Fever at home', is_emergency: true }), 'emergency CL allowed');
   assert.match(em.request_no, /^LV-\d{4}-\d{6}$/); assert.equal(em.status, 'pending');

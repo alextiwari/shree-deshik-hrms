@@ -80,6 +80,9 @@ test('employee creation and editing (auto ID, login, salary authorization, audit
   ok(await api('ravi', 'PATCH', '/me/profile', { phone: '9899999999' }));
   assert.equal((await api('ravi', 'PATCH', '/me/profile', { monthly_salary: 1 })).status, 400, 'self-service cannot touch non-editable fields');
   assert.equal((await api('ravi', 'PATCH', '/me/profile', { bank_account: '111122223333' })).status, 400, 'sensitive profile fields cannot bypass approval');
+  { const me = ok(await api('ravi', 'GET', '/me/profile')); const back = {}; for (const f of me.self_editable_fields.filter(f => f !== 'photo_file_id')) back[f] = me[f] ?? '';
+    ok(await api('ravi', 'PATCH', '/me/profile', back), 'web form sends every field back unchanged (masked IDs too) – saved without an approval');
+    assert.equal((await api('ravi', 'PATCH', '/me/profile', { ...back, address: 'New address 12' })).status, 400, 'a real address change still needs approval'); }
   assert.equal((await api('ravi', 'POST', '/me/profile-change-requests', { pan: 'ABCDE12', reason: 'Invalid PAN' })).status, 400, 'invalid PAN is rejected');
   assert.equal((await api('ravi', 'POST', '/me/profile-change-requests', { aadhaar: '12345', reason: 'Invalid Aadhaar' })).status, 400, 'invalid Aadhaar is rejected');
   const request = ok(await api('ravi', 'POST', '/me/profile-change-requests', { bank_account: '111122223333', ifsc: 'SBIN0001234', pan: 'abcde1234f', aadhaar: '1234 5678 9012', reason: 'Updated bank account and KYC' }));

@@ -177,3 +177,8 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - Brochure → Gemini reads project/amenities/variants/tower layout → preview → apply (creates units, tower plan). Brochure only (public material).
 - Letters (receipt/allotment/demand/NOC) /crm/letter; Tally XML export; site-visit QR (/visit public); mobile construction screen; monthly buyer site photos; material auto-request 9am; owner 7pm summary; Shree business numbers; admin TOTP 2-step; backups page (super_admin, read-only /backups mount).
 - Not done (need paid accounts): WhatsApp/SMS, payment gateway, e-sign, face match.
+
+## preview.74 — ChatGPT branches reviewed & merged
+- Merged feature/pending-erp-modules (profile change approval: migration 030, insurance premium tracking: 031, /insurance register) and security-ci-hardening (least-privilege CI, release needs tests, server installs only commits whose `test` check passed).
+- NOT merged: security/ci-hardening (duplicate of the above; strict `flutter analyze` breaks the Android build – 110 infos).
+- Fixes: PATCH me/profile ignores unchanged bank/ID/DOB/address values (forms send them back, masked IDs too) and refuses only real changes; /m web page sends real changes as a profile change request with a reason; Dart "\n" in request list; leave test made weekend-safe.
