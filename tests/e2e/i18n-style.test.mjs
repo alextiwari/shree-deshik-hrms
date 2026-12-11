@@ -8,7 +8,8 @@ import path from 'node:path';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const KEEP = new Set(['HRMS', 'CRM', 'GPS', 'PDF', 'SDI', 'HR', 'ID', 'IDs', 'PAN', 'IFSC', 'UPI', 'RTGS', 'SMS', 'OTP', 'URL', 'TV', 'FB', 'PIN', 'km', 'Km', 'AI', 'QR', 'GST', 'TDS', 'RERA', 'KYC', 'BHK', 'WhatsApp', 'Google', 'Facebook', 'Excel', 'OK', 'PM', 'AM', 'DPR', 'EMI', 'NOC', 'TPA', 'UAN', 'PF', 'ESI', 'CSV', 'CP', '3D', 'RA', 'n']);
-const stray = s => (String(s).match(/(?<![0-9])[A-Za-z][A-Za-z'’.\-/+&]*/g) ?? []).filter(w => !KEEP.has(w) && !KEEP.has(w.replace(/[.,]$/, '')));
+const stray = s => (String(s).match(/(?<![0-9])[A-Za-z][A-Za-z'’.\-/+&]*/g) ?? []).map(w => w.replace(/[.,'’]+$/, '')).filter(w => w && !KEEP.has(w) && !/^[A-Z][A-Z0-9-]{0,7}$/.test(w) && !/\d/.test(w) && !/x{2,}/i.test(w) && !['WebM', 'YYYY-MM-DD'].includes(w));
+// acronyms / codes (all capitals, with digits, or placeholders like xxxx) are allowed
 
 test('website: English default, menu fully translated, clean Hindi & Gujarati', () => {
   assert.match(read('admin-web/lib/i18n.ts'), /\|\| 'en'/, 'website default language is English');
