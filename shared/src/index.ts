@@ -13,7 +13,7 @@ export const PERMISSIONS = {
   'purchase.manage': 'Suppliers, purchase orders, bills & payments', 'visitors.manage': 'Reception: visitor entry & check-out', 'meetings.request': 'Request a meeting time with Sir', 'meetings.host': 'Receive meeting requests (Founder / Director)',
   'crm.leads.own': 'Sales CRM: own leads, follow-ups & site visits', 'crm.leads.all': 'Sales CRM: all leads, assign leads to staff', 'crm.telecall': 'Sales CRM: telecalling queue',
   'crm.inventory': 'Sales CRM: projects, units & price list (view)', 'crm.inventory.manage': 'Sales CRM: add units, change prices, hold / block units', 'crm.bookings': 'Sales CRM: bookings & buyer accounts', 'crm.receipts': 'Sales CRM: record buyer payments',
-  'crm.price.approve': 'Sales CRM: approve price-list changes (others can only request a change)',
+  'crm.price.approve': 'Sales CRM: approve price-list changes (others can only request a change)', 'crm.inventory.delete': 'Sales CRM: delete units in bulk & restore from the recycle bin (admin)',
   'loan.manage': 'Home loans: all loan files, assign agents, banks, disbursements, commission', 'loan.work': 'Home loans: work on loan files (internal loan team)', 'loan.view': 'Home loans: see loan files & reports (read only)',
   'loan.agent': 'Loan agent login: own assigned loan files, documents & daily report',
   'partner.portal': 'Channel partner login: own leads, inventory, bookings & commission', 'customer.portal': 'Customer login: own booking, payments, documents & construction updates',
@@ -27,7 +27,7 @@ export type Permission = keyof typeof PERMISSIONS;
 /** Portal rights belong only to outside logins (channel partners, buyers), never to staff roles. */
 export const PORTAL_PERMS = ['partner.portal', 'customer.portal', 'loan.agent', 'vendor.portal'];
 const all = (Object.keys(PERMISSIONS) as Permission[]).filter(p => !PORTAL_PERMS.includes(p));
-const OWNER_EXCLUDED: string[] = ['employees.write', 'roles.manage', 'settings.manage', 'salary.edit', 'org.manage', 'branding.manage', 'workflows.manage', 'policies.manage', 'audio.manage'];
+const OWNER_EXCLUDED: string[] = ['crm.inventory.delete', 'employees.write', 'roles.manage', 'settings.manage', 'salary.edit', 'org.manage', 'branding.manage', 'workflows.manage', 'policies.manage', 'audio.manage'];
 export const SYSTEM_ROLES: Record<string, { name: string; permissions: string[] }> = {
   super_admin: { name: 'Super Admin', permissions: ['*'] },
   /** Given by the Super Admin: every right (including editing other users' rights) except creating/changing Super Admins. */

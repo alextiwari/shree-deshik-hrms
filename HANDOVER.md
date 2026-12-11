@@ -161,3 +161,12 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - New roles: purchase_officer, site_engineer, vendor. New permissions: accounts.read/post/manage, construction.view/manage, sales.targets, vendor.portal.
 - Tests: tests/e2e/erp.test.mjs. Old date-fixed leave tests made date-independent.
 - Not done (needs accounts/providers from the owner): SMS / email / WhatsApp Business API notifications, OTP login; mobile-app screens for accounts/construction (website works on mobile + installable).
+
+## Inventory CRUD & bulk management (migration 028, `backend/src/modules/inventory.ts`, web /crm/units)
+- Same `crm_units` table and ids – the unit grid, site plan, bookings, loans, accounts keep working. Old endpoints kept (PATCH crm/units/:id now records history and also edits category / block / carpet / saleable with duplicate-number check).
+- Table: `GET crm/inventory/units` (filters, search, sort, server paging), `crm/inventory/unit-ids` (select all matching / by floor / by project), `crm/inventory/export` (xlsx).
+- Unit: `POST crm/projects/:id/units`, `POST crm/units/:id/duplicate`, `GET crm/units/:id/detail` (bookings, money, loan, price requests, history).
+- Bulk edit: `POST crm/inventory/bulk-edit` – dry_run preview (old → new per unit) then save in one transaction; price by %, fixed ₹, same price or ₹/sq ft with rounding; non-approvers create price requests; booked/sold status untouched.
+- Delete: `POST crm/inventory/delete` (preview, reason, permission `crm.inventory.delete` = Super Admin / Admin only) → `crm_units_bin` (whole row, same id); `GET crm/inventory/bin`, `POST crm/inventory/restore`. Units with any booking, loan file or defect are never deleted. Deleted numbers can't be re-added (restore instead).
+- History: `crm_unit_history` (old/new jsonb, reason, batch, user, time) for add / edit / bulk edit / import / duplicate / delete / restore / price request / booked / booking cancelled.
+- Import: `POST crm/inventory/import` (multi-project via Project column, validation with row numbers, preview, optional create projects for org.manage), > 200 rows run in background (`crm_import_jobs`, progress via `GET crm/import-jobs/:id`), one transaction for the whole file, error report `GET crm/import-jobs/:id/errors`. Template = samples/units (now with Project & Remarks).

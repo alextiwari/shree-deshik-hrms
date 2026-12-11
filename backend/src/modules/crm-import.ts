@@ -15,9 +15,9 @@ import { applyCharges } from './crm-charges';
  * with one demand "Pending as per Excel" due today – so Dues & demands and payment follow-ups work at once.
  * The real agreement value and past payments can be entered later.
  */
-const num = (v: any) => { const s = String(v ?? '').replace(/[,₹\s]/g, ''); const m = s.match(/^([\d.]+)(lacs?|lakhs?|l)?$/i); if (!m) return null; const n = Number(m[1]) * (m[2] ? 100000 : 1); return n > 0 ? Math.round(n * 100) / 100 : null; };
+export const num = (v: any) => { const s = String(v ?? '').replace(/[,₹\s]/g, ''); const m = s.match(/^([\d.]+)(lacs?|lakhs?|l)?$/i); if (!m) return null; const n = Number(m[1]) * (m[2] ? 100000 : 1); return n > 0 ? Math.round(n * 100) / 100 : null; };
 /** Files saved by some tools (openpyxl, Google Sheets) write cell comments with absolute paths that ExcelJS cannot read – drop the comments, keep all data. */
-async function cleanXlsx(buf: Buffer): Promise<Buffer> {
+export async function cleanXlsx(buf: Buffer): Promise<Buffer> {
   try {
     const z = await JSZip.loadAsync(buf); let changed = false;
     for (const name of Object.keys(z.files)) {
@@ -27,8 +27,8 @@ async function cleanXlsx(buf: Buffer): Promise<Buffer> {
     return changed ? Buffer.from(await z.generateAsync({ type: 'nodebuffer' })) : buf;
   } catch { return buf; }
 }
-const CAT = (t: string) => /shop/i.test(t) ? 'Shop' : /office/i.test(t) ? 'Office' : /row|villa/i.test(t) ? 'Row house' : /plot/i.test(t) ? 'Plot' : 'Flat';
-const CFG = (t: string) => { const m = String(t ?? '').match(/(\d)\s*bhk/i); return m ? `${m[1]} BHK` : /shop/i.test(t) ? 'Shop' : null; };
+export const CAT = (t: string) => /shop/i.test(t) ? 'Shop' : /office/i.test(t) ? 'Office' : /row|villa/i.test(t) ? 'Row house' : /plot/i.test(t) ? 'Plot' : 'Flat';
+export const CFG = (t: string) => { const m = String(t ?? '').match(/(\d)\s*bhk/i); return m ? `${m[1]} BHK` : /shop/i.test(t) ? 'Shop' : null; };
 
 @Controller()
 export class CrmBookingImportController {

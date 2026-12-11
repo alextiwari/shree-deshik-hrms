@@ -1,3 +1,4 @@
+import { diff, unitHist } from './inventory';
 import { waItems, waShare } from './crm-plan';
 import { applyCharges, costSheet } from './crm-charges';
 import { priceChange } from './crm-lib';
@@ -21,6 +22,7 @@ import { buildSchedule, ensureOutsideLogin, loginText } from './crm-lib';
  *  Visibility: crm.leads.all sees every lead; crm.leads.own sees only leads assigned to him / her.
  */
 export const LEAD_STATUSES = ['new', 'very_interested', 'warm', 'cold', 'in_followup', 'ready_to_visit', 'visit_done', 'negotiation', 'booked', 'lost'] as const;
+const pickUnitRow = (x: any) => Object.fromEntries(['label', 'category', 'config', 'block', 'floor', 'area_sqft', 'carpet_sqft', 'saleable_sqft', 'rate', 'facing', 'status', 'note'].map(k => [k, x?.[k] ?? null]));
 export const VISIT_STATUSES = ['scheduled', 'done_good', 'warm', 'cold', 'not_interested', 'cancelled'] as const;
 export const SOURCES = ['Facebook', 'Instagram', 'WhatsApp', 'Website', 'Google Ads', '99acres', 'MagicBricks', 'Housing.com', 'NoBroker', 'Square Yards', 'PropTiger', 'JustDial', 'Google My Business', 'YouTube', 'LinkedIn', 'Property expo', 'Newspaper', 'SMS', 'Email', 'Reference', 'Walk-in', 'Telecalling', 'Channel partner', 'Hoarding', 'Other'];
 const CALL_OUTCOMES = ['connected', 'interested', 'callback', 'not_reachable', 'not_interested', 'wrong_number'] as const;
@@ -507,19 +509,6 @@ export class CrmController {
     return this.db.q(`SELECT x.*, x.area_sqft::float, x.rate::float, b.id booking_id, b.buyer_name, ${NAME_SQL('h')} hold_by_name FROM crm_units x LEFT JOIN crm_bookings b ON b.unit_id=x.id AND b.status='active' LEFT JOIN users hu ON hu.id=x.hold_by LEFT JOIN employees he ON he.id=hu.employee_id
       WHERE x.project_id=$1 ORDER BY x.floor NULLS FIRST, length(x.label), x.label`, [idParam(id)]);
   }
-  /** Remove units entered by mistake. Only clean units go: never booked (not even a cancelled booking), no loan file, no site defect – those stay and are reported back (block them instead). */
-  @Perm('crm.inventory.manage') @Post('crm/projects/:id/units/delete') async deleteUnits(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
-    const pid = idParam(id); const d = pick(b, { unit_ids: 'int[]', all: 'bool', reason: { type: 'text', required: true } });
-    if (!d.all && !d.unit_ids?.length) throw new BadRequestException('Choose the units to delete');
-    const units = await this.db.q(`SELECT x.id, x.label, x.status, EXISTS (SELECT 1 FROM crm_bookings b WHERE b.unit_id=x.id) booked, EXISTS (SELECT 1 FROM loan_files f WHERE f.unit_id=x.id) loan,
-        EXISTS (SELECT 1 FROM con_issues i WHERE i.unit_id=x.id) issue FROM crm_units x WHERE x.project_id=$1 ${d.all ? '' : 'AND x.id = ANY($2::int[])'}`, d.all ? [pid] : [pid, d.unit_ids]);
-    if (!units.length) throw new BadRequestException('No such units in this project');
-    const ok = units.filter((x: any) => !x.booked && !x.loan && !x.issue && ['available', 'blocked', 'hold'].includes(x.status));
-    const kept = units.filter((x: any) => !ok.includes(x)).map((x: any) => ({ label: x.label, why: x.booked ? 'has a booking (even cancelled) – payments and history must stay' : x.loan ? 'has a home-loan file' : x.issue ? 'has a site defect record' : `status ${x.status}` }));
-    if (ok.length) await this.db.tx(async c => { await c.query('DELETE FROM crm_units WHERE id = ANY($1::int[])', [ok.map((x: any) => x.id)]);
-      await this.audit.log(u, 'crm.units.delete', 'projects', pid, { units: ok.map((x: any) => x.label) }, { reason: d.reason }, c); });
-    return { deleted: ok.length, deleted_labels: ok.map((x: any) => x.label), kept };
-  }
   /** Add many units at once: prefix + number range (e.g. "Plot " 1–51, or floors 1–5 × 8 flats = 101…508). */
   @Perm('crm.inventory.manage') @Post('crm/projects/:id/units/bulk') async bulk(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
     const pid = idParam(id); const d = pick(b, { prefix: { type: 'string', maxLen: 20 }, from: { type: 'int', required: true, min: 0, max: 9999 }, to: { type: 'int', required: true, min: 0, max: 9999 }, floors: { type: 'int', min: 1, max: 60 },
@@ -539,7 +528,9 @@ export class CrmController {
   @Perm('crm.inventory', 'crm.inventory.manage', 'crm.bookings') @Patch('crm/units/:id') async updUnit(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
     const x = await this.db.one('SELECT * FROM crm_units WHERE id=$1', [idParam(id)]); if (!x) throw new NotFoundException('Unit not found');
     const manage = can(u, 'crm.inventory.manage');
-    const d = pick(b, { status: { type: 'string', enum: UNIT_STATUSES }, label: 'string', config: 'string', area_sqft: { type: 'number', min: 0 }, rate: { type: 'money', min: 0 }, facing: 'string', floor: 'int', note: 'text', hold_hours: { type: 'int', min: 1, max: 168 } }, true);
+    const d = pick(b, { status: { type: 'string', enum: UNIT_STATUSES }, label: 'string', config: 'string', area_sqft: { type: 'number', min: 0 }, rate: { type: 'money', min: 0 }, facing: 'string', floor: 'int', note: 'text', hold_hours: { type: 'int', min: 1, max: 168 }, category: 'string', block: 'string', carpet_sqft: { type: 'number', min: 0 }, saleable_sqft: { type: 'number', min: 0 } }, true);
+    if (d.label !== undefined) { d.label = String(d.label).trim(); if (!d.label) throw new BadRequestException('Unit number is required'); if (await this.db.one('SELECT 1 FROM crm_units WHERE project_id=$1 AND lower(label)=lower($2) AND id<>$3', [x.project_id, d.label, x.id])) throw new BadRequestException(`Unit ${d.label} already exists in this project`); }
+    if (d.facing && !['East', 'West', 'North', 'South', 'North-East', 'North-West', 'South-East', 'South-West'].includes(d.facing)) throw new BadRequestException('Unknown facing');
     if (!manage && Object.keys(d).some(k => !['status', 'hold_hours', 'note'].includes(k))) throw new ForbiddenException('Only inventory managers can change unit details');
     if (d.status && ['booked', 'sold'].includes(d.status) && !(x.status === 'booked' && d.status === 'sold')) throw new BadRequestException('Use "Book" to book a unit');
     if (d.status === 'blocked' && !manage) throw new ForbiddenException('Only inventory managers can block a unit');
@@ -552,6 +543,7 @@ export class CrmController {
     const k = Object.keys(d);
     const r = (await this.db.q(`UPDATE crm_units SET ${k.map((y, i) => `"${y}"=$${i + 2}`).join(',')}${k.length ? ',' : ''} hold_until=CASE WHEN status='hold' THEN $${k.length + 2}::timestamptz ELSE NULL END, hold_by=CASE WHEN status='hold' THEN $${k.length + 3}::int ELSE NULL END, updated_at=now() WHERE id=$1 RETURNING *`,
       [x.id, ...k.map(y => d[y]), hold ?? x.hold_until, hold ? u.userId : x.hold_by]))[0];
+    const ch = diff(pickUnitRow(x), pickUnitRow(r)); if (Object.keys(ch).length || priceRequested) await unitHist(this.db.pool, [{ unit_id: x.id, project_id: x.project_id, label: x.label, action: priceRequested && !Object.keys(ch).length ? 'price_request' : 'update', old: Object.fromEntries(Object.entries(ch).map(([k, v]) => [k, v[0]])), new: { ...Object.fromEntries(Object.entries(ch).map(([k, v]) => [k, v[1]])), ...(priceRequested ? { requested_rate: b?.rate } : {}) }, reason: d.note ?? null, by: u.userId }]);
     await this.audit.log(u, 'crm.unit.update', 'crm_unit', x.id, d); return { ...r, price_requested: priceRequested };
   }
   /** Price changes waiting for approval. */
@@ -594,6 +586,7 @@ export class CrmController {
         VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8,(now() AT TIME ZONE 'Asia/Kolkata')::date),$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
         [d.lead_id ?? null, x.id, d.buyer_name, phone10(d.phone), d.email ?? null, price, d.discount ?? 0, d.booked_on ?? null, d.plan ?? 'Construction linked', u.userId, d.partner_id ?? null, d.loan_bank ?? null, d.loan_amount ?? null, d.loan_bank ? 'docs_pending' : null, d.note ?? null, u.userId])).rows[0];
       await c.query(`UPDATE crm_units SET status='booked', hold_until=NULL, hold_by=NULL, updated_at=now() WHERE id=$1`, [x.id]);
+      await unitHist(c, [{ unit_id: x.id, project_id: x.project_id, label: x.label, action: 'booked', old: { status: x.status }, new: { status: 'booked', buyer: d.buyer_name }, by: u.userId }]);
       if (d.lead_id) { await c.query(`UPDATE crm_leads SET status='booked', score=99, next_followup_at=NULL, last_activity_at=now() WHERE id=$1`, [d.lead_id]); await this.act(c, d.lead_id, 'booking', `Booked unit ${x.label} – ₹${(price - (d.discount ?? 0)).toLocaleString('en-IN')}`, u, { booking_id: bk.id }); }
       await buildSchedule(c, { ...bk, plan_id: d.plan_id ?? null, plan: d.plan_id ? null : (d.plan ?? 'Construction linked') }, x.project_id);
       await applyCharges(c, bk.id, Array.isArray(b?.optional_charge_ids) ? b.optional_charge_ids.map(Number).filter(Number.isInteger) : []);
@@ -641,6 +634,7 @@ export class CrmController {
     return this.db.tx(async c => {
       const bk = (await c.query(`UPDATE crm_bookings SET status='cancelled', note=COALESCE(note || ' · ','') || 'Cancelled: ' || $2 WHERE id=$1 AND status='active' RETURNING *`, [idParam(id), d.reason])).rows[0]; if (!bk) throw new NotFoundException('Active booking not found');
       await c.query(`UPDATE crm_units SET status='available', updated_at=now() WHERE id=$1`, [bk.unit_id]);
+      await unitHist(c, [{ unit_id: bk.unit_id, action: 'booking_cancelled', old: { status: 'booked', buyer: bk.buyer_name }, new: { status: 'available' }, reason: d.reason, by: u.userId }]);
       if (bk.lead_id) { await c.query(`UPDATE crm_leads SET status='negotiation', next_followup_at=now() + interval '1 day' WHERE id=$1`, [bk.lead_id]); await this.act(c, bk.lead_id, 'booking', `Booking cancelled – ${d.reason}`, u); }
       await this.audit.log(u, 'crm.booking.cancel', 'crm_booking', bk.id, d); return bk;
     });

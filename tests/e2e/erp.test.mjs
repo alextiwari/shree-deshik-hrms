@@ -148,14 +148,47 @@ test('sales targets & incentive, active-lead limit setting, partner commission f
   const x = await fetch(API + '/accounts/export/trial-balance', { headers: { Authorization: `Bearer ${T.admin}` } }); assert.equal(x.status, 200); assert.match(x.headers.get('content-type'), /spreadsheet/);
 });
 
-test('delete units entered by mistake: clean units go, booked units stay; staff without inventory rights blocked', async () => {
+test('inventory CRUD: add, duplicate, edit with history, bulk edit preview → save (price %), delete → recycle bin → restore, import with row errors', async () => {
   const p = ok(await api('admin', 'GET', '/crm/all-projects'))[0];
-  ok(await api('admin', 'POST', `/crm/projects/${p.id}/units/bulk`, { prefix: 'WRONG-', from: 1, to: 3 }));
-  const us = ok(await api('admin', 'GET', `/crm/projects/${p.id}/units`)); const wrong = us.filter(u => u.label.startsWith('WRONG-')); assert.equal(wrong.length, 3);
-  const booked = us.find(u => u.booking_id);
-  assert.equal((await api('admin', 'POST', `/crm/projects/${p.id}/units/delete`, { unit_ids: [wrong[0].id] })).status, 400, 'reason required');
-  assert.equal((await api('ravi', 'POST', `/crm/projects/${p.id}/units/delete`, { unit_ids: [wrong[0].id], reason: 'x' })).status, 403);
-  const r = ok(await api('admin', 'POST', `/crm/projects/${p.id}/units/delete`, { unit_ids: [...wrong.map(u => u.id), ...(booked ? [booked.id] : [])], reason: 'Wrong numbers uploaded' }));
-  assert.equal(r.deleted, 3); if (booked) assert.ok(r.kept.some(k => k.label === booked.label), 'booked unit kept');
-  assert.ok(!ok(await api('admin', 'GET', `/crm/projects/${p.id}/units`)).some(u => u.label.startsWith('WRONG-')));
+  const a = ok(await api('admin', 'POST', `/crm/projects/${p.id}/units`, { label: 'INV-1', category: 'Flat', config: '2 BHK', floor: 1, carpet_sqft: 600, saleable_sqft: 1000, rate: 3000000, facing: 'East' }));
+  assert.equal((await api('admin', 'POST', `/crm/projects/${p.id}/units`, { label: 'inv-1' })).status, 400, 'duplicate unit no. refused (any case)');
+  assert.equal((await api('admin', 'POST', `/crm/projects/${p.id}/units`, { label: 'INV-X', facing: 'Up' })).status, 400, 'bad facing refused');
+  const dup = ok(await api('admin', 'POST', `/crm/units/${a.id}/duplicate`, { label: 'INV-2' })); assert.equal(Number(dup.rate), 3000000); assert.equal(dup.config, '2 BHK');
+  ok(await api('admin', 'PATCH', `/crm/units/${a.id}`, { rate: 3100000, note: 'Corner unit' }));
+  const det = ok(await api('admin', 'GET', `/crm/units/${a.id}/detail`)); const h = det.history.find(x => x.action === 'update'); assert.equal(Number(h.old.rate), 3000000); assert.equal(Number(h.new.rate), 3100000);
+  // bulk edit: preview first, nothing saved
+  const pv = ok(await api('admin', 'POST', '/crm/inventory/bulk-edit', { unit_ids: [a.id, dup.id], set: { facing: 'North' }, price: { mode: 'pct', value: 10, round_to: 1000 } }));
+  assert.equal(pv.dry_run, true); assert.equal(pv.will_change, 2); assert.deepEqual(pv.rows.find(r => r.id === a.id).changes.rate, [3100000, 3410000]);
+  assert.equal(ok(await api('admin', 'GET', `/crm/units/${a.id}/detail`)).unit.facing, 'East', 'preview changes nothing');
+  const sv = ok(await api('admin', 'POST', '/crm/inventory/bulk-edit', { unit_ids: [a.id, dup.id], set: { facing: 'North' }, price: { mode: 'pct', value: 10, round_to: 1000 }, dry_run: false, reason: 'Rate revision Dec' })); assert.equal(sv.changed, 2);
+  const u2 = ok(await api('admin', 'GET', `/crm/units/${dup.id}/detail`)).unit; assert.equal(u2.facing, 'North'); assert.equal(u2.rate, 3300000);
+  assert.equal((await api('admin', 'POST', '/crm/inventory/bulk-edit', { unit_ids: [a.id], set: { status: 'sold' } })).status, 400, 'bulk edit cannot set sold');
+  // list / filters / paging
+  const ls = ok(await api('admin', 'GET', `/crm/inventory/units?project_id=${p.id}&q=INV-&size=1&page=2`)); assert.equal(ls.total, 2); assert.equal(ls.rows.length, 1);
+  // delete: preview, admin only, booked kept, recycle bin, restore
+  const units = ok(await api('admin', 'GET', `/crm/projects/${p.id}/units`)); const booked = units.find(x => x.booking_id);
+  const dp = ok(await api('admin', 'POST', '/crm/inventory/delete', { unit_ids: [a.id, dup.id, ...(booked ? [booked.id] : [])] })); assert.equal(dp.will_delete.length, 2); if (booked) assert.ok(dp.kept.some(k => k.id === booked.id));
+  assert.equal((await api('ravi', 'POST', '/crm/inventory/delete', { unit_ids: [a.id], reason: 'x', dry_run: false })).status, 403, 'only admin deletes');
+  assert.equal((await api('admin', 'POST', '/crm/inventory/delete', { unit_ids: [a.id], dry_run: false })).status, 400, 'reason required');
+  const dd = ok(await api('admin', 'POST', '/crm/inventory/delete', { unit_ids: [a.id, dup.id, ...(booked ? [booked.id] : [])], reason: 'Entered by mistake', dry_run: false })); assert.equal(dd.deleted, 2);
+  assert.ok(!ok(await api('admin', 'GET', `/crm/projects/${p.id}/units`)).some(x => x.id === a.id), 'gone from every list');
+  assert.equal((await api('admin', 'POST', `/crm/projects/${p.id}/units`, { label: 'INV-1' })).status, 400, 'deleted unit no. must be restored, not re-added');
+  const bin = ok(await api('admin', 'GET', `/crm/inventory/bin?project_id=${p.id}`)); assert.ok(bin.some(x => x.id === a.id));
+  const rs = ok(await api('admin', 'POST', '/crm/inventory/restore', { ids: [a.id] })); assert.equal(rs.restored, 1);
+  const back = ok(await api('admin', 'GET', `/crm/units/${a.id}/detail`)); assert.equal(back.unit.label, 'INV-1'); assert.equal(back.unit.note, 'Corner unit'); assert.ok(back.history.some(x => x.action === 'restore') && back.history.some(x => x.action === 'delete'));
+  // import: preview with row errors, then import good rows, new project only when allowed
+  const ExcelJS = (await import('exceljs')).default; const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Units');
+  ws.addRow(['PROJECT', 'UNIT NO.', 'TYPE', 'FLOOR', 'PRICE (₹)', 'FACING', 'STATUS']);
+  ws.addRow([p.name, 'INV-1', '2BHK', 1, 3500000, 'East', 'Available']); ws.addRow([p.name, 'INV-3', '3BHK', 'abc', 'xyz', 'Up', 'Available']); ws.addRow([p.name, 'INV-4', '3BHK', 2, 4000000, 'West', 'Hold']);
+  ws.addRow([p.name, 'INV-4', '3BHK', 2, 4000000, 'West', 'Hold']); ws.addRow(['Brand New Project ' + Date.now(), 'N-1', '2BHK', 0, 2000000, '', '']);
+  const buf = Buffer.from(await wb.xlsx.writeBuffer()); const fd = () => { const f = new FormData(); f.append('file', new Blob([buf]), 'units.xlsx'); return f; };
+  const prev = ok(await api('admin', 'POST', '/crm/inventory/import', fd()));
+  assert.equal(prev.will_update, 1); assert.equal(prev.will_add, 1); assert.equal(prev.errors, 3);
+  const bad = prev.rows.find(r => r.unit === 'INV-3'); assert.equal(bad.row, 3); assert.ok(bad.errors.some(e => /floor/.test(e)) && bad.errors.some(e => /price/.test(e)) && bad.errors.some(e => /facing/.test(e)));
+  assert.ok(prev.rows.find(r => r.row === 5).errors.some(e => /twice/.test(e))); assert.ok(prev.rows.find(r => r.row === 6).errors.some(e => /does not exist/.test(e)));
+  const f2 = fd(); f2.append('dry_run', 'false'); f2.append('create_projects', 'true'); const run = ok(await api('admin', 'POST', '/crm/inventory/import', f2));
+  assert.equal(run.job.status, 'done'); assert.equal(run.job.added, 2); assert.equal(run.job.updated, 1); assert.equal(run.job.errors.length, 2);
+  const er = await fetch(API + `/crm/import-jobs/${run.job_id}/errors`, { headers: { Authorization: `Bearer ${T.admin}` } }); assert.equal(er.status, 200);
+  assert.equal(ok(await api('admin', 'GET', `/crm/units/${a.id}/detail`)).unit.rate, 3500000, 'existing unit updated, not duplicated');
+  const x = await fetch(API + `/crm/inventory/export?project_id=${p.id}`, { headers: { Authorization: `Bearer ${T.admin}` } }); assert.equal(x.status, 200);
 });
