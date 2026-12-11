@@ -4,9 +4,9 @@ on:
   workflow_dispatch: {}
 permissions: { contents: write }
 jobs:
+  # If any test fails, no new app release is published and the server does not install this code (deployment/auto-update.sh)
   test:
     runs-on: ubuntu-24.04
-    continue-on-error: true
     services:
       postgres: { image: "postgres:17", env: { POSTGRES_USER: hrms, POSTGRES_PASSWORD: hrms, POSTGRES_DB: hrms }, ports: ["54329:5432"], options: "--health-cmd pg_isready --health-interval 5s --health-retries 10" }
     env: { DATABASE_URL: "postgres://hrms:hrms@127.0.0.1:54329/hrms", DEMO_PASSWORD: "CiDemoPass123", STORAGE_DIR: /tmp/sdi-storage, GEMINI_BASE: "http://127.0.0.1:54399" }
@@ -83,9 +83,9 @@ jobs:
         with: { name: android-apk-aab, path: dist-android/* }
 
   release:
-    needs: [windows, android]
+    needs: [test, windows, android]
     # Publish only from main, and only when the Android app built (so /releases/latest always has the APK)
-    if: ${{ always() && github.ref == 'refs/heads/main' && needs.android.result == 'success' }}
+    if: ${{ always() && github.ref == 'refs/heads/main' && needs.test.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4

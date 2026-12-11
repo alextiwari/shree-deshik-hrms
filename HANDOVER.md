@@ -27,6 +27,7 @@ npm workspaces monorepo. Node 20.
 1. Commit and push to **`main`** on GitHub `alextiwari/shree-deshik-hrms`.
 2. GitHub Actions (`.github/workflows/build.yml`) runs: unit tests → build → **all e2e tests against a real Postgres** → builds the Android APK (version `1.1.<run_number>`) → publishes a GitHub Release `v1.0.0-preview.<run_number>`.
    There is **no local Flutter** in most AI sandboxes: CI is the only Dart compile check. After pushing, check the run; if it fails, read the job log (`gh api repos/alextiwari/shree-deshik-hrms/actions/jobs/<id>/logs`, search for ` error •`) and fix.
+   **Tests are a gate:** if the `test` job fails, no GitHub Release (no new APK) is published, and the server will not install that commit (auto-update.sh checks the `test` check-run of the commit: fail → not installed, still running → waits / retries "Update now" every 5 min, GitHub unreachable → installs as before). So a red test = nothing reaches the company; fix it first.
 3. The server updates itself with `deployment/auto-update.sh`: every night at 02:15 and within 5 minutes when the Super Admin presses **Settings → Updates → Update now** on the website. It backs up, pulls `main`, rebuilds, health-checks, rolls back on failure, and downloads the newest APK so phones get the "Update" popup.
 4. Website version and app version are both shown as `v1.1.N` (Settings → Updates). They should match after an update.
 

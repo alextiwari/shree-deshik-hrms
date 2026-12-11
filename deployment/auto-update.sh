@@ -26,11 +26,33 @@ fi
 OLD=$(git -C $APP rev-parse HEAD)
 git -C $APP fetch -q origin main || { say "git fetch failed"; status failed "Could not reach GitHub"; exit 1; }
 NEW=$(git -C $APP rev-parse origin/main)
+
+# Only install code whose automatic tests passed on GitHub (job "test" in build.yml).
+#   pass / unknown (GitHub not reachable, no test run found) → update as before
+#   wait (tests still running) → skip now; an "Update now" request is kept and retried in 5 minutes
+#   fail → do not install; Settings → Updates shows why
+tests_state() {
+  local J; J=$(curl -4 -fsS --connect-timeout 15 "https://api.github.com/repos/$REPO/commits/$1/check-runs?check_name=test" 2>/dev/null) || { echo unknown; return; }
+  [ "$(echo "$J" | sed -n 's/.*"total_count": *\([0-9]*\).*/\1/p' | head -1)" = "0" ] && { echo unknown; return; }
+  local ST CO; ST=$(echo "$J" | grep -o '"status": *"[a-z_]*"' | head -1 | sed 's/.*"\([a-z_]*\)"$/\1/')
+  CO=$(echo "$J" | grep -o '"conclusion": *"[a-z_]*"' | head -1 | sed 's/.*"\([a-z_]*\)"$/\1/')
+  if [ -z "$ST" ]; then echo unknown; elif [ "$ST" != "completed" ]; then echo wait; elif [ "$CO" = "success" ]; then echo pass; else echo fail; fi
+}
+if [ "$OLD" != "$NEW" ] && [ "${1:-}" != "--force" ]; then
+  TS=$(tests_state "$NEW")
+  if [ "$TS" = "fail" ]; then
+    say "New code ${NEW:0:7} FAILED its tests on GitHub – not installed"; status failed "New code failed its automatic tests – not installed (website keeps the old version)"; NEW=$OLD
+  elif [ "$TS" = "wait" ]; then
+    say "Tests for ${NEW:0:7} still running – will try again"; status running "Waiting for automatic tests to finish"
+    [ "${1:-}" = "--if-asked" ] && dc exec -T api touch /data/storage/.update-now >/dev/null 2>&1
+    NEW=$OLD
+  else say "Tests for ${NEW:0:7}: $TS"; fi
+fi
 if [ "$OLD" != "$NEW" ] || [ "${1:-}" = "--force" ]; then
   say "Updating server ${OLD:0:7} → ${NEW:0:7}"
   status running "Backing up and updating"
   dc exec -T backup sh /backup.sh >>"$LOG" 2>&1 && say "Backup done" || say "WARNING: backup failed (continuing)"
-  git -C $APP merge -q --ff-only origin/main || { say "git merge failed"; status failed "Code update failed"; exit 1; }
+  git -C $APP merge -q --ff-only "$NEW" || { say "git merge failed"; status failed "Code update failed"; exit 1; }
   if dc up -d --build api >>"$LOG" 2>&1; then
     ok=0; for i in $(seq 1 40); do curl -fsS http://127.0.0.1:4000/api/health >/dev/null 2>&1 && { ok=1; break; }; sleep 3; done
   else ok=0; fi
@@ -49,7 +71,7 @@ else
 fi
 
 # ---- 2) Android app: newest GitHub release → https://<domain>/download/SDI-Employee.apk + app-version.json
-REL=$(curl -4 -fsS --retry 3 --connect-timeout 20 https://api.github.com/repos/$REPO/releases/latest) || { say "Could not read latest release"; status done "Server OK – app release not checked"; exit 0; }
+REL=$(curl -4 -fsS --retry 3 --connect-timeout 20 https://api.github.com/repos/$REPO/releases/latest) || { say "Could not read latest release"; [ "${TS:-}" = "fail" ] || [ "${TS:-}" = "wait" ] || status done "Server OK – app release not checked"; exit 0; }
 TAG=$(echo "$REL" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1); BUILD=${TAG##*.}
 PUB=$(echo "$REL" | sed -n 's/.*"published_at": *"\([^"]*\)".*/\1/p' | head -1)
 CUR=$(dc exec -T api sh -c 'cat /data/storage/public/app-version.json 2>/dev/null' | sed -n 's/.*"build": *\([0-9]*\).*/\1/p')
@@ -62,4 +84,4 @@ if [ -n "$BUILD" ] && [ "$BUILD" != "${CUR:-}" ]; then
     say "App build $BUILD published – phones will be offered the update"
   else say "App download failed – will retry next run"; fi
 fi
-status done "Up to date"
+[ "${TS:-}" = "fail" ] || [ "${TS:-}" = "wait" ] || status done "Up to date"
