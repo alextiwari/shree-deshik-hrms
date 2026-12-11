@@ -26,6 +26,34 @@ fi
 OLD=$(git -C $APP rev-parse HEAD)
 git -C $APP fetch -q origin main || { say "git fetch failed"; status failed "Could not reach GitHub"; exit 1; }
 NEW=$(git -C $APP rev-parse origin/main)
+
+# Install a new server commit only after its required GitHub Actions test check succeeds.
+# GitHub unavailable, missing check, queued/running check, or unreadable response = fail closed.
+tests_state() {
+  local J COUNT ST CO
+  J=$(curl -4 -fsS --connect-timeout 15 "https://api.github.com/repos/$REPO/commits/$1/check-runs?check_name=test" 2>/dev/null) || { echo wait; return; }
+  COUNT=$(echo "$J" | sed -n 's/.*"total_count": *\([0-9]*\).*/\1/p' | head -1)
+  [ -n "$COUNT" ] && [ "$COUNT" != "0" ] || { echo wait; return; }
+  ST=$(echo "$J" | grep -o '"status": *"[a-z_]*"' | head -1 | sed 's/.*"\([a-z_]*\)"$/\1/')
+  CO=$(echo "$J" | grep -o '"conclusion": *"[a-z_]*"' | head -1 | sed 's/.*"\([a-z_]*\)"$/\1/')
+  if [ "$ST" != "completed" ]; then echo wait
+  elif [ "$CO" = "success" ]; then echo pass
+  else echo fail
+  fi
+}
+if [ "$OLD" != "$NEW" ]; then
+  TS=$(tests_state "$NEW")
+  if [ "$TS" = "fail" ]; then
+    say "New code ${NEW:0:7} FAILED its tests on GitHub – not installed"
+    status failed "New code failed its automatic tests – not installed (website keeps the old version)"
+    NEW=$OLD
+  elif [ "$TS" = "wait" ]; then
+    say "Tests for ${NEW:0:7} unavailable or still running – will retry"
+    status running "Waiting for verified automatic tests"
+    [ "${1:-}" = "--if-asked" ] && dc exec -T api touch /data/storage/.update-now >/dev/null 2>&1
+    NEW=$OLD
+  fi
+fi
 if [ "$OLD" != "$NEW" ] || [ "${1:-}" = "--force" ]; then
   say "Updating server ${OLD:0:7} → ${NEW:0:7}"
   status running "Backing up and updating"
