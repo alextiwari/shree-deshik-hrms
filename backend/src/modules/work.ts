@@ -59,7 +59,7 @@ export class WorkController {
   async addDoc(@Param('id') id: string, @UploadedFile() file: any, @Body() b: any, @User() u: AuthUser) {
     const eid = idParam(id); const d = pick(b, { doc_type: { type: 'string', required: true }, expiry_date: 'date' });
     const f = await this.files.save(file, 'document', eid, u);
-    const r = (await this.db.q('INSERT INTO employee_documents(employee_id, doc_type, file_id, expiry_date, verified_by, verified_at) VALUES ($1,$2,$3,$4,$5,now()) RETURNING *', [eid, d.doc_type, f.id, d.expiry_date ?? null, u.userId]))[0];
+    const r = (await this.db.q('INSERT INTO employee_documents(employee_id, doc_type, file_id, expiry_date, verified_by, verified_at, status) VALUES ($1,$2,$3,$4,$5,now(),$6) RETURNING *', [eid, d.doc_type, f.id, d.expiry_date ?? null, u.userId, 'verified']))[0];
     await this.audit.log(u, 'create', 'employee_documents', r.id, null, { employee_id: eid, doc_type: d.doc_type }); return r;
   }
   @Get('employees/:id/documents') async docs(@Param('id') id: string, @User() u: AuthUser) {

@@ -224,3 +224,9 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - Backend `modules/birthdays.ts`: `GET /birthdays` (HR calendar, `employees.read`, never the birth year), `GET /birthdays/today` (everyone; others only when `announce` is on), `GET/PUT /settings/birthdays` (alert roles + announce; HR or Admin). Migration 035. The daily 9 AM job uses these settings. Profile photo is viewable by everyone on that person's birthday (files.ts).
 - Website: HR → Birthdays (`/birthdays/`), poster drawn on canvas in `lib/poster.ts` (5 styles × 5 messages × EN/HI/GU, download / share).
 - App: `screens/birthdays.dart` — colleague card once per day with a short chime (`assets/sounds/birthday.wav`), own card shows the photo, HR list + poster (save opens it for sharing).
+
+## Complete employee file (#37)
+- Backend `modules/employee-file.ts`: `GET employees/:id/file-status` (profile completeness + required documents, reasons), `GET employees/:id/file.pdf?action=preview|download|print` (HR only, 409 with reasons until ready, audit `employee_file_<action>`), `GET me/file-status`, `GET/PUT settings/employee-file` (required document kinds; default Aadhaar, PAN, bank passbook).
+- PDF = summary page (pdfkit, IDs masked) + verified originals merged with `pdf-lib` (PDF pages copied, images placed on A4), ordered Identity → Bank → Education → Experience → Joining → Insurance → Other.
+- HR uploads in the Documents tab are now saved as verified (they were left "pending" before).
+- Website: employee → "Employee file" tab. App: Documents screen shows required documents and their status.

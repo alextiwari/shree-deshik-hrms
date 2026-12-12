@@ -18,6 +18,23 @@ class L {
   }
   /// English text used across the screens → Hindi / Gujarati.
   static const Map<String, Map<String, String>> _e = {
+    // ---- #37 employee file
+    "Aadhaar card": {'hi': "आधार कार्ड", 'gu': "આધાર કાર્ડ"},
+    "PAN card": {'hi': "PAN कार्ड", 'gu': "PAN કાર્ડ"},
+    "Driving licence / Voter ID / Passport": {'hi': "ड्राइविंग लाइसेंस / वोटर ID / पासपोर्ट", 'gu': "ડ્રાઇવિંગ લાઇસન્સ / વોટર ID / પાસપોર્ટ"},
+    "Bank passbook / cancelled cheque": {'hi': "बैंक पासबुक / कैंसल चेक", 'gu': "બેંક પાસબુક / કૅન્સલ ચેક"},
+    "Education certificates": {'hi': "शिक्षा प्रमाणपत्र", 'gu': "શિક્ષણ પ્રમાણપત્ર"},
+    "Experience / relieving letters": {'hi': "अनुभव / रिलीविंग पत्र", 'gu': "અનુભવ / રિલીવિંગ પત્ર"},
+    "Resume / CV": {'hi': "बायोडाटा / CV", 'gu': "બાયોડેટા / CV"},
+    "Offer / appointment letter": {'hi': "ऑफ़र / नियुक्ति पत्र", 'gu': "ઑફર / નિમણૂક પત્ર"},
+    "Joining forms": {'hi': "जॉइनिंग फ़ॉर्म", 'gu': "જોડાવાના ફોર્મ"},
+    "Health insurance policy": {'hi': "स्वास्थ्य बीमा पॉलिसी", 'gu': "આરોગ્ય વીમા પૉલિસી"},
+    "Required documents": {'hi': "ज़रूरी दस्तावेज़", 'gu': "જરૂરી દસ્તાવેજો"},
+    "Profile": {'hi': "प्रोफ़ाइल", 'gu': "પ્રોફાઇલ"},
+    "Verified": {'hi': "जाँच हो गई", 'gu': "ચકાસાયું"},
+    "Waiting for verification": {'hi': "जाँच बाकी", 'gu': "ચકાસણી બાકી"},
+    "Rejected – upload again": {'hi': "अस्वीकार – दोबारा अपलोड करें", 'gu': "અસ્વીકાર – ફરી અપલોડ કરો"},
+    "Not uploaded": {'hi': "अपलोड नहीं हुआ", 'gu': "અપલોડ થયું નથી"},
     // ---- #40 birthdays
     "Birthday today": {'hi': "आज जन्मदिन है", 'gu': "આજે જન્મદિવસ છે"},
     "Do wish them today! 🎉": {'hi': "आज उन्हें शुभकामनाएँ ज़रूर दें! 🎉", 'gu': "આજે તેમને શુભેચ્છા જરૂર આપો! 🎉"},

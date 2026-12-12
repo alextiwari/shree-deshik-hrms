@@ -10,6 +10,7 @@ import { Badge, Modal, PageHead, Person, Tabs, ErrorBox, useLoad, useToast } fro
 import { get, post, patch, upload, download, fmtDate, inr, thisPeriod, fileUrl, apiBase, token } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
 import { FamilyInsurance, InsuranceImport } from '@/components/FamilyInsurance';
+import { EmployeeFile } from '@/components/EmployeeFile';
 
 const PROFILE: FieldDef[] = [
   { name: 'first_name', label: 'First name', required: true }, { name: 'last_name', label: 'Last name' }, { name: 'email', label: 'Email', type: 'email' }, { name: 'phone', label: 'Mobile' },
@@ -56,7 +57,7 @@ function Detail({ id, onClose, onSaved }: { id: number; onClose: () => void; onS
     if (!Object.keys(changed).length) return toast('No changes');
     try { const r = await patch(`/employees/${id}`, changed); setOrig({ ...orig, ...r }); setV({ ...v, ...r, salary_change_reason: '' }); toast('Employee updated'); onSaved(); } catch (e) { setErr(e); }
   };
-  const tabs: [string, string][] = [['profile', 'Profile'], ['org', 'Organisation'], ['work', 'Hours & Shift'], ...(can('salary.edit', 'payroll.run') ? [['salary', 'Salary'] as [string, string]] : []), ['bank', 'Bank & IDs'], ['family', 'Family & Insurance'], ['attendance', 'Attendance'], ['assets', 'Assets'], ['docs', 'Documents'], ['letters', 'Letters']];
+  const tabs: [string, string][] = [['profile', 'Profile'], ['org', 'Organisation'], ['work', 'Hours & Shift'], ...(can('salary.edit', 'payroll.run') ? [['salary', 'Salary'] as [string, string]] : []), ['bank', 'Bank & IDs'], ['family', 'Family & Insurance'], ['attendance', 'Attendance'], ['assets', 'Assets'], ['docs', 'Documents'], ['letters', 'Letters'], ...(can('hr.lifecycle', 'employees.write') ? [['file', 'Employee file'] as [string, string]] : [])];
   const editable = ['profile', 'org', 'work', 'salary', 'bank'].includes(tab) && can('employees.write');
   return <Modal size="xl" title={<span className="row"><Person name={`${v.first_name} ${v.last_name ?? ''}`} sub={`${v.employee_code} · ${v.designation ?? 'No designation'} · ${v.department ?? ''}`} /><Badge s={v.status} /></span>} onClose={onClose}
     footer={editable ? <><button className="btn" onClick={onClose}>Close</button><button className="btn primary" onClick={save}>Save changes</button></> : undefined}>
@@ -74,6 +75,7 @@ function Detail({ id, onClose, onSaved }: { id: number; onClose: () => void; onS
         { key: 'x', label: '', render: r => <div className="row" style={{ gap: 6 }}><a className="btn sm" href={fileUrl(r.file_id)} target="_blank" rel="noreferrer"><I.Eye size={13} />View</a>
           {r.status !== 'verified' && <button className="btn sm primary" onClick={async () => { await post(`/employees/${id}/documents/${r.id}/verify`, { status: 'verified' }); toast('Verified ✓'); docs.reload(); }}><I.Check size={13} />Verify</button>}
           {r.status !== 'rejected' && <button className="btn sm" onClick={async () => { const why = prompt('Reason (employee will see this)', 'Photo not clear – upload again'); if (why == null) return; await post(`/employees/${id}/documents/${r.id}/verify`, { status: 'rejected', remarks: why }); toast('Rejected'); docs.reload(); }}><I.X size={13} />Reject</button>}</div> }]} empty="No documents" /></>}
+    {tab === 'file' && <EmployeeFile id={id} />}
     {tab === 'family' && <FamilyInsurance id={id} canWrite={can('employees.write')} />}
     {tab === 'letters' && <><div className="note mb">Letters print on the company letterhead with this employee’s details. Signatory & address: Settings → Security.</div>
       <div className="grid g3">{([['offer', 'Offer letter', I.Mail], ['appointment', 'Appointment letter', I.FileSignature], ['salary', 'Salary certificate', I.IndianRupee], ['experience', 'Experience certificate', I.Award], ['relieving', 'Relieving letter', I.LogOut]] as [string, string, any][]).map(([k, l, Ico]) =>

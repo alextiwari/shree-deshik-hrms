@@ -19,28 +19,31 @@ const ITEMS: { key: string; en: string; hi: string; col?: string; enc?: boolean 
 ];
 const PENDING_MAP: Record<string, string> = { bank_account: 'bank', ifsc: 'bank', pan: 'pan', aadhaar: 'aadhaar', date_of_birth: 'date_of_birth', address: 'address' };
 
+/** Profile completeness for some employees (also used by the complete employee file, #37). */
+export async function profileCompleteness(db: Db, eids: number[]) {
+  if (!eids.length) return new Map<number, any>();
+  const emps = await db.q(`SELECT e.*, (SELECT count(*)::int FROM employee_family f WHERE f.employee_id=e.id) fam,
+      COALESCE((SELECT array_agg(DISTINCT x) FROM employee_profile_change_requests r, unnest(r.changed_fields) x WHERE r.employee_id=e.id AND r.status='pending'), '{}') pending
+    FROM employees e WHERE e.id = ANY($1)`, [eids]);
+  const out = new Map<number, any>();
+  for (const e of emps) {
+    const pend = new Set((e.pending as string[]).map(f => PENDING_MAP[f]).filter(Boolean));
+    const items = ITEMS.map(it => {
+      let done = it.key === 'family' ? e.fam > 0 : it.key === 'bank' ? !!e.bank_account_enc && !!e.ifsc : it.key === 'emergency_contact' ? !!e.emergency_contact_phone && !!e.emergency_contact_name : !!(e[it.col!] && String(e[it.col!]).trim());
+      const status = done ? 'done' : pend.has(it.key) ? 'pending' : 'missing';
+      return { key: it.key, en: it.en, hi: it.hi, status };
+    });
+    const percent = Math.round(100 * items.filter(i => i.status !== 'missing').length / items.length);
+    out.set(e.id, { percent, items, missing: items.filter(i => i.status === 'missing').map(i => i.key) });
+  }
+  return out;
+}
 @Controller()
 export class InsuranceSelfController {
   constructor(private db: Db, private audit: Audit, private notify: Notify) {}
 
-  private async completeness(eids: number[]) {
-    if (!eids.length) return new Map<number, any>();
-    const emps = await this.db.q(`SELECT e.*, (SELECT count(*)::int FROM employee_family f WHERE f.employee_id=e.id) fam,
-        COALESCE((SELECT array_agg(DISTINCT x) FROM employee_profile_change_requests r, unnest(r.changed_fields) x WHERE r.employee_id=e.id AND r.status='pending'), '{}') pending
-      FROM employees e WHERE e.id = ANY($1)`, [eids]);
-    const out = new Map<number, any>();
-    for (const e of emps) {
-      const pend = new Set((e.pending as string[]).map(f => PENDING_MAP[f]).filter(Boolean));
-      const items = ITEMS.map(it => {
-        let done = it.key === 'family' ? e.fam > 0 : it.key === 'bank' ? !!e.bank_account_enc && !!e.ifsc : it.key === 'emergency_contact' ? !!e.emergency_contact_phone && !!e.emergency_contact_name : !!(e[it.col!] && String(e[it.col!]).trim());
-        const status = done ? 'done' : pend.has(it.key) ? 'pending' : 'missing';
-        return { key: it.key, en: it.en, hi: it.hi, status };
-      });
-      const percent = Math.round(100 * items.filter(i => i.status !== 'missing').length / items.length);
-      out.set(e.id, { percent, items, missing: items.filter(i => i.status === 'missing').map(i => i.key) });
-    }
-    return out;
-  }
+  private completeness(eids: number[]) { return profileCompleteness(this.db, eids); }
+
 
   // ---------------- employee
   @Get('me/profile-completeness') async mine(@User() u: AuthUser) {

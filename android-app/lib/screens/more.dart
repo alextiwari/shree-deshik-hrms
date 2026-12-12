@@ -123,6 +123,7 @@ class _S extends State<MoreScreen> {
         const SizedBox(height: 8), OutlinedButton.icon(onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const MyInsurancePage())), icon: const Icon(Icons.health_and_safety), label: Text(L.t('Family & Insurance')))]); });
       case 'documents': return Loader<List>(load: () async => List.from(await Api.I.get('/me/documents')), builder: (c, d, reload) => ListView(padding: const EdgeInsets.all(8), children: [
         Padding(padding: EdgeInsets.all(8), child: Text(L.t('Aadhaar, PAN, bank passbook, certificates – photo या PDF upload करें। Admin check करके ✔ verify करेंगे।'), style: TextStyle(fontSize: 12.5))),
+        const RequiredDocsCard(),
         for (final x in d) ListTile(leading: Icon(x['status'] == 'verified' ? Icons.verified : x['status'] == 'rejected' ? Icons.cancel_outlined : Icons.hourglass_top, color: x['status'] == 'verified' ? Brand.ok : x['status'] == 'rejected' ? Brand.err : Brand.warn),
           title: Text(x['doc_type'].toString().replaceAll('_', ' ')), subtitle: Text('${x['original_name'] ?? ''}\n${x['status'] == 'verified' ? 'Verified ✓' : x['status'] == 'rejected' ? 'Rejected – ${x['remarks'] ?? 'upload again'}' : 'Waiting for verification'}'), isThreeLine: true),
         const SizedBox(height: 8),
@@ -171,4 +172,25 @@ class _S extends State<MoreScreen> {
       TextField(controller: km, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('Km travelled'))), TextField(controller: ach, decoration: InputDecoration(labelText: L.t('Achievement'), suffixIcon: MicButton(controller: ach))), const SizedBox(height: 10),
       FilledButton(onPressed: () async { try { await Api.I.post('/me/worklogs', {'log_date': ymd(DateTime.now()), 'activity_type': type, 'title': title.text, 'hours': double.tryParse(hours.text), 'km_travelled': double.tryParse(km.text), 'achievements': ach.text}..removeWhere((k, v) => v == null)); if (c.mounted) Navigator.pop(c); reload(); } catch (e) { toast(c, e.toString(), error: true); } }, child: Text(L.t('Save')))]))));
   }
+}
+
+
+/// #37 — which documents HR needs for the complete employee file, with their review status.
+class RequiredDocsCard extends StatelessWidget {
+  const RequiredDocsCard({super.key});
+  @override Widget build(BuildContext c) => FutureBuilder(future: Api.I.get('/me/file-status'), builder: (c, snap) {
+    if (!snap.hasData) return const SizedBox.shrink();
+    final d = Map<String, dynamic>.from(snap.data as Map); final req = List.from(d['required'] ?? []);
+    if (req.isEmpty) return const SizedBox.shrink();
+    Color col(String s) => s == 'verified' ? Brand.ok : s == 'pending' ? Brand.warn : s == 'rejected' ? Brand.err : Colors.grey;
+    String txt(String s) => L.t(s == 'verified' ? 'Verified' : s == 'pending' ? 'Waiting for verification' : s == 'rejected' ? 'Rejected – upload again' : 'Not uploaded');
+    return Card(margin: const EdgeInsets.fromLTRB(8, 0, 8, 8), child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('${L.t('Profile')} ${d['profile_percent']}% · ${L.t('Required documents')}', style: const TextStyle(fontWeight: FontWeight.w800)),
+      const SizedBox(height: 6),
+      for (final r in req) Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Row(children: [
+        Icon(r['status'] == 'verified' ? Icons.check_circle : Icons.radio_button_unchecked, size: 18, color: col('${r['status']}')), const SizedBox(width: 8),
+        Expanded(child: Text(L.t('${r['label']}'))), Text(txt('${r['status']}'), style: TextStyle(fontSize: 12, color: col('${r['status']}'))),
+      ])),
+    ])));
+  });
 }
