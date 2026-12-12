@@ -218,7 +218,8 @@ function MLogin() {
 }
 
 function App() {
-  const { me, loading } = useApp(); const [tab, setTab] = useState<Tab>('home'); const [sub, setSub] = useState<string | undefined>(); const [k, setK] = useState(0);
+  const { me, loading } = useApp(); const start = typeof window !== 'undefined' ? new URLSearchParams(location.search).get('tab') : null;
+  const [tab, setTab] = useState<Tab>(start === 'payslips' ? 'money' : 'home'); const [sub, setSub] = useState<string | undefined>(start === 'payslips' ? 'payslips' : undefined); const [k, setK] = useState(0);
   if (loading) return <div className="empty">Loading…</div>;
   if (!me) return <MLogin />;
   if (!me.employee) return <div className="phone"><div className="m-body" style={{ marginTop: 40 }}><div className="m-card">This login is not linked to an employee profile.</div></div></div>;

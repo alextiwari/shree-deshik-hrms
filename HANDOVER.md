@@ -253,3 +253,38 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - `loan.ts`: list shows partner, pending changes and unverified sanctions; a sanction entered or changed by someone needs `POST loan/apps/:id/verify-sanction` by another manager; Accounts (`payments.record`) can reconcile disbursements; buyers are told about re-upload requests and bank questions.
 - `loan-connect.ts`: change requests (ask / list / decide, not by the asker; each bank application changes alone), customer `GET customer/loans`, `POST customer/loans/docs/:id/upload`, `PATCH customer/loans/:id` (email, consent), partner `GET partner/loans` (limited: stage, banks count, sanctioned yes/no, agent), `GET loan/pipeline-report` (+ `format=xlsx`, 8 sheets).
 - Website: loan file → Approvals tab, home → waiting approvals, `/loan/pipeline/`, `/loan/start/` (one link; after login each person goes to own screen), customer portal → Home loan tab, partner portal → Home loans tab. App: `screens/loan_connect.dart` (customer loan screen with uploads, partner loans, agent "Ask for a change").
+
+## Old ideas batch A — #6 new-device alert, #8 ending-soon papers, #30 monthly rating
+- **#6** `auth.ts loginLog`: the first successful login from a device this account never used sends a 🔐 notification to the account owner and adds a `security_events` row of kind `new_device`. Phones are matched by `x-device-id`, browsers by their user agent with version numbers removed (so a browser update does not count as a new device). No alert on the account's first-ever login. It runs in the background after the login answer is sent.
+- **#8** `modules/alerts.ts`:
+  - `expiringItems()` gathers employee documents, health insurance, project documents, vehicle papers (`vehicles.insurance_until / puc_until / fitness_until / permit_until`, migration 040) and asset warranties.
+  - `GET /expiring` is filtered by permission. `ExpiryDaily` runs once a day after 09:00 IST and alerts at 30, 7 and 1 days before, and on the day: HR gets employee papers; org.manage / assets.manage get the rest.
+  - Endpoints: `GET /vehicles/papers` and `PUT /vehicles/:id/papers`. Web page `/expiring`.
+- **#30** `employee_ratings` (one per employee per month). Managers and department heads rate their own team (the `checklistScope` rules); HR / Admin rate everyone. Nobody rates himself, no future months, and 1–2 stars need a note.
+  - Endpoints: `GET /ratings`, `PUT /ratings`, `GET /me/ratings`, `GET /ratings/report` (Excel with `format=xlsx`).
+  - Web page `/ratings`. App `screens/ratings.dart`: the Admin tile and More → "My monthly rating".
+- Test: `tests/e2e/zzzz-alerts-ratings.test.mjs`.
+
+## Old ideas batch B — #10 WhatsApp payslip, #16 overtime approval, #18 incentives & bonus, #20 F&F, #22 PF/ESI/PT/TDS
+- Code: migration `041_payroll_extras.sql` and `modules/payroll-extras.ts`.
+- **#10** `GET /payroll/runs/:id/whatsapp` (locked runs only) and `POST /payroll/items/:id/whatsapp-sent` (`{undo}` clears it).
+  - The message is built in the browser and opens wa.me. It never contains the amount; it points to the app or `/m/?tab=payslips`, which needs a login.
+  - The locked-payroll trigger now allows changing only `wa_sent_at` / `wa_sent_by`.
+- **#16** Attendance has new columns: `ot_status` (approved / rejected; NULL = waiting), `ot_approved_minutes` and the decision fields.
+  - The setting `punch_out_reminder.overtime_needs_approval` is set to true by the migration, and older overtime is marked approved. It can be changed with `PUT /overtime/settings`.
+  - **Only payroll** applies the approval filter (`calc.evaluate(..., { otApproval: true })`). Stored `overtime_minutes` stays the real worked overtime.
+  - Endpoints: `GET /overtime`, `POST /overtime/decide` (team scope, not your own, a note is needed to reject, minutes can be partial, blocked once that month's payroll is final), `GET /me/overtime`.
+  - Admin manual entry and attendance edit accept `ot_reason`.
+- **#18 Incentives**
+  - Rules: `incentive_rules` (percent ≤ 20% or a fixed amount; earned on booking or when a % of the payment is received; optional project and dates). Nothing is pre-filled.
+  - `POST /incentives/scan` creates `incentive_entries` (once per rule per booking; cancelled bookings cancel pending entries).
+  - `POST /incentives/decide` needs payroll.approve and cannot be done for your own incentive. Approval creates a `payroll_adjustments` earning "Sales incentive" in the chosen unlocked month.
+- **#18 Bonus batches:** `bonus_batches` / `bonus_lines` (fixed amount or % of monthly salary; daily-wage staff count as 26 days). Flow: draft → submit → decide by someone other than the maker → adjustments.
+- **#20** `GET/PUT /exits/:id/fnf` and `GET /exits/:id/fnf.pdf`.
+  - The draft shows unpaid salary days (an estimate), leave encashment, reimbursements, a gratuity estimate (15/26 × basic × years, needs 5+ years, ceiling ₹20 lakh, basic % from the salary policy, default 50%) and advances.
+  - Saved lines are kept in `exit_requests.settlement.fnf_lines`. Settle now merges into `settlement` instead of replacing it.
+- **#22** `GET /payroll/runs/:id/statutory?kind=pf|esi|pt|tds`, as JSON, `format=xlsx` or `format=ecr` (PF ECR text, `#~#` separated).
+  - New employee fields: `uan` and `esic_ip`. EPS wage is capped at 15000; ER 3.67% = 12% − EPS.
+  - ESI employer share is 3.25%. TDS comes from deductions or adjustments labelled TDS. Each report says "check with CA".
+- Web pages: `/overtime`, `/incentives`, `/payroll-tools`; F&F panel inside HR → Exits; UAN / ESIC on the employee bank tab. App: `screens/overtime.dart`.
+- Test: `tests/e2e/zzzz-payroll-extras.test.mjs`.

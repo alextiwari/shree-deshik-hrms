@@ -38,7 +38,7 @@ const SALARY: FieldDef[] = [
   { name: 'monthly_salary', label: 'Monthly salary (₹)', type: 'number', showIf: v => (v.salary_basis ?? 'monthly') === 'monthly' }, { name: 'daily_rate', label: 'Daily rate (₹)', type: 'number', showIf: v => v.salary_basis === 'daily' }, { name: 'hourly_rate', label: 'Hourly rate (₹)', type: 'number', showIf: v => v.salary_basis === 'hourly' },
   { name: 'salary_policy_key', label: 'Salary policy key', hint: 'Blank = "default"' }, { name: 'salary_change_reason', label: 'Reason for salary change', required: true, full: true, hint: 'Mandatory & audited for any salary change' },
 ];
-const BANK: FieldDef[] = [{ name: 'bank_name', label: 'Bank name' }, { name: 'ifsc', label: 'IFSC' }, { name: 'bank_account', label: 'Account number', hint: 'Stored encrypted (AES-256-GCM)' }, { name: 'pan', label: 'PAN' }, { name: 'aadhaar', label: 'Aadhaar' }];
+const BANK: FieldDef[] = [{ name: 'bank_name', label: 'Bank name' }, { name: 'uan', label: 'PF UAN' }, { name: 'esic_ip', label: 'ESIC IP number' }, { name: 'ifsc', label: 'IFSC' }, { name: 'bank_account', label: 'Account number', hint: 'Stored encrypted (AES-256-GCM)' }, { name: 'pan', label: 'PAN' }, { name: 'aadhaar', label: 'Aadhaar' }];
 
 function Detail({ id, onClose, onSaved }: { id: number; onClose: () => void; onSaved: () => void }) {
   const { can } = useApp(); const toast = useToast();

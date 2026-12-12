@@ -375,23 +375,25 @@ export class AttendanceController implements OnModuleInit {
   }
 
   @Perm('attendance.manage') @Patch('attendance/:id') async edit(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
-    const d = pick(b, { punch_in_at: 'string', punch_out_at: 'string', duty_type: { type: 'string', enum: ['office', 'site', 'field', 'wfh'] }, reason: { type: 'text', required: true } });
+    const d = pick(b, { punch_in_at: 'string', punch_out_at: 'string', duty_type: { type: 'string', enum: ['office', 'site', 'field', 'wfh'] }, reason: { type: 'text', required: true }, ot_reason: { type: 'text', maxLen: 500 } });
     for (const k of ['punch_in_at', 'punch_out_at']) if (d[k] && isNaN(Date.parse(d[k]))) throw new BadRequestException(`${k} must be an ISO timestamp`);
     return this.db.tx(async c => {
       const before = (await c.query('SELECT * FROM attendance WHERE id=$1 FOR UPDATE', [idParam(id)])).rows[0]; if (!before) throw new NotFoundException();
       await this.assertNotLocked(before.work_date, c);
       const after = (await c.query(`UPDATE attendance SET punch_in_at=COALESCE($2,punch_in_at), punch_out_at=COALESCE($3,punch_out_at), duty_type=COALESCE($4,duty_type), source='admin', updated_at=now() WHERE id=$1 RETURNING *`, [before.id, d.punch_in_at ?? null, d.punch_out_at ?? null, d.duty_type ?? null])).rows[0];
       if (after.punch_in_at && after.punch_out_at && new Date(after.punch_out_at) <= new Date(after.punch_in_at)) throw new BadRequestException('Punch-out must be after punch-in');
+      if (d.ot_reason) await c.query('UPDATE attendance SET ot_reason=$2, ot_reason_at=now() WHERE id=$1', [after.id, d.ot_reason]);
       await this.recompute(after.id, c);
       await c.query(`INSERT INTO attendance_history(attendance_id, changed_by, change_type, before, after, reason) VALUES ($1,$2,'admin_edit',$3,$4,$5)`, [after.id, u.userId, JSON.stringify(before), JSON.stringify(after), d.reason]);
       await this.audit.log(u, 'update', 'attendance', after.id, before, after, c); return after;
     });
   }
   @Perm('attendance.manage') @Post('attendance/manual') async manual(@Body() b: any, @User() u: AuthUser) {
-    const d = pick(b, { employee_id: { type: 'int', required: true }, work_date: { type: 'date', required: true }, punch_in_at: { type: 'string', required: true }, punch_out_at: 'string', reason: { type: 'text', required: true } });
+    const d = pick(b, { employee_id: { type: 'int', required: true }, work_date: { type: 'date', required: true }, punch_in_at: { type: 'string', required: true }, punch_out_at: 'string', reason: { type: 'text', required: true }, ot_reason: { type: 'text', maxLen: 500 } });
     return this.db.tx(async c => {
       await this.assertNotLocked(d.work_date, c);
       const a = (await c.query(`INSERT INTO attendance(employee_id, work_date, punch_in_at, punch_out_at, source) VALUES ($1,$2,$3,$4,'admin') RETURNING *`, [d.employee_id, d.work_date, d.punch_in_at, d.punch_out_at ?? null])).rows[0];
+      if (d.ot_reason) await c.query('UPDATE attendance SET ot_reason=$2, ot_reason_at=now() WHERE id=$1', [a.id, d.ot_reason]); // reason for working late, as told by the employee
       await this.recompute(a.id, c);
       await c.query(`INSERT INTO attendance_history(attendance_id, changed_by, change_type, after, reason) VALUES ($1,$2,'admin_create',$3,$4)`, [a.id, u.userId, JSON.stringify(a), d.reason]);
       await this.audit.log(u, 'create', 'attendance', a.id, null, a, c); return a;

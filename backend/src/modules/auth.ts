@@ -52,6 +52,14 @@ export class AuthController {
   }
 
   private async loginLog(userId: number | null, ident: string | null, method: string, success: boolean, h: any, ip?: string) {
+    // #6: first successful login from a phone / browser this account never used → tell the person (only if the account has logged in before)
+    if (success && userId) { try { const d = deviceOf(h ?? {}); const key = d.id || (d.ua ? d.ua.replace(/[0-9._]+/g, '') : null); // browsers: ignore version numbers, so a browser update is not a "new device"
+      if (key) { const seen = await this.db.one(`SELECT count(*)::int n, count(*) FILTER (WHERE COALESCE(device_id, regexp_replace(user_agent, '[0-9._]+', '', 'g')) = $2)::int same FROM login_history WHERE user_id=$1 AND success`, [userId, key]);
+        if (seen && seen.n > 0 && seen.same === 0) {
+          const when = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 16).replace('T', ' ');
+          await this.notify.send([userId], '🔐 New device login', `Your account was opened on a new device: ${d.name || (d.ua ?? '').slice(0, 60) || 'unknown'} at ${when} IST. If this was not you, change your password now and tell Admin.`, 'security');
+          await this.db.q(`INSERT INTO security_events(user_id, kind, details) VALUES ($1,'new_device',$2)`, [userId, { device: d.name ?? null, ua: (d.ua ?? '').slice(0, 200) }]).catch(() => {});
+        } } } catch { /* never block a login */ } }
     try { const d = deviceOf(h ?? {}); const realIp = (h?.['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() || ip; await this.db.q(`INSERT INTO login_history(user_id, identifier, method, success, ip, device_id, device_name, app_build, user_agent) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [userId, ident, method, success, realIp ?? null, d.id, d.name, d.build, d.ua]); } catch { /* never block login */ }
   }
 

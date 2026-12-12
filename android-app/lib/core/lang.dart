@@ -18,6 +18,30 @@ class L {
   }
   /// English text used across the screens → Hindi / Gujarati.
   static const Map<String, Map<String, String>> _e = {
+    // ---- old ideas batch B (#16)
+    "Overtime": {'hi': "ओवरटाइम", 'gu': "ઓવરટાઇમ"},
+    "Approved": {'hi': "मंज़ूर", 'gu': "મંજૂર"},
+    "Not approved": {'hi': "मंज़ूर नहीं", 'gu': "મંજૂર નથી"},
+    "Waiting": {'hi': "इंतज़ार में", 'gu': "રાહમાં"},
+    "Salary final": {'hi': "वेतन फ़ाइनल", 'gu': "પગાર ફાઇનલ"},
+    "Not approve": {'hi': "मंज़ूर न करें", 'gu': "મંજૂર ન કરો"},
+    "Team – waiting": {'hi': "टीम – इंतज़ार में", 'gu': "ટીમ – રાહમાં"},
+    "My overtime": {'hi': "मेरा ओवरटाइम", 'gu': "મારો ઓવરટાઇમ"},
+    "No overtime yet.": {'hi': "अभी कोई ओवरटाइम नहीं।", 'gu': "હજી કોઈ ઓવરટાઇમ નથી."},
+    "Approval is switched off: overtime with a reason is paid.": {'hi': "मंज़ूरी बंद है: कारण वाला ओवरटाइम भुगतान होता है।", 'gu': "મંજૂરી બંધ છે: કારણવાળો ઓવરટાઇમ ચૂકવાય છે."},
+    "Nothing waiting.": {'hi': "कुछ भी इंतज़ार में नहीं।", 'gu': "કંઈ રાહમાં નથી."},
+    "Why not approved?": {'hi': "मंज़ूर क्यों नहीं?", 'gu': "મંજૂર કેમ નથી?"},
+    "The employee will see this": {'hi': "कर्मचारी यह देखेगा", 'gu': "કર્મચારી આ જોશે"},
+    // ---- old ideas batch A (#30)
+    "Monthly rating": {'hi': "मासिक रेटिंग", 'gu': "માસિક રેટિંગ"},
+    "Rate my team": {'hi': "मेरी टीम को रेटिंग दें", 'gu': "મારી ટીમને રેટિંગ આપો"},
+    "My ratings": {'hi': "मेरी रेटिंग", 'gu': "મારા રેટિંગ"},
+    "No rating yet.": {'hi': "अभी कोई रेटिंग नहीं।", 'gu': "હજી કોઈ રેટિંગ નથી."},
+    "No team members found.": {'hi': "टीम में कोई सदस्य नहीं मिला।", 'gu': "ટીમમાં કોઈ સભ્ય મળ્યા નથી."},
+    "Short note (needed for 1–2 stars)": {'hi': "छोटी टिप्पणी (1–2 स्टार के लिए ज़रूरी)", 'gu': "ટૂંકી નોંધ (1–2 સ્ટાર માટે જરૂરી)"},
+    "rated": {'hi': "को रेटिंग दी", 'gu': "ને રેટિંગ અપાયું"},
+    "Rate": {'hi': "रेटिंग दें", 'gu': "રેટિંગ આપો"},
+    "My monthly rating": {'hi': "मेरी मासिक रेटिंग", 'gu': "મારું માસિક રેટિંગ"},
     // ---- #42 loans
     "Ask for a change": {'hi': "बदलाव माँगें", 'gu': "ફેરફાર માંગો"},
     "Home loans of my customers": {'hi': "मेरे ग्राहकों के होम लोन", 'gu': "મારા ગ્રાહકોની હોમ લોન"},

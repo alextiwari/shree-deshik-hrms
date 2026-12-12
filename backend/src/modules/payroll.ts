@@ -72,7 +72,7 @@ export class PayrollController implements OnModuleInit {
   // ---------------- Payroll calculation (Module 8)
   async computeEmployee(empId: number, period: string, c: Q, override?: { salary?: any; attendance?: any }, runId?: number) {
     const days = daysOfPeriod(period); const start = days[0], end = days[days.length - 1];
-    const ev = await this.calc.evaluate(empId, start, end, c, override?.attendance);
+    const ev = await this.calc.evaluate(empId, start, end, c, override?.attendance, { otApproval: true });
     if (ev.configError) throw new BadRequestException(`${ev.employee.employee_code}: ${ev.configError}`);
     if (!ev.attendancePolicy) throw new BadRequestException(`No active attendance policy for ${ev.employee.employee_code}. Configure one in Salary Rules.`);
     const sal = override?.salary ?? await this.calc.policy('salary', ev.employee.salary_policy_key, end, c);

@@ -119,7 +119,7 @@ export class WorkController {
     const cl = await this.clearance(id);
     if (!cl.can_settle && !d.override_reason) throw new BadRequestException('Clearance incomplete (unreturned assets or pending claims). Provide override_reason to proceed.');
     await this.db.tx(async c => {
-      await c.query(`UPDATE exit_requests SET status='settled', settlement=$2, settled_by=$3, settled_at=now(), assets_cleared=$4, finance_cleared=true WHERE id=$1`, [cl.exit.id, d.settlement, u.userId, cl.unreturned_assets.length === 0]);
+      await c.query(`UPDATE exit_requests SET status='settled', settlement=COALESCE(settlement,'{}'::jsonb) || $2::jsonb, settled_by=$3, settled_at=now(), assets_cleared=$4, finance_cleared=true WHERE id=$1`, [cl.exit.id, d.settlement, u.userId, cl.unreturned_assets.length === 0]);
       // EL encashment posted to the leave ledger once (balance → 0); amount is included in the settlement record
       const enc = await this.leave.postEncashment(c, cl.exit.employee_id, 'exit', cl.exit.id, u, cl.exit.last_working_day);
       await c.query(`UPDATE exit_requests SET settlement = COALESCE(settlement,'{}'::jsonb) || jsonb_build_object('leave_encashment', $2::jsonb) WHERE id=$1`, [cl.exit.id, JSON.stringify({ days: enc.total_days, amount: enc.total_amount, per_day: enc.per_day, basis: enc.basis })]);

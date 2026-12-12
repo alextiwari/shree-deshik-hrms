@@ -21,7 +21,7 @@ const PROFILE: Schema = {
   company_id: 'int', department_id: 'int', designation_id: 'int', project_id: 'int', site_id: 'int', shift_id: 'int', reporting_manager_id: 'int', senior_id: 'int',
   attendance_policy_key: 'string', daily_hours: { type: 'number', min: 0.5, max: 24 }, weekly_hours: { type: 'number', min: 1, max: 168 }, monthly_hours: { type: 'number', min: 1, max: 744 },
   attendance_exempt: 'bool', selfie_mode: { type: 'string', enum: ['required', 'optional', 'off'] },
-  weekly_off_days: 'int[]', ifsc: 'string', bank_name: 'string', emergency_contact_name: 'string', emergency_contact_phone: 'string', photo_file_id: 'uuid', self_editable_fields: 'string[]',
+  weekly_off_days: 'int[]', ifsc: 'string', bank_name: 'string', emergency_contact_name: 'string', emergency_contact_phone: 'string', photo_file_id: 'uuid', self_editable_fields: 'string[]', uan: { type: 'string', maxLen: 20 }, esic_ip: { type: 'string', maxLen: 20 },
 };
 const SALARY: Schema = { monthly_salary: { type: 'money', min: 0 }, salary_basis: { type: 'string', enum: ['monthly', 'daily', 'hourly'] }, daily_rate: { type: 'money', min: 0 }, hourly_rate: { type: 'money', min: 0 }, salary_policy_key: 'string' };
 const SENSITIVE: Schema = { bank_account: 'string', pan: 'string', aadhaar: 'string' };

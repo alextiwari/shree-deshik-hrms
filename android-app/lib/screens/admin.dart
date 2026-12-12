@@ -7,6 +7,8 @@ import '../core/api.dart';
 import '../core/theme.dart';
 import 'birthdays.dart';
 import 'campaigns.dart';
+import 'ratings.dart';
+import 'overtime.dart';
 import 'common.dart';
 import 'tasks.dart';
 import 'owner.dart';
@@ -23,6 +25,8 @@ class _S extends State<AdminScreen> {
       if (can('attendance.read')) (Icons.groups_2_outlined, L.t('Today’s team'), Brand.ok, const TeamToday()),
       (Icons.supervisor_account_outlined, L.t('My Team'), Brand.navy2, const MyTeamPage()),
       (Icons.task_alt, L.t('Tasks'), Brand.orange, const TasksPage()),
+      if (can('approvals.act') || can('tasks.manage') || can('attendance.read')) (Icons.more_time, L.t('Overtime'), Brand.blue, const OvertimePage(team: true)),
+      if (can('tasks.manage') || can('approvals.act') || can('hr.lifecycle')) (Icons.star_outline, L.t('Monthly rating'), const Color(0xFFF5A623), const RatingsPage(team: true)),
       if (can('meetings.request') || can('meetings.host')) (Icons.event_available, L.t('Meetings'), Brand.blue, const MeetingsPage()),
       if (can('visitors.manage') || can('meetings.host')) (Icons.room_service_outlined, L.t('Reception'), const Color(0xFF7A3FB0), const ReceptionPage()),
       (Icons.construction, 'Site work', Brand.warn, const SiteWorkPage()),

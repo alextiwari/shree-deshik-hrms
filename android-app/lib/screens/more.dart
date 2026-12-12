@@ -18,6 +18,8 @@ import 'tasks.dart';
 import 'extras.dart';
 import 'permissions.dart';
 import 'mydetails.dart';
+import 'ratings.dart';
+import 'overtime.dart';
 import '../core/lang.dart';
 
 class MoreScreen extends StatefulWidget { final String? start; const MoreScreen({super.key, this.start}); @override State<MoreScreen> createState() => _S(); }
@@ -120,7 +122,9 @@ class _S extends State<MoreScreen> {
         for (final e in {'Employee ID': p['employee_code'], 'Designation': p['designation'], 'Department': p['department'], 'Site': p['site'], 'Manager': p['manager_name'], 'Shift': p['shift'], 'Joined': dmy(p['joining_date']), 'Mobile': p['phone'], 'Email': p['email'], 'Address': p['address'], 'Bank account': p['bank_account'], 'Aadhaar': p['aadhaar'], 'Date of birth': p['date_of_birth'] != null ? dmy(p['date_of_birth']) : null}.entries) ListTile(dense: true, title: Text(e.key), trailing: Text('${e.value ?? '—'}')),
         SwitchListTile(title: Text(L.t('Share location during work sessions')), subtitle: Text(L.t('Only between punch-in and punch-out. You can withdraw anytime.')), value: consent, onChanged: (v) async { await Api.I.post('/me/gps-consent', {'granted': v}); if (!v) await Tracker.I.stop(); reload(); }),
         FilledButton.icon(onPressed: () async { final r = await Navigator.push(c, MaterialPageRoute(builder: (_) => MyDetailsPage(profile: p))); if (r == true) reload(); }, icon: const Icon(Icons.edit), label: Text(L.t('Edit my details (mobile, email, bank, Aadhaar)'))),
-        const SizedBox(height: 8), OutlinedButton.icon(onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const MyInsurancePage())), icon: const Icon(Icons.health_and_safety), label: Text(L.t('Family & Insurance')))]); });
+        const SizedBox(height: 8), OutlinedButton.icon(onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const MyInsurancePage())), icon: const Icon(Icons.health_and_safety), label: Text(L.t('Family & Insurance'))),
+        const SizedBox(height: 8), OutlinedButton.icon(onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const RatingsPage())), icon: const Icon(Icons.star_outline), label: Text(L.t('My monthly rating'))),
+        const SizedBox(height: 8), OutlinedButton.icon(onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const OvertimePage())), icon: const Icon(Icons.more_time), label: Text(L.t('My overtime')))]); });
       case 'documents': return Loader<List>(load: () async => List.from(await Api.I.get('/me/documents')), builder: (c, d, reload) => ListView(padding: const EdgeInsets.all(8), children: [
         Padding(padding: EdgeInsets.all(8), child: Text(L.t('Aadhaar, PAN, bank passbook, certificates – photo या PDF upload करें। Admin check करके ✔ verify करेंगे।'), style: TextStyle(fontSize: 12.5))),
         const RequiredDocsCard(),

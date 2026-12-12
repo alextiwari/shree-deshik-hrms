@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import * as I from 'lucide-react';
+import { FnfPanel } from '@/components/PayrollExtras';
 import { AdminPage } from '@/components/AdminPage';
 import { ResourceTable } from '@/components/ResourcePage';
 import { DataTable } from '@/components/DataTable';
@@ -32,6 +33,7 @@ function HR() {
       {[['Company assets returned', cl.unreturned_assets.length === 0, cl.unreturned_assets.map((a: any) => `${a.name} (${a.asset_code})`).join(', ') || 'All returned'], ['No pending expense claims', cl.pending_claims === 0, `${cl.pending_claims} pending`], ['Reimbursement payable to employee', true, inr(cl.reimbursement_payable)], ['Advance / loan outstanding', true, inr(cl.advance_outstanding)], ['Leave balance (for encashment review)', true, cl.leave_balances.map((l: any) => `${l.name}: ${l.available}`).join(' · ')]].map(([l, ok, d]: any) =>
         <div key={l} className="kv"><span className="row">{ok ? <I.CheckCircle2 size={17} style={{ color: 'var(--c-success)' }} /> : <I.AlertTriangle size={17} style={{ color: 'var(--c-danger)' }} />}<span><b>{l}</b><div className="small muted">{d}</div></span></span></div>)}
       <div className="warn mt">{cl.note}</div>
+      <FnfPanel exitId={cl.exit.id} />
       {cl.exit.status !== 'settled' && <button className="btn primary mt" disabled={!cl.can_settle} onClick={async () => { await post(`/exits/${cl.exit.id}/settle`, { settlement: { reimbursement_payable: cl.reimbursement_payable, advance_outstanding: cl.advance_outstanding } }); toast('Full & final settled; login deactivated'); setCl(null); exits.reload(); }}>Mark full & final settled</button>}
     </Modal>}
   </>;

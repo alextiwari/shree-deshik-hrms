@@ -23,7 +23,7 @@ export class Calc {
   }
 
   /** Evaluate every day in [from, to] for one employee. */
-  async evaluate(employeeId: number, from: string, to: string, c: Q = this.db.pool, attOverride?: any) {
+  async evaluate(employeeId: number, from: string, to: string, c: Q = this.db.pool, attOverride?: any, opts?: { otApproval?: boolean }) {
     const { row, info, shift } = await this.employee(employeeId, c);
     const att = attOverride ?? await this.policy('attendance', row.attendance_policy_key, to, c);
     // Day runs from the FIRST punch-in to the LAST punch-out. Gaps between sessions are deducted only if the Super Admin turns that on.
@@ -33,7 +33,8 @@ export class Calc {
     const leaves = (await c.query(`SELECT * FROM leave_requests WHERE employee_id=$1 AND status='approved' AND from_date <= $3 AND to_date >= $2`, [employeeId, from, to])).rows;
     const dates: string[] = []; for (let d = new Date(from + 'T00:00:00Z'); d <= new Date(to + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) dates.push(d.toISOString().slice(0, 10));
     let configError: string | null = null; const todayIst = istDate();
-    const otNeedsReason = (await c.query(`SELECT value->>'overtime_needs_reason' v FROM system_settings WHERE key='punch_out_reminder'`)).rows[0]?.v !== 'false';
+    const otCfg = (await c.query(`SELECT value->>'overtime_needs_reason' v, value->>'overtime_needs_approval' a FROM system_settings WHERE key='punch_out_reminder'`)).rows[0];
+    const otNeedsReason = otCfg?.v !== 'false'; const otNeedsApproval = otCfg?.a === 'true' && !!opts?.otApproval; // only salary uses it; stored overtime stays the real worked overtime
     const mo = (await c.query(`SELECT value FROM system_settings WHERE key='missed_out'`)).rows[0]?.value ?? {}; const grace = Number(mo.grace_days ?? 2), afterGrace = String(mo.after_grace ?? 'half_day');
     const days: (DayResult & { attendance_id?: number; punch_in_at?: string; punch_out_at?: string; in_within_geofence?: boolean | null; duty_type?: string })[] = [];
     for (const date of dates) {
@@ -57,6 +58,11 @@ export class Calc {
       let r = evaluateDay({ date, policy: att.rules as AttendancePolicyRules, employee: info, shift, punch: p ? { punch_in_at: p.punch_in_at ? new Date(p.punch_in_at) : null, punch_out_at: p.punch_out_at ? new Date(p.punch_out_at) : null, gap_minutes: deductGap ? p.gap_minutes ?? 0 : 0 } : null, isHoliday, isWeeklyOff, leave, permissions: perms });
       // Overtime counts only when the employee gave a reason for staying after shift end (or HR approved it)
       if (otNeedsReason && p && !p.ot_reason && r.overtime_minutes > 0) r = { ...r, overtime_minutes: 0, notes: [...r.notes, 'Overtime not counted – no reason given'] };
+      // #16: only overtime approved by the manager / HR is paid (approved minutes may be less than worked)
+      else if (otNeedsApproval && p && r.overtime_minutes > 0) {
+        if (p.ot_status === 'approved') { if (p.ot_approved_minutes != null && p.ot_approved_minutes < r.overtime_minutes) r = { ...r, overtime_minutes: p.ot_approved_minutes, notes: [...r.notes, `Overtime approved: ${p.ot_approved_minutes} min`] }; }
+        else r = { ...r, overtime_minutes: 0, notes: [...r.notes, p.ot_status === 'rejected' ? 'Overtime not approved' : 'Overtime waiting for approval'] };
+      }
       // Punch-out missed and the real time not given within the grace days → counted as set by the admin (half day by default)
       if (p?.out_auto && p.out_missed === 'pending' && r.status !== 'holiday' && r.status !== 'weekly_off') {
         const age = Math.floor((new Date(todayIst + 'T00:00:00Z').getTime() - new Date(String(date) + 'T00:00:00Z').getTime()) / 864e5);
