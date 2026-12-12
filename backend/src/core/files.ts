@@ -7,9 +7,10 @@ import { config } from './config';
 import { AuthUser, can } from './auth';
 import { sniffAudio } from '@sdi/audio-studio';
 
-export type Purpose = 'receipt' | 'selfie' | 'audio' | 'logo' | 'favicon' | 'document' | 'payslip' | 'task' | 'asset_invoice' | 'resume' | 'photo' | 'material' | 'crm' | 'project' | 'loan' | 'construction' | 'accounts';
+export type Purpose = 'receipt' | 'selfie' | 'audio' | 'logo' | 'favicon' | 'document' | 'payslip' | 'task' | 'asset_invoice' | 'resume' | 'photo' | 'material' | 'crm' | 'project' | 'loan' | 'construction' | 'accounts' | 'marketing';
 const IMG = ['image/jpeg', 'image/png', 'image/webp'];
 const ALLOWED: Record<Purpose, string[]> = {
+  marketing: [...IMG, 'application/pdf'],
   receipt: [...IMG, 'application/pdf'], selfie: IMG, photo: IMG, audio: ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/webm'],
   logo: IMG, favicon: ['image/png', 'image/x-icon'], document: [...IMG, 'application/pdf'], payslip: ['application/pdf'],
   task: [...IMG, 'application/pdf'], asset_invoice: [...IMG, 'application/pdf'], resume: ['application/pdf'], material: [...IMG, 'application/pdf'], crm: [...IMG, 'application/pdf'], project: [...IMG, 'application/pdf'], loan: [...IMG, 'application/pdf'], construction: [...IMG, 'application/pdf'], accounts: [...IMG, 'application/pdf'],
@@ -70,6 +71,8 @@ export class Files {
         // home-loan documents (Aadhaar, PAN, salary slips …): only the loan team – an agent only for files assigned to him (below)
         loan: ['loan.manage', 'loan.work', 'loan.view'],
         construction: ['construction.view', 'construction.manage', 'purchase.manage', 'accounts.read'], accounts: ['accounts.read'],
+        // campaign photos (hoardings), field-check photos and marketing bills
+        marketing: ['crm.campaigns', 'crm.leads.all', 'payments.record', 'accounts.manage'],
       };
       let ok = own || (permByPurpose[f.purpose] ?? []).some(p => can(user, p)) || (f.uploaded_by != null && f.uploaded_by === user.userId && ['construction', 'accounts'].includes(f.purpose));
       // checklist photo: the employee's reporting manager / department head may see it

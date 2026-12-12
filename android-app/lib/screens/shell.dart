@@ -23,7 +23,7 @@ import '../core/theme.dart';
 class Shell extends StatefulWidget { const Shell({super.key}); @override State<Shell> createState() => ShellState(); }
 class ShellState extends State<Shell> with WidgetsBindingObserver {
   int i = 0; String? sub; List perms = []; String role = ''; bool meReady = false;
-  bool get showAdmin => perms.contains('*') || ['attendance.read', 'approvals.act', 'materials.read', 'employees.read', 'gps.view', 'visitors.manage', 'meetings.request'].any(perms.contains);
+  bool get showAdmin => perms.contains('*') || ['attendance.read', 'approvals.act', 'materials.read', 'employees.read', 'gps.view', 'visitors.manage', 'meetings.request', 'crm.campaigns'].any(perms.contains);
   bool get owner => ['founder', 'director'].contains(role);
   /// Sales CRM tab: anyone whose roles (main + extra) give sales / telecalling rights.
   bool get showCrm => perms.contains('*') || ['crm.leads.own', 'crm.leads.all', 'crm.telecall'].any(perms.contains);

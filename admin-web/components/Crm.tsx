@@ -5,6 +5,7 @@ import { DataTable } from '@/components/DataTable';
 import { Badge, ErrorBox, Modal, PageHead, Stat, Tabs, useLoad, useToast } from '@/components/ui';
 import { api, get, post, patch, put, upload, inr, fmtDate, fmtDT, apiBase, fileUrl } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
+import { SourceManager } from '@/components/Campaigns';
 import { SampleBtn } from '@/components/Sample';
 import { LoginShare, PartnerDetail, PostSales, StagesAndUpdates } from '@/components/Crm2';
 
@@ -69,6 +70,8 @@ export function LeadModal({ id, onClose, onChanged }: { id: number; onClose: () 
         <div className="kv"><span className="muted">Assigned to</span>{m.me.all ? <select value={l.owner_user_id ?? ''} onChange={e => run(() => patch(`/crm/leads/${id}`, { owner_user_id: Number(e.target.value) || null }), 'Lead re-assigned')}><option value="">—</option>{m.staff.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select> : <b>{l.owner_name ?? '—'}</b>}</div>
         {l.bookings?.map((b: any) => <div key={b.id} className="kv"><span className="muted">Booking #{b.id}</span><b>{b.project} · {b.unit} <St s={b.status === 'active' ? 'booked' : 'cancelled'} /></b></div>)}
       </div>
+      {!!l.touches?.length && <div className="card card-in"><h3 style={{ marginTop: 0 }}>Where this lead came from</h3>{l.campaign && <div className="small mb">Campaign: <b>{l.campaign.name}</b> <span className="muted">{l.campaign.code}</span></div>}
+        <div className="crm-tl">{l.touches.map((t: any) => <div key={t.id}><b>{fmtDT(t.at)}</b> · {t.source}{t.first ? ' · first enquiry' : ' · enquired again'}{t.campaign && <div className="small muted">{t.campaign}{t.placement ? ` · ${t.placement}` : ''}</div>}</div>)}</div></div>}
       <div className="card card-in"><h3 style={{ marginTop: 0 }}>History</h3><div className="crm-tl">{l.history.map((h: any) => <div key={h.id}><b>{fmtDT(h.at)}</b> · <span className="muted">{h.by_name ?? 'System'}</span><div>{h.text}</div></div>)}</div>
         <NoteBox onSave={t => run(() => post(`/crm/leads/${id}/note`, { text: t }), 'Note added')} /></div>
     </div>
@@ -496,6 +499,7 @@ export function CrmSources() {
   if (!s) return <><PageHead title="Lead sources" /><div className="empty">{S.error ? <ErrorBox e={S.error} /> : 'Loading…'}</div></>;
   const Copy = ({ t }: { t: string }) => <div className="crm-copy"><code>{t}</code><button className="btn sm" onClick={() => copy(t)}><I.Copy size={13} />Copy</button></div>;
   return <><PageHead title="Lead sources" sub="Leads come into the CRM by themselves, are given to a sales person (round-robin) and he gets a notification to call within 15 minutes." /><ErrorBox e={err} />
+    <SourceManager />
     <LeadChannels s={s} origin={origin} onSaved={(x: any) => S.setData(x)} />
     <div className="grid g4 mb">{(s.counts as any[]).slice(0, 8).map(c => <Stat key={c.source} icon={<I.Inbox size={18} />} label={c.source} value={c.n} sub={`${c.week} this week`} />)}</div>
     <div className="grid g2">

@@ -18,6 +18,30 @@ class L {
   }
   /// English text used across the screens → Hindi / Gujarati.
   static const Map<String, Map<String, String>> _e = {
+    // ---- #39 campaigns
+    "Marketing campaigns": {'hi': "मार्केटिंग अभियान", 'gu': "માર્કેટિંગ ઝુંબેશ"},
+    "Mine": {'hi': "मेरे", 'gu': "મારા"},
+    "No campaigns yet": {'hi': "अभी कोई अभियान नहीं", 'gu': "હજુ કોઈ ઝુંબેશ નથી"},
+    "placements": {'hi': "जगहें", 'gu': "જગ્યાઓ"},
+    "Spent": {'hi': "ख़र्च", 'gu': "ખર્ચ"},
+    "Hoardings / placements": {'hi': "होर्डिंग / जगहें", 'gu': "હોર્ડિંગ / જગ્યાઓ"},
+    "No hoardings or placements yet.": {'hi': "अभी कोई होर्डिंग या जगह नहीं।", 'gu': "હજુ કોઈ હોર્ડિંગ કે જગ્યા નથી."},
+    "Ends": {'hi': "ख़त्म", 'gu': "પૂરું"},
+    "days left": {'hi': "दिन बाकी", 'gu': "દિવસ બાકી"},
+    "Last check": {'hi': "आख़िरी जाँच", 'gu': "છેલ્લી તપાસ"},
+    "ok": {'hi': "ठीक", 'gu': "બરાબર"},
+    "damaged": {'hi': "ख़राब", 'gu': "ખરાબ"},
+    "missing": {'hi': "ग़ायब", 'gu': "ગુમ"},
+    "removed": {'hi': "हटाया", 'gu': "હટાવ્યું"},
+    "Field check": {'hi': "फ़ील्ड जाँच", 'gu': "ફીલ્ડ તપાસ"},
+    "Take again": {'hi': "फिर से लें", 'gu': "ફરી લો"},
+    "Finding location…": {'hi': "लोकेशन ढूँढ रहे हैं…", 'gu': "લોકેશન શોધી રહ્યા છીએ…"},
+    "Location not found": {'hi': "लोकेशन नहीं मिली", 'gu': "લોકેશન મળ્યું નથી"},
+    "Condition": {'hi': "हालत", 'gu': "સ્થિતિ"},
+    "Damaged": {'hi': "ख़राब", 'gu': "ખરાબ"},
+    "Missing": {'hi': "ग़ायब", 'gu': "ગુમ"},
+    "Removed": {'hi': "हटाया", 'gu': "હટાવ્યું"},
+    "Save check": {'hi': "जाँच सेव करें", 'gu': "તપાસ સેવ કરો"},
     // ---- #38 policies
     "Read": {'hi': "पढ़ लिया", 'gu': "વાંચ્યું"},
     "Version": {'hi': "संस्करण", 'gu': "આવૃત્તિ"},
