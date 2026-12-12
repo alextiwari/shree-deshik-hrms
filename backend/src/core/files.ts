@@ -99,6 +99,8 @@ export class Files {
     }
     const full = path.join(config.storageDir, f.stored_name);
     if (!full.startsWith(path.resolve(config.storageDir)) || !fs.existsSync(full)) throw new NotFoundException('File missing from storage');
+    // view / download history of buyer documents (#41)
+    if (f.purpose === 'crm' && user) await this.db.q(`INSERT INTO crm_doc_views(document_id, file_id, user_id) SELECT d.id, d.file_id, $2 FROM crm_documents d WHERE d.file_id=$1`, [id, user.userId]).catch(() => undefined);
     return { meta: f, path: full };
   }
 }

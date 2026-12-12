@@ -6,6 +6,7 @@ import { Badge, ErrorBox, Modal, PageHead, Stat, Tabs, useLoad, useToast } from 
 import { api, get, post, patch, put, upload, inr, fmtDate, fmtDT, apiBase, fileUrl } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
 import { SourceManager } from '@/components/Campaigns';
+import { BookingsHub, CustomerEdit, PossessionPanel } from '@/components/CrmCustomers';
 import { SampleBtn } from '@/components/Sample';
 import { LoginShare, PartnerDetail, PostSales, StagesAndUpdates } from '@/components/Crm2';
 
@@ -238,6 +239,8 @@ export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: 
       : <button className="btn primary mt" onClick={() => setR({ paid_on: new Date().toISOString().slice(0, 10), amount: bal > 0 ? bal : '', mode: 'RTGS' })}><I.Plus size={14} />Record payment</button>)}
     {b.status === 'cancelled' && m?.me.receipts && <Refunds id={id} received={b.received} />}
     <PostSales booking={b} onChanged={B.reload} />
+    <CustomerEdit id={id} onSaved={() => { B.reload(); onChanged?.(); }} />
+    <PossessionPanel id={id} onChanged={B.reload} />
     <div className="row wrap mt" style={{ gap: 6 }}><span className="small muted">Letters (PDF):</span>{[['receipt', 'Last receipt'], ['allotment', 'Allotment letter'], ['demand', 'Demand letter'], ['noc', 'NOC for bank']].map(([k, l]) => <a key={k} className="btn sm" href={`/crm/letter/?kind=${k}&id=${id}`} target="_blank" rel="noreferrer"><I.FileText size={13} />{l}</a>)}</div>
     <div className="row mt"><button className="btn" onClick={() => window.print()}><I.Printer size={14} />Print</button>{m?.me.all && b.status === 'active' && <button className="btn right" style={{ color: 'var(--c-danger)' }} onClick={async () => { const why = prompt('Reason for cancelling this booking?'); if (!why) return; try { await post(`/crm/bookings/${id}/cancel`, { reason: why }); toast('Booking cancelled – unit is free again'); onChanged?.(); onClose(); } catch (e) { setErr(e); } }}>Cancel booking</button>}</div>
   </Modal>;
@@ -436,18 +439,7 @@ function BookingImport({ onClose, onDone }: { onClose: () => void; onDone: () =>
   </Modal>;
 }
 
-export function CrmBookings() {
-  const B = useLoad<any[]>('/crm/bookings'); const [id, setId] = useState<number | null>(null); const rows = B.data ?? [];
-  const net = rows.reduce((s, b) => s + b.net, 0), rec = rows.reduce((s, b) => s + b.received, 0);
-  const [imp, setImp] = useState(false); const { can } = useApp(); const canImp = can("crm.bookings");
-  return <><PageHead title="Bookings & buyers" sub="Every buyer's price, payments and balance. Accounts records payments; the sales person sees his own buyers.">{canImp && <button className="btn" onClick={() => setImp(true)}><I.FileSpreadsheet size={15} />Import from Excel</button>}</PageHead>
-    {imp && <BookingImport onClose={() => setImp(false)} onDone={() => { setImp(false); B.reload(); }} />}
-    <div className="grid g3 mb"><Stat icon={<I.BadgeCheck size={18} />} label="Active bookings" value={rows.length} /><Stat icon={<I.IndianRupee size={18} />} label="Sale value" value={cr(net)} color="#E4773C" /><Stat icon={<I.Wallet size={18} />} label="Received" value={cr(rec)} sub={`Balance ${cr(net - rec)}`} color="var(--c-success)" /></div>
-    <div className="card"><DataTable rows={B.data} loading={B.loading} exportName="bookings" onRow={r => setId(r.id)} cols={[{ key: 'id', label: '#', num: true }, { key: 'buyer_name', label: 'Buyer', render: r => <div><b>{r.buyer_name}</b><div className="small muted">{r.phone}</div></div> }, { key: 'project', label: 'Unit', render: r => `${r.project} · ${r.unit}` },
-      { key: 'booked_on', label: 'Booked', render: r => fmtDate(r.booked_on) }, { key: 'net', label: 'Net price', num: true, render: r => r.price_pending_only ? <span title="Imported from Excel – this is only the pending amount. Enter the real agreement value.">{cr(r.net)} <Badge c="b-amber">pending only</Badge></span> : cr(r.net) }, { key: 'received', label: 'Received', num: true, render: r => cr(r.received) },
-      { key: 'bal', label: 'Balance', num: true, render: r => <b style={{ color: r.net - r.received > 0 ? 'var(--c-warning)' : 'var(--c-success)' }}>{cr(r.net - r.received)}</b> }, { key: 'owner_name', label: 'Sales person' }, { key: 'loan_bank', label: 'Loan', render: r => r.loan_bank ? `${r.loan_bank} · ${(r.loan_status ?? '').replace('_', ' ')}` : '—' }]} /></div>
-    {id && <BookingModal id={id} onClose={() => setId(null)} onChanged={B.reload} />}</>;
-}
+export function CrmBookings() { return <BookingsHub BookingModal={BookingModal} BookingImport={BookingImport} />; }
 
 export function CrmPartners() {
   const P = useLoad<any[]>('/crm/partners'); const { can } = useApp(); const toast = useToast(); const [n, setN] = useState<any>(null); const [err, setErr] = useState<any>(null); const [sel, setSel] = useState<any>(null);

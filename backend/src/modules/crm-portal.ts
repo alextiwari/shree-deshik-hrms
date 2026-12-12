@@ -1,4 +1,5 @@
 import { clientWishes } from './crm-clients';
+import { possessionDaily } from './crm-customers';
 import { costSheet } from './crm-charges';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Param, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -33,6 +34,7 @@ export class CrmDaily implements OnModuleInit, OnModuleDestroy {
     await this.db.q(`INSERT INTO system_settings(key, value) VALUES ('job_crm_daily', $1) ON CONFLICT (key) DO UPDATE SET value=$1`, [{ day }]);
     await this.run();
     await clientWishes(this.db, this.notify).catch(e => this.log.warn(String(e)));
+    await possessionDaily(this.db, this.notify).catch(e => this.log.warn(String(e)));
   }
   /** Raise "days" instalments that fall due today and remind late payers (1, 7, 15, 30 … days late). Returns counts (used by tests). */
   async run() {

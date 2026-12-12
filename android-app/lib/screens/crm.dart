@@ -8,6 +8,7 @@ import '../core/lang.dart';
 import '../core/theme.dart';
 import '../core/session.dart';
 import 'common.dart';
+import 'bookings.dart';
 
 /// Sales CRM in the app (shown only to people with a sales / telecaller role):
 /// dashboard like the office CRM, leads, follow-ups, "Add New Site Visit", site visits, inventory (Plot / Row House / Apartment / Farm-Land / Commercial), telecalling, bookings.
@@ -487,15 +488,7 @@ Future<bool?> bookSheet(BuildContext context, Map u, Map p, Map? lead) async {
 /* ======================================================================== bookings */
 class BookingsPage extends StatelessWidget {
   const BookingsPage({super.key});
-  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('Bookings'))), body: Loader<List>(load: () async => List.from(await Api.I.get('/crm/bookings')), builder: (c, list, reload) => list.isEmpty ? ListView(children: [const SizedBox(height: 80), Center(child: Text(L.t('No More Data Available !')))]) : ListView(padding: const EdgeInsets.all(10), children: [
-    for (final b in list) Builder(builder: (_) { final bal = (b['net'] as num) - (b['received'] as num); return Card(margin: const EdgeInsets.only(bottom: 10), child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [Expanded(child: Text('${b['buyer_name']}'.toUpperCase(), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800))), Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: (bal > 0 ? Brand.warn : Brand.ok).withValues(alpha: .14), borderRadius: BorderRadius.circular(8)), child: Text(bal > 0 ? '${L.t('Balance')} ${crs(bal)}' : L.t('Clear'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: bal > 0 ? Brand.warn : Brand.ok)))]),
-      Text('${b['project']} · ${b['unit']} · ${dmy(b['booked_on'])}'), const SizedBox(height: 6),
-      ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(minHeight: 7, value: (b['net'] as num) > 0 ? ((b['received'] as num) / (b['net'] as num)).clamp(0, 1).toDouble() : 0, color: Brand.ok)),
-      const SizedBox(height: 4), Text('${L.t('Received')} ${crs(b['received'])} / ${crs(b['net'])}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-      Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => callNo('${b['phone']}'), icon: const Icon(Icons.call, size: 18), label: Text('${b['phone']}'))),
-    ]))); }),
-  ])));
+  @override Widget build(BuildContext c) => const BookingsDashPage();
 }
 
 /* ======================================================================== telecalling */

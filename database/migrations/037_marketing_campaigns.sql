@@ -56,4 +56,4 @@ INSERT INTO crm_lead_touches(lead_id, source, first, at) SELECT l.id, l.source, 
 
 -- marketing role and right
 INSERT INTO roles(key, name, permissions, is_system) VALUES ('marketing', 'Marketing', ARRAY['crm.campaigns','crm.leads.own','crm.inventory','meetings.request'], true) ON CONFLICT (key) DO NOTHING;
-UPDATE roles SET permissions = array_append(permissions, 'crm.campaigns') WHERE key='sales_manager' AND NOT ('crm.campaigns' = ANY(permissions));
+UPDATE roles SET permissions = array_append(permissions, 'crm.campaigns') WHERE key='sales_manager' AND cardinality(permissions) > 0 AND NOT ('crm.campaigns' = ANY(permissions)); -- empty = filled from the code on start
