@@ -5,6 +5,7 @@ import '../core/lang.dart';
 import '../core/theme.dart';
 import 'common.dart';
 import 'bookings.dart';
+import 'loan_connect.dart';
 import 'crm.dart';
 import 'login.dart';
 
@@ -77,6 +78,8 @@ class _PartnerS extends State<PartnerApp> {
       const SizedBox(height: 8),
       Row(children: [Expanded(child: _stat('My customers', '${m['leads']['total']}', Brand.blue, Icons.groups_outlined)), Expanded(child: _stat('Bookings', '${m['bookings']}', Brand.ok, Icons.verified_outlined))]),
       Row(children: [Expanded(child: _stat('Commission earned', crs(m['earned']), Brand.orange, Icons.currency_rupee)), Expanded(child: _stat('Due to you', crs(m['due']), const Color(0xFF7C3AED), Icons.account_balance_wallet_outlined))]),
+      Card(child: ListTile(leading: const Icon(Icons.account_balance_outlined, color: Brand.blue), title: Text(L.t('Home loans of my customers'), style: const TextStyle(fontWeight: FontWeight.w800)), trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const PartnerLoansPage())))),
       _notes(List.from(r[1])),
     ]))]); });
   Widget leads(BuildContext c) => Loader<List>(key: ValueKey('l$k'), load: () async => List.from(await Api.I.get('/partner/leads')), builder: (c, list, reload) => list.isEmpty ? ListView(children: [const SizedBox(height: 90), Center(child: Text(L.t('No customers yet – press + to submit one')))]) : ListView(padding: const EdgeInsets.fromLTRB(10, 10, 10, 90), children: [
@@ -140,6 +143,8 @@ class _CustS extends State<CustomerApp> {
       Card(child: ListTile(leading: const Icon(Icons.support_agent, color: Brand.orange), title: Text('${L.t('Your sales contact')}: ${b['sales_person'] ?? '—'}'), subtitle: Text('${b['sales_phone'] ?? ''}'), trailing: b['sales_phone'] == null ? null : SizedBox(width: 44, child: IconButton(icon: const Icon(Icons.call, color: Brand.blue), onPressed: () => launchUrl(Uri.parse('tel:${b['sales_phone']}')))))),
       Card(child: ListTile(leading: const Icon(Icons.key_outlined, color: Brand.orange), title: Text(L.t('Possession & handover'), style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text(L.t('Checklist, keys, report a problem')), trailing: const Icon(Icons.chevron_right),
         onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => BuyerPossessionPage(bookingId: b['id'] as int))))),
+      Card(child: ListTile(leading: const Icon(Icons.account_balance_outlined, color: Brand.blue), title: Text(L.t('Home loan'), style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text(L.t('Loan status, documents to upload, bank questions')), trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const CustomerLoanPage())))),
       OutlinedButton.icon(onPressed: () => ask(c, b), icon: const Icon(Icons.help_outline), label: Text(L.t('Ask / request'))),
       if ((b['requests'] as List).isNotEmpty) ...[Section(L.t('My requests')), for (final q in b['requests']) Card(child: ListTile(title: Text('${q['subject']}'), subtitle: Text('${q['message']}${q['reply'] != null ? '\n↳ ${q['reply']}' : ''}'), trailing: SizedBox(width: 80, child: Align(alignment: Alignment.centerRight, child: _pill(L.t('${q['status']}'), q['status'] == 'open' ? Brand.warn : Brand.ok)))))],
       _notes(List.from(r[1])),

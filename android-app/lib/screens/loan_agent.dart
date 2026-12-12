@@ -9,6 +9,7 @@ import '../core/location.dart';
 import '../core/theme.dart';
 import 'common.dart';
 import 'login.dart';
+import 'loan_connect.dart';
 
 /// Home-loan agent app: own files only – documents (photo / PDF upload), stage, bank queries, and the daily report (cannot be changed afterwards).
 const _act = {'customer_visit': 'Customer visit', 'phone_call': 'Phone call', 'bank_visit': 'Bank visit', 'document_collection': 'Document collection', 'bank_follow_up': 'Bank follow-up', 'office_work': 'Office work', 'no_activity': 'No activity (reason)'};
@@ -75,7 +76,8 @@ class _LoanFileS extends State<LoanFilePage> {
             Text('${a['bank']} · ${a['status']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)), Text('${a['app_no'] ?? ''}  ${L.t('Applied')} ${inr(a['applied_amount'])}${a['sanctioned_amount'] != null ? ' · ${L.t('Sanctioned')} ${inr(a['sanctioned_amount'])}' : ''}'),
             for (final q in a['queries']) Text('❓ ${q['query']}${q['resolution'] != null ? '\n   ↳ ${q['resolution']}' : ''}'),
             Row(children: [TextButton(onPressed: () async { final t = await ask(c, L.t('Bank query')); if (t == null) return; try { await Api.I.post('/loan/apps/${a['id']}/queries', {'query': t}); reload(); } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } }, child: Text(L.t('Add query'))),
-              for (final q in (a['queries'] as List).where((q) => q['resolved_on'] == null)) TextButton(onPressed: () async { final t = await ask(c, L.t('How was it resolved?')); if (t == null) return; try { await Api.I.patch('/loan/queries/${q['id']}', {'resolution': t}); reload(); } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } }, child: Text(L.t('Resolve query')))])]))),
+              for (final q in (a['queries'] as List).where((q) => q['resolved_on'] == null)) TextButton(onPressed: () async { final t = await ask(c, L.t('How was it resolved?')); if (t == null) return; try { await Api.I.patch('/loan/queries/${q['id']}', {'resolution': t}); reload(); } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } }, child: Text(L.t('Resolve query'))),
+              TextButton(onPressed: () => askLoanChange(c, Map.from(f), Map.from(a), reload), child: Text(L.t('Ask for a change')))])]))),
           OutlinedButton.icon(onPressed: () async { final b = await ask(c, L.t('Bank name')); if (b == null) return; final no = await ask(c, L.t('Application no. (optional)'), optional: true); try { await Api.I.post('/loan/files/${f['id']}/apps', {'bank': b, if (no != null && no.isNotEmpty) 'app_no': no}); reload(); } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } }, icon: const Icon(Icons.add), label: Text(L.t('Bank application')))]),
         ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 90), children: [
           Text('${L.t('Now')}: ${'${f['stage_label']}'}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)), const SizedBox(height: 8),

@@ -37,6 +37,10 @@ const DOC_ST = ['not_received', 'received', 'uploaded', 'under_verification', 'a
 const DONE_DOC = ['approved', 'na'];
 const today = `(now() AT TIME ZONE 'Asia/Kolkata')::date`;
 const r2 = (n: number) => Math.round(n * 100) / 100;
+/** Buyer logins (by mobile) of a loan file – for notices only, never for access. */
+export async function customersOf(db: Db, fileId: number): Promise<number[]> {
+  return (await db.q(`SELECT u.id FROM loan_files lf JOIN users u ON u.login_phone=right(regexp_replace(lf.phone,'\\D','','g'),10) JOIN roles r ON r.id=u.role_id WHERE lf.id=$1 AND r.key='customer' AND u.is_active`, [fileId])).map((x: any) => x.id);
+}
 
 @Injectable()
 export class LoanCore {
@@ -58,7 +62,9 @@ export class LoanCore {
   }
 }
 
-const FILE_LIST = `SELECT lf.*, lf.loan_required::float, p.name project, x.label unit, a.name agent, a.kind agent_kind,
+const FILE_LIST = `SELECT lf.*, lf.loan_required::float, p.name project, x.label unit, a.name agent, a.kind agent_kind, cp.name partner,
+    (SELECT count(*)::int FROM loan_change_requests cr WHERE cr.file_id=lf.id AND cr.status='pending') changes_pending,
+    (SELECT count(*)::int FROM loan_apps ap WHERE ap.file_id=lf.id AND ap.status='sanctioned' AND ap.sanction_verified_at IS NULL) sanctions_unverified,
     (SELECT count(*)::int FROM loan_docs d WHERE d.file_id=lf.id AND d.applicant<>'project' AND d.status NOT IN ('approved','na')) docs_pending,
     (SELECT count(*)::int FROM loan_docs d WHERE d.file_id=lf.id AND d.applicant<>'project') docs_total,
     (SELECT max(r.report_date) FROM loan_reports r WHERE r.file_id=lf.id) last_report,
@@ -67,7 +73,7 @@ const FILE_LIST = `SELECT lf.*, lf.loan_required::float, p.name project, x.label
     (SELECT COALESCE(sum(ap.sanctioned_amount),0)::float FROM loan_apps ap WHERE ap.file_id=lf.id AND ap.status='sanctioned') sanctioned,
     (SELECT COALESCE(sum(d.disbursed_amount),0)::float FROM loan_disbursements d JOIN loan_apps ap ON ap.id=d.app_id WHERE ap.file_id=lf.id) disbursed,
     (SELECT count(*)::int FROM loan_queries q JOIN loan_apps ap ON ap.id=q.app_id WHERE ap.file_id=lf.id AND q.resolved_on IS NULL) open_queries
-  FROM loan_files lf JOIN projects p ON p.id=lf.project_id LEFT JOIN crm_units x ON x.id=lf.unit_id LEFT JOIN loan_agents a ON a.id=lf.agent_id`;
+  FROM loan_files lf JOIN projects p ON p.id=lf.project_id LEFT JOIN crm_units x ON x.id=lf.unit_id LEFT JOIN loan_agents a ON a.id=lf.agent_id LEFT JOIN crm_partners cp ON cp.id=lf.partner_id`;
 
 @Controller()
 export class LoanController {
@@ -140,6 +146,7 @@ export class LoanController {
     if (q.project_id) { p.push(idParam(q.project_id)); w.push(`lf.project_id=$${p.length}`); }
     if (q.agent_id) { p.push(q.agent_id === 'none' ? null : idParam(q.agent_id)); w.push(q.agent_id === 'none' ? 'lf.agent_id IS NULL' : `lf.agent_id=$${p.length}`); if (q.agent_id === 'none') p.pop(); }
     if (q.stage) { p.push(String(q.stage)); w.push(`lf.stage=$${p.length}`); }
+    if (q.partner_id) { p.push(idParam(q.partner_id)); w.push(`lf.partner_id=$${p.length}`); }
     if (q.open !== 'all') w.push(`lf.closed_at IS NULL`);
     if (q.q) { p.push(`%${String(q.q).toLowerCase()}%`); w.push(`(lower(lf.customer_name) LIKE $${p.length} OR lf.phone LIKE $${p.length} OR lower(COALESCE(x.label,'')) LIKE $${p.length})`); }
     if (q.due === '1') w.push(`lf.next_followup_at < now()`);
@@ -157,10 +164,12 @@ export class LoanController {
   private async newFile(c: Q, d: any, u: AuthUser) {
     if (d.booking_id && (await c.query('SELECT 1 FROM loan_files WHERE booking_id=$1 AND closed_at IS NULL', [d.booking_id])).rowCount) throw new ConflictException('This booking already has an open loan file');
     if (d.agent_id && !(await c.query('SELECT 1 FROM loan_agents WHERE id=$1 AND is_active', [d.agent_id])).rowCount) throw new BadRequestException('Agent not found or not active');
+    const partnerId = d.booking_id ? (await c.query('SELECT partner_id FROM crm_bookings WHERE id=$1', [d.booking_id])).rows[0]?.partner_id ?? null : null;
     const f = (await c.query(`INSERT INTO loan_files(booking_id, project_id, unit_id, customer_name, phone, email, customer_type, co_applicant, co_applicant_type, loan_required, agent_id, assigned_from, assigned_to, consent_at, stage, created_by)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE($12::date, CASE WHEN $11::int IS NOT NULL THEN ${today} END),$13,CASE WHEN $14 THEN now() END,$15,$16) RETURNING *`,
       [d.booking_id ?? null, d.project_id, d.unit_id ?? null, d.customer_name, phone10(d.phone), d.email ?? null, d.customer_type ?? 'salaried', d.co_applicant ?? null, d.co_applicant ? d.co_applicant_type ?? 'salaried' : null, d.loan_required ?? null,
         d.agent_id ?? null, d.assigned_from ?? null, d.assigned_to ?? null, !!d.consent, 'agent_assigned', u.userId])).rows[0];
+    if (partnerId) await c.query('UPDATE loan_files SET partner_id=$2 WHERE id=$1', [f.id, partnerId]);
     await this.core.seedDocs(c, f.id, f.customer_type, f.co_applicant_type);
     await c.query('INSERT INTO loan_stage_log(file_id, stage, status, remarks, by_user) VALUES ($1,$2,$3,$4,$5)', [f.id, 'agent_assigned', 'started', d.agent_id ? 'File opened and agent assigned' : 'File opened', u.userId]);
     return f;
@@ -294,6 +303,7 @@ export class LoanController {
     if (['rejected', 'reupload'].includes(d.status) && !d.note) throw new BadRequestException('Write what is wrong with the document');
     const r = await this.db.one('UPDATE loan_docs SET status=$2, note=COALESCE($3, note), updated_by=$4, updated_at=now() WHERE id=$1 RETURNING *', [doc.id, d.status, d.note ?? null, u.userId]);
     if (['rejected', 'reupload'].includes(d.status)) { const a = await this.db.one('SELECT a.user_id FROM loan_files f JOIN loan_agents a ON a.id=f.agent_id WHERE f.id=$1', [doc.file_id]); if (a?.user_id) await this.notify.send([a.user_id], 'Document needs re-upload', `${doc.name}: ${d.note}`, 'loan').catch(() => {}); }
+    if (['rejected', 'reupload'].includes(d.status)) await this.notify.send(await customersOf(this.db, doc.file_id), 'Loan document needed again', `${doc.name}: ${d.note}. Upload it in the app → Home loan.`, 'loan').catch(() => {});
     await this.audit.log(u, 'loan.doc.status', 'loan_doc', doc.id, { status: doc.status }, { status: d.status }); return r;
   }
 
@@ -316,7 +326,8 @@ export class LoanController {
     if (d.status === 'sanctioned' && !(d.sanctioned_amount ?? a.sanctioned_amount)) throw new BadRequestException('Enter the sanctioned amount');
     if (d.sanction_file) await this.ownUpload(d.sanction_file, u);
     const k = Object.keys(d); if (!k.length) throw new BadRequestException('Nothing to change');
-    const r = await this.db.one(`UPDATE loan_apps SET ${k.map((x, i) => `${x}=$${i + 2}`).join(', ')}, updated_at=now() WHERE id=$1 RETURNING *`, [a.id, ...k.map(x => (d as any)[x])]);
+    const sanctionTouched = d.status === 'sanctioned' || ['sanctioned_amount', 'sanction_date', 'rate', 'tenure_months', 'emi'].some(x => x in d);
+    const r = await this.db.one(`UPDATE loan_apps SET ${k.map((x, i) => `${x}=$${i + 2}`).join(', ')}${sanctionTouched ? `, sanction_recorded_by=${Number(u.userId)}, sanction_verified_by=NULL, sanction_verified_at=NULL` : ''}, updated_at=now() WHERE id=$1 RETURNING *`, [a.id, ...k.map(x => (d as any)[x])]);
     const next = d.status === 'sanctioned' ? 'sanctioned' : d.status === 'query' ? 'bank_query' : d.status === 'processing' ? 'bank_processing' : d.legal_status === 'in_progress' ? 'legal_verification' : d.technical_status === 'in_progress' ? 'technical_verification' : null;
     if (next) { const f = await this.db.one('SELECT stage FROM loan_files WHERE id=$1', [a.file_id]); if (STAGE_KEYS.indexOf(f.stage) < STAGE_KEYS.indexOf(next) || next === 'bank_query') { await this.db.q('UPDATE loan_files SET stage=$2, updated_at=now() WHERE id=$1', [a.file_id, next]); await this.db.q('INSERT INTO loan_stage_log(file_id, stage, status, remarks, by_user) VALUES ($1,$2,$3,$4,$5)', [a.file_id, next, 'started', `${a.bank}: ${next.replace(/_/g, ' ')}${d.sanctioned_amount ? ' ₹' + Number(d.sanctioned_amount).toLocaleString('en-IN') : ''}`, u.userId]); } }
     if (d.status === 'sanctioned') await this.notify.send(await this.managers(), 'Loan sanctioned 🎉', `File #${a.file_id} – ${a.bank} ₹${Number(r.sanctioned_amount).toLocaleString('en-IN')}`, 'loan').catch(() => {});
@@ -327,6 +338,7 @@ export class LoanController {
     const d = pick(b, { query: { type: 'text', required: true, maxLen: 1000 }, raised_on: 'date' });
     const r = await this.db.one(`INSERT INTO loan_queries(app_id, query, raised_on, by_user) VALUES ($1,$2,COALESCE($3::date, ${today}),$4) RETURNING *`, [a.id, d.query, d.raised_on ?? null, u.userId]);
     await this.db.q(`UPDATE loan_apps SET status='query', updated_at=now() WHERE id=$1 AND status IN ('applied','processing')`, [a.id]);
+    await this.notify.send(await customersOf(this.db, a.file_id), `Bank question – ${a.bank}`, String(d.query).slice(0, 200), 'loan').catch(() => {});
     await this.db.q(`UPDATE loan_files SET stage='bank_query', updated_at=now() WHERE id=$1`, [a.file_id]); await this.db.q('INSERT INTO loan_stage_log(file_id, stage, status, remarks, by_user) VALUES ($1,$2,$3,$4,$5)', [a.file_id, 'bank_query', 'started', `${a.bank}: ${d.query}`, u.userId]);
     return r;
   }
@@ -352,7 +364,7 @@ export class LoanController {
     await this.audit.log(u, 'loan.disbursement.create', 'loan_app', a.id, null, d); return r;
   }
   /** Reconcile: the money has really come. Puts a "Home loan" receipt on the buyer's booking (unit ledger); when every rupee of the sanction is in → fully disbursed. */
-  @Perm('loan.manage') @Post('loan/disbursements/:id/reconcile') async reconcile(@Param('id') id: string, @User() u: AuthUser) {
+  @Perm('loan.manage', 'payments.record') @Post('loan/disbursements/:id/reconcile') async reconcile(@Param('id') id: string, @User() u: AuthUser) {
     const x = await this.db.one('SELECT d.*, a.file_id, a.bank, a.sanctioned_amount::float sanc FROM loan_disbursements d JOIN loan_apps a ON a.id=d.app_id WHERE d.id=$1', [idParam(id)]); if (!x) throw new NotFoundException('Disbursement not found');
     if (x.reconciled) throw new BadRequestException('Already reconciled'); if (!x.disbursed_amount || !x.disbursed_on) throw new BadRequestException('Enter the disbursed amount and date first');
     const f = await this.db.one('SELECT * FROM loan_files WHERE id=$1', [x.file_id]);
@@ -360,7 +372,7 @@ export class LoanController {
       let rid: number | null = null;
       if (f.booking_id) { const rc = (await c.query(`INSERT INTO crm_receipts(booking_id, paid_on, amount, mode, reference, note, created_by) VALUES ($1,$2,$3,'Home loan',$4,$5,$6) RETURNING id`, [f.booking_id, x.disbursed_on, x.disbursed_amount, x.utr ?? null, `Loan disbursement – ${x.bank}`, u.userId])).rows[0];
         await c.query(`UPDATE crm_receipts SET receipt_no='SDI-R-' || lpad(id::text, 5, '0') WHERE id=$1`, [rc.id]); rid = rc.id; }
-      await c.query('UPDATE loan_disbursements SET reconciled=true, crm_receipt_id=$2 WHERE id=$1', [x.id, rid]);
+      await c.query('UPDATE loan_disbursements SET reconciled=true, crm_receipt_id=$2, reconciled_by=$3, reconciled_at=now() WHERE id=$1', [x.id, rid, u.userId]);
       const s = (await c.query(`SELECT COALESCE(sum(d.disbursed_amount) FILTER (WHERE d.reconciled),0)::float rec, (SELECT COALESCE(sum(sanctioned_amount),0)::float FROM loan_apps WHERE file_id=$1 AND status='sanctioned') sanc,
         count(*) FILTER (WHERE NOT d.reconciled)::int unrec FROM loan_disbursements d JOIN loan_apps a ON a.id=d.app_id WHERE a.file_id=$1`, [x.file_id])).rows[0];
       const full = s.unrec === 0 && s.rec + 1 >= s.sanc; const st = full ? 'fully_disbursed' : 'partly_disbursed';

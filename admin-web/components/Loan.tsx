@@ -7,6 +7,7 @@ import { Badge, ErrorBox, Modal, PageHead, Stat, Tabs, useLoad, useToast } from 
 import { api, download, fileUrl, fmtDate, fmtDT, inr, post, upload } from '@/lib/api';
 import { LoginShare } from '@/components/Crm2';
 import { SampleBtn } from '@/components/Sample';
+import { LoanApprovals, LoanChanges } from '@/components/LoanConnect';
 
 const cr = (n: any) => { const x = Number(n || 0); return x >= 1e7 ? `₹${(x / 1e7).toFixed(2)} Cr` : x >= 1e5 ? `₹${(x / 1e5).toFixed(1)} L` : inr(x); };
 const DOC_LABEL: Record<string, string> = { not_received: 'Not received', received: 'Received', uploaded: 'Uploaded', under_verification: 'Under verification', approved: 'Approved', rejected: 'Rejected', reupload: 'Re-upload required', na: 'Not applicable' };
@@ -21,7 +22,8 @@ export function LoanDashboard() {
   const P = useLoad<any[]>('/crm/projects'); const [pid, setPid] = useState(''); const D = useLoad<any>(`/loan/dashboard${pid ? `?project_id=${pid}` : ''}`); const M = useMeta(); const d = D.data; const k = d?.kpi ?? {};
   return <><PageHead title="Home loans" sub="Every customer loan file from agent assignment to final disbursement – project-wise, agent-wise and bank-wise.">
       <select value={pid} onChange={e => setPid(e.target.value)}><option value="">All projects</option>{(P.data ?? []).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-      <a className="btn" href="/loan/files/"><I.FolderKanban size={15} />Loan files</a><a className="btn" href="/loan/reports/"><I.ClipboardList size={15} />Daily reports</a></PageHead>
+      <a className="btn" href="/loan/files/"><I.FolderKanban size={15} />Loan files</a><a className="btn" href="/loan/reports/"><I.ClipboardList size={15} />Daily reports</a><a className="btn" href="/loan/pipeline/"><I.BarChart3 size={15} />Pipeline report</a></PageHead>
+    <LoanApprovals />
     {!d ? <div className="empty">{D.error ? <ErrorBox e={D.error} /> : 'Loading…'}</div> : <>
       <div className="grid g4 mb">
         <Stat icon={<I.Folder size={18} />} label="Open loan files" value={k.open} sub={`${k.unassigned} without agent`} />
@@ -116,10 +118,10 @@ export function LoanFile({ id, onClose }: { id: number; onClose: () => void }) {
   const pend = f.docs.filter((d: any) => d.applicant !== 'project' && !['approved', 'na'].includes(d.status)).length;
   return <Modal size="xl" title={<span>{f.customer_name} <span className="muted small">· {f.project} {f.unit ?? ''} · file #{f.id}</span></span>} onClose={onClose}>
     <ErrorBox e={err} />
-    <div className="row wrap mb" style={{ gap: 8 }}><Badge c={stageColor(f.stage)}>{f.stage_label}</Badge><Badge c="plain">{f.customer_type === 'self_employed' ? 'Self-employed' : 'Salaried'}{f.co_applicant ? ` + co-applicant ${f.co_applicant}` : ''}</Badge>{f.agent && <Badge c="b-navy">Agent: {f.agent}</Badge>}{f.loan_required && <Badge c="b-orange">Loan {cr(f.loan_required)}</Badge>}
+    <div className="row wrap mb" style={{ gap: 8 }}><Badge c={stageColor(f.stage)}>{f.stage_label}</Badge><Badge c="plain">{f.customer_type === 'self_employed' ? 'Self-employed' : 'Salaried'}{f.co_applicant ? ` + co-applicant ${f.co_applicant}` : ''}</Badge>{f.agent && <Badge c="b-navy">Agent: {f.agent}</Badge>}{f.partner && <Badge c="b-blue">Partner: {f.partner}</Badge>}{f.loan_required && <Badge c="b-orange">Loan {cr(f.loan_required)}</Badge>}
       <a className="btn sm" href={`tel:${f.phone}`}><I.Phone size={13} />{f.phone}</a><a className="btn sm" target="_blank" rel="noreferrer" href={`https://wa.me/91${f.phone}`}><I.MessageCircle size={13} />WhatsApp</a></div>
-    <Tabs tabs={[['overview', 'Stages'], ['docs', `Documents (${pend} pending)`], ['bank', `Bank & disbursement (${f.apps.length})`], ['reports', `Daily reports (${f.reports.length})`]]} value={tab} onChange={setTab} />
-    <div className="mt">{tab === 'overview' && <StagesTab f={f} m={m} reload={F.reload} setErr={setErr} />}{tab === 'docs' && <DocsTab f={f} m={m} reload={F.reload} setErr={setErr} />}{tab === 'bank' && <BankTab f={f} m={m} reload={F.reload} setErr={setErr} />}{tab === 'reports' && <ReportsTab f={f} m={m} reload={F.reload} setErr={setErr} />}</div>
+    <Tabs tabs={[['overview', 'Stages'], ['docs', `Documents (${pend} pending)`], ['bank', `Bank & disbursement (${f.apps.length})`], ['reports', `Daily reports (${f.reports.length})`], ['changes', `Approvals${f.changes_pending ? ` (${f.changes_pending})` : ''}`]]} value={tab} onChange={setTab} />
+    <div className="mt">{tab === 'overview' && <StagesTab f={f} m={m} reload={F.reload} setErr={setErr} />}{tab === 'docs' && <DocsTab f={f} m={m} reload={F.reload} setErr={setErr} />}{tab === 'bank' && <BankTab f={f} m={m} reload={F.reload} setErr={setErr} />}{tab === 'reports' && <ReportsTab f={f} m={m} reload={F.reload} setErr={setErr} />}{tab === 'changes' && <LoanChanges f={f} reload={F.reload} />}</div>
   </Modal>;
 }
 async function pickUpload(accept = 'application/pdf,image/*'): Promise<string | null> {

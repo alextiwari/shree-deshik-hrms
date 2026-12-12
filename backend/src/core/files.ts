@@ -89,6 +89,8 @@ export class Files {
       if (!ok && f.purpose === 'crm') ok = !!(await this.db.one(`SELECT 1 FROM users u WHERE u.id=$2 AND u.login_phone IS NOT NULL AND (
           EXISTS (SELECT 1 FROM crm_documents d JOIN crm_bookings b ON b.id=d.booking_id WHERE d.file_id=$1 AND d.visible_to_buyer AND b.phone=u.login_phone AND b.status='active')
           OR EXISTS (SELECT 1 FROM crm_project_updates pu JOIN crm_units x ON x.project_id=pu.project_id JOIN crm_bookings b ON b.unit_id=x.id WHERE pu.photo_file_id=$1 AND b.phone=u.login_phone AND b.status='active'))`, [id, user.userId]));
+      // a buyer opens a loan document he uploaded himself (#42)
+      if (!ok && f.purpose === 'loan' && f.uploaded_by === user.userId && can(user, 'customer.portal')) ok = true;
       // the PDF of an active company policy: everyone it is shown to may open it
       if (!ok && f.purpose === 'document') ok = !!(await this.db.one('SELECT 1 FROM company_policies WHERE file_id=$1 AND is_active', [id]));
       // profile photo on that person's birthday: shown on everyone's birthday card when announcements are on
