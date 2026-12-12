@@ -618,6 +618,7 @@ export class CrmController {
       const bk = (await c.query(`INSERT INTO crm_bookings(lead_id, unit_id, buyer_name, phone, email, price, discount, booked_on, plan, owner_user_id, partner_id, loan_bank, loan_amount, loan_status, note, created_by)
         VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8,(now() AT TIME ZONE 'Asia/Kolkata')::date),$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
         [d.lead_id ?? null, x.id, d.buyer_name, phone10(d.phone), d.email ?? null, price, d.discount ?? 0, d.booked_on ?? null, d.plan ?? 'Construction linked', u.userId, d.partner_id ?? null, d.loan_bank ?? null, d.loan_amount ?? null, d.loan_bank ? 'docs_pending' : null, d.note ?? null, u.userId])).rows[0];
+      if (['original', 'premium'].includes(b?.form_template)) await c.query('UPDATE crm_bookings SET form_template=$2 WHERE id=$1', [bk.id, b.form_template]); // booking form template chosen while booking
       await c.query(`UPDATE crm_units SET status='booked', hold_until=NULL, hold_by=NULL, updated_at=now() WHERE id=$1`, [x.id]);
       await unitHist(c, [{ unit_id: x.id, project_id: x.project_id, label: x.label, action: 'booked', old: { status: x.status }, new: { status: 'booked', buyer: d.buyer_name }, by: u.userId }]);
       if (d.lead_id) { await c.query(`UPDATE crm_leads SET status='booked', score=99, next_followup_at=NULL, last_activity_at=now() WHERE id=$1`, [d.lead_id]); await this.act(c, d.lead_id, 'booking', `Booked unit ${x.label} – ₹${(price - (d.discount ?? 0)).toLocaleString('en-IN')}`, u, { booking_id: bk.id }); }

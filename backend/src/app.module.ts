@@ -9,6 +9,7 @@ import { Approvals } from './core/approvals';
 import { ErrorFilter, ErrorTracker } from './core/errors';
 import { SystemErrorsController } from './modules/system-errors';
 import { HelpController } from './modules/help';
+import { BookingFormController } from './modules/booking-form';
 import { Calc } from './modules/calc';
 import { AuthController } from './modules/auth';
 import { MastersController } from './modules/masters';
@@ -63,7 +64,7 @@ import { VariantsController } from './modules/variants';
 import { ExtrasController, ExtrasDaily } from './modules/extras';
 
 @Module({
-  controllers: [HelpController, SystemErrorsController, QuotesRosterController, PayrollExtrasController, AlertsController, LoanConnectController, CrmCustomersController, CampaignsController, HrPoliciesController, EmployeeFileController, BirthdaysController, ChecklistsController, LoginSupportController, InsuranceSelfController, ExtrasController, VariantsController, InventoryController, AccountsController, ConstructionController, ErpController, AuthController, MastersController, EmployeesController, ProfileChangesController, AttendanceController, LeaveController, LeaveReportsController, PayrollController, ExpensesController, AssetsController, StudioController, WorkController, DashboardController, WhatsAppController, MaterialsController, UpdatesController, SecurityController, TasksController, TeamController, FrontDeskController, AssistantController, SelfServiceController, OperationsController, PeopleController, CrmController, CrmPublicController, CrmPostSalesController, PortalController, CrmPlanController, WaKitController, CrmBookingImportController, CrmClientsController, CrmChargesController, LoanController, ShreeAiController],
+  controllers: [BookingFormController, HelpController, SystemErrorsController, QuotesRosterController, PayrollExtrasController, AlertsController, LoanConnectController, CrmCustomersController, CampaignsController, HrPoliciesController, EmployeeFileController, BirthdaysController, ChecklistsController, LoginSupportController, InsuranceSelfController, ExtrasController, VariantsController, InventoryController, AccountsController, ConstructionController, ErpController, AuthController, MastersController, EmployeesController, ProfileChangesController, AttendanceController, LeaveController, LeaveReportsController, PayrollController, ExpensesController, AssetsController, StudioController, WorkController, DashboardController, WhatsAppController, MaterialsController, UpdatesController, SecurityController, TasksController, TeamController, FrontDeskController, AssistantController, SelfServiceController, OperationsController, PeopleController, CrmController, CrmPublicController, CrmPostSalesController, PortalController, CrmPlanController, WaKitController, CrmBookingImportController, CrmClientsController, CrmChargesController, LoanController, ShreeAiController],
   providers: [ErrorTracker, ExpiryDaily, ChecklistCore, ChecklistDaily, ExtrasDaily, AccCore, ConDaily, LoanCore, LoanDaily, ShreeAi, Db, Audit, Files, Live, Notify, Approvals, Calc, LeaveEngine, WhatsAppReport, CrmCore, CrmDaily, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ErrorFilter }],
 })
 export class AppModule {}

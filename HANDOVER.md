@@ -318,6 +318,23 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - Test: `tests/e2e/system-errors.test.mjs`. PR #3 can be closed as superseded.
 - #4 Drive backup, #26 UPI link and #28 portal leads are labelled `on-hold` (owner paused them on 12 Dec 2026).
 
+## Booking form – two templates (Original + Premium)
+- Migration `044_booking_forms.sql`: `crm_bookings.form_template`, `crm_bookings.form_details` (form-only extras, never Aadhaar / PAN / bank numbers), `crm_booking_forms` (saved versions), setting `booking_form` (default template, company logo override, payee, place).
+- `modules/booking-form.ts`:
+  - **original**: the company's 12-page form (`backend/assets/booking-form-original.pdf`), with values written on its blank lines through a pdfkit overlay merged with pdf-lib.
+  - **premium**: pages 1–6 are redesigned with the same labels and wording. Pages 7–12 are the original legal pages themselves (`booking-form-legal-pages.pdf`), embedded in the premium frame; they keep their own page numbers.
+  - Both carry the company logo (setting or Branding) and the project logo (`projects.logo_file_id`). Hindi / Gujarati names use the Noto fonts.
+- Endpoints:
+  - `GET /crm/bookings/:id/booking-form.pdf?template=` (preview only).
+  - `POST /crm/bookings/:id/booking-form` saves a version as a staff-only booking document and records the template.
+  - `GET .../booking-forms`, `PUT .../form-details`.
+  - `GET/PUT /settings/booking-form` and `POST /settings/booking-form/logo`.
+  - Scope matches the booking screen. No booking, unit or money record is touched.
+- The template can be chosen while booking (`form_template` on `POST /crm/bookings`) and again when printing.
+- Web: booking modal panel (preview iframe, print, download, save, versions, form details), template field in New booking, Settings → Booking form (default template, logos incl. per-project logo).
+- App: booking detail → form icon (choose template, open PDF, save).
+- Test: `tests/e2e/zzzz-booking-form.test.mjs` (12 pages each, no record change, versions, rights, Aadhaar refused).
+
 ## Inventory Management screen (project-wise) – Dec 2026
 - Website menu group **Inventory**: Project inventory (`/crm/inventory-hub/`, new), Unit management (`/crm/units/`), Layout & availability (`/crm/plans/`), Price management (`/crm/prices/`), Inventory reports (`/crm/inventory-reports/`, same screen opened on Overview with Print).
 - `admin-web/components/InventoryHub.tsx`: project cards (All + each project) scope the whole page; KPIs (total / available / hold / booked / sold, sales value + collected); tabs Overview (donut, project-wise table, recent bookings), Unit list, Layout view (tile map split by an internal road), Bookings & clients (grouped per project in All view); unit side drawer with client, booking, payment schedule (real `crm_booking_schedule`; standard 10/20/40/30 split only if a booking has no schedule), hold info, Put on hold / Create booking.
