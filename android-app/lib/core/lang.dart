@@ -18,6 +18,15 @@ class L {
   }
   /// English text used across the screens → Hindi / Gujarati.
   static const Map<String, Map<String, String>> _e = {
+    // ---- Ask Claude (ported PR #3)
+    "Write your question first": {'hi': "पहले अपना सवाल लिखें", 'gu': "પહેલા તમારો સવાલ લખો"},
+    "Claude opened – paste the app details and press Send": {'hi': "क्लॉड खुल गया – ऐप की जानकारी पेस्ट करके भेजें दबाएँ", 'gu': "ક્લોડ ખુલી ગયું – એપની વિગત પેસ્ટ કરી મોકલો દબાવો"},
+    "Claude opened – press Send": {'hi': "क्लॉड खुल गया – भेजें दबाएँ", 'gu': "ક્લોડ ખુલી ગયું – મોકલો દબાવો"},
+    "Ask Claude": {'hi': "क्लॉड से पूछें", 'gu': "ક્લોડને પૂછો"},
+    "Ask anything about the app, an update or a problem. Claude.ai opens with the app details, versions and current errors (no Aadhaar, PAN, phone or other personal data). Free – needs a Claude.ai login.": {'hi': "ऐप, अपडेट या किसी दिक्कत के बारे में कुछ भी पूछें। क्लॉड वेबसाइट ऐप की जानकारी, वर्ज़न और अभी की त्रुटियों के साथ खुलेगा (आधार, पैन, फ़ोन जैसी निजी जानकारी नहीं)। मुफ़्त – क्लॉड लॉगिन चाहिए।", 'gu': "એપ, અપડેટ કે કોઈ તકલીફ વિશે કંઈ પણ પૂછો. ક્લોડ વેબસાઇટ એપની વિગત, વર્ઝન અને હાલની ભૂલો સાથે ખુલશે (આધાર, પાન, ફોન જેવી અંગત માહિતી નહીં). મફત – ક્લોડ લૉગિન જોઈએ."},
+    "Your question": {'hi': "आपका सवाल", 'gu': "તમારો સવાલ"},
+    "Opening…": {'hi': "खुल रहा है…", 'gu': "ખુલી રહ્યું છે…"},
+    "Ask in Claude": {'hi': "क्लॉड में पूछें", 'gu': "ક્લોડમાં પૂછો"},
     // ---- old ideas batch C (#14)
     "My roster": {'hi': "मेरा रोस्टर", 'gu': "મારું રોસ્ટર"},
     "Off": {'hi': "छुट्टी", 'gu': "રજા"},

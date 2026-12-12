@@ -305,3 +305,15 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
   - Web page `/roster` (week grid, copy last week, assign many). App `screens/roster.dart` (More → My roster).
 - **#24** project expense / vendor bills and payments already existed (construction budget vs actual, purchase & site ops, vendor portal). The issue was closed with that explanation.
 - Test: `tests/e2e/zzzz-quotes-roster.test.mjs`.
+
+## System errors + Ask Claude (ported from the never-merged PR #3)
+- PR #3 (branch `error-alerts`) was built against an older main and never merged. "Tested-only updates" was already in main; the rest has been ported by hand:
+  - Migration `043_error_log.sql` (same table as the PR's 027).
+  - `core/errors.ts`: `ErrorTracker` + `ErrorFilter`, which records 500s. `main.ts` hooks `unhandledRejection`.
+  - `core/redact.ts`; Shree AI re-exports it.
+  - `modules/system-errors.ts`: `/system/errors` list / resolve / resolve-all / test (Super Admin) / client (website crashes).
+  - `modules/help.ts` + `help-guide.ts`: `/help/claude-context`. The guide's built / not-built list was refreshed.
+  - Web: `/errors` page, `AskClaude` button in the top bar, website crash reporting in `Shell`.
+  - App: `screens/ask_claude.dart` (Admin tile).
+- Test: `tests/e2e/system-errors.test.mjs`. PR #3 can be closed as superseded.
+- #4 Drive backup, #26 UPI link and #28 portal leads are labelled `on-hold` (owner paused them on 12 Dec 2026).

@@ -9,6 +9,7 @@ import { useApp } from '@/lib/ctx';
 import { LeaveNewsWatcher } from '@/components/Leave';
 import { get, post, fmtDT, apiBase } from '@/lib/api';
 import { Modal, ErrorBox, useToast } from './ui';
+import { AskClaude } from './AskClaude';
 
 type Item = { href: string; label: string; icon: any; perm?: string[]; roles?: string[] };
 const OUTSIDE = ['channel_partner', 'customer', 'loan_agent', 'vendor'];
@@ -23,7 +24,7 @@ const NAV: [string, Item[]][] = [
   ['Construction', [{ href: '/construction/', label: 'Construction & cost control', icon: I.HardHat, perm: ['construction.view', 'construction.manage'] }, { href: '/project-register/', label: 'Project register (archive)', icon: I.Archive, perm: ['org.manage', 'construction.view', 'crm.inventory'] }, { href: '/projects/', label: 'Projects', icon: I.Building2, perm: ['org.manage', 'employees.read'] }, { href: '/sites/', label: 'Sites & geofences', icon: I.MapPin, perm: ['org.manage', 'employees.read'] }, { href: '/materials/', label: 'Material stock', icon: I.Boxes, perm: ['materials.read'] }, { href: '/operations/', label: 'Purchase & site ops', icon: I.Truck, perm: ['materials.read', 'purchase.manage', 'tasks.manage'] }, { href: '/assets/', label: 'Asset inventory', icon: I.Laptop, perm: ['assets.manage'] }, { href: '/expiring/', label: 'Ending soon (papers)', icon: I.AlarmClock, perm: ['hr.lifecycle', 'org.manage', 'assets.manage'] }, { href: '/documents/', label: 'Document centre', icon: I.FileStack, perm: ['construction.view', 'org.manage', 'hr.lifecycle'] }]],
   ['Home loans', [{ href: '/loan/', label: 'Loan dashboard', icon: I.Landmark, perm: ['loan.manage', 'loan.work', 'loan.view'] }, { href: '/loan/files/', label: 'Loan files (unit-wise)', icon: I.FolderKanban, perm: ['loan.manage', 'loan.work', 'loan.view'] }, { href: '/loan/reports/', label: 'Agent daily reports', icon: I.ClipboardList, perm: ['loan.manage', 'loan.work', 'loan.view'] }, { href: '/loan/agents/', label: 'Loan agents & commission', icon: I.UserCog, perm: ['loan.manage', 'loan.view'] }]],
   ['My account', [{ href: '/portal/', label: 'My portal', icon: I.Home, roles: ['channel_partner', 'customer'] }, { href: '/loan/my/', label: 'My loan files', icon: I.FolderKanban, roles: ['loan_agent'] }, { href: '/vendor/', label: 'My orders, bills & payments', icon: I.Truck, roles: ['vendor'] }]],
-  ['Administration', [{ href: '/reports/', label: 'Reports & analytics', icon: I.BarChart3, perm: ['reports.read'] }, { href: '/users/', label: 'Users, roles & permissions', icon: I.ShieldCheck, perm: ['roles.manage', 'audit.read'] }, { href: '/settings/', label: 'System settings', icon: I.Settings, perm: ['settings.manage', 'workflows.manage'] }, { href: '/audit/', label: 'Audit logs', icon: I.ScrollText, perm: ['audit.read'] }, { href: '/backups/', label: 'Backups', icon: I.DatabaseBackup, roles: ['super_admin'] }, { href: '/branding/', label: 'Branding & themes', icon: I.Palette, perm: ['branding.manage'] }, { href: '/audio/', label: 'Voice & ringtone studio', icon: I.Music, perm: ['audio.manage'] }]],
+  ['Administration', [{ href: '/reports/', label: 'Reports & analytics', icon: I.BarChart3, perm: ['reports.read'] }, { href: '/users/', label: 'Users, roles & permissions', icon: I.ShieldCheck, perm: ['roles.manage', 'audit.read'] }, { href: '/settings/', label: 'System settings', icon: I.Settings, perm: ['settings.manage', 'workflows.manage'] }, { href: '/audit/', label: 'Audit logs', icon: I.ScrollText, perm: ['audit.read'] }, { href: '/errors/', label: 'System errors', icon: I.AlertTriangle, perm: ['settings.manage'] }, { href: '/backups/', label: 'Backups', icon: I.DatabaseBackup, roles: ['super_admin'] }, { href: '/branding/', label: 'Branding & themes', icon: I.Palette, perm: ['branding.manage'] }, { href: '/audio/', label: 'Voice & ringtone studio', icon: I.Music, perm: ['audio.manage'] }]],
 ];
 
 const ALL_HREFS = NAV.flatMap(([, items]) => items.map(i => i.href));
@@ -36,6 +37,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const [notes, setNotes] = useState<any[]>([]); const [open, setOpen] = useState(false); const [pwOpen, setPwOpen] = useState(false); const [pending, setPending] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
   useEffect(() => { startTranslator(); }, []);
+  // Report website crashes to Administration → System errors (at most 10 per page visit)
+  useEffect(() => {
+    let sent = 0; const seen = new Set<string>();
+    const report = (message: string, stack?: string) => { if (!message || sent >= 10 || seen.has(message)) return; seen.add(message); sent++; post('/system/errors/client', { message, stack, page: location.pathname }).catch(() => {}); };
+    const onErr = (e: ErrorEvent) => report(e.message, e.error?.stack);
+    const onRej = (e: PromiseRejectionEvent) => { const r: any = e.reason; if (r?.status) return; report(r?.message ?? String(r), r?.stack); };
+    window.addEventListener('error', onErr); window.addEventListener('unhandledrejection', onRej);
+    return () => { window.removeEventListener('error', onErr); window.removeEventListener('unhandledrejection', onRej); };
+  }, []);
   const [ver, setVer] = useState<string | null>(null);
   useEffect(() => { get('/public/server-version').then(v => setVer(v?.version ?? (v?.commit ? v.commit : null))).catch(() => {}); }, []);
   useEffect(() => { try { setCollapsed(localStorage.getItem('sdi.menu') === 'mini'); } catch {} }, []);
@@ -66,6 +76,7 @@ export function Shell({ children }: { children: ReactNode }) {
             {notes.length === 0 ? <div className="empty">No notifications</div> : notes.slice(0, 30).map(n => <div key={n.id} style={{ padding: '10px 16px', borderBottom: '1px solid var(--c-border)', background: n.is_read ? undefined : 'var(--tint)' }}><b style={{ fontSize: 13 }}>{n.title}</b><div className="small muted">{n.body}</div><div className="small muted">{fmtDT(n.created_at)}</div></div>)}
           </div>}</div>
         <div className="userchip"><div className="avatar">{name.split(' ').map(s => s[0]).slice(0, 2).join('')}</div><div><b style={{ fontSize: 13 }}>{name}</b><small>{OUTSIDE.includes(me.role) ? ((me as any).login_phone ?? me.role.replace('_', ' ')) : [me.role, ...((me as any).extra_roles ?? [])].map((r: string) => r.replace(/_/g, ' ')).join(' + ')}</small></div></div>
+        {can('settings.manage') && <AskClaude />}
         <button className="iconbtn" title="Change password" onClick={() => setPwOpen(true)}><I.KeyRound size={16} /></button>
         {!OUTSIDE.includes(me.role) && <Link className="iconbtn" title="Two-step login" href="/account/security/"><I.ShieldCheck size={16} /></Link>}
         <button className="iconbtn" title="Log out" onClick={logout}><I.LogOut size={16} /></button>
