@@ -55,7 +55,7 @@ export class InventoryController {
     const SORT: Record<string, string> = { label: 'pr.name, x.floor NULLS FIRST, length(x.label), x.label', price: 'x.rate NULLS LAST', price_desc: 'x.rate DESC NULLS LAST', status: 'x.status, x.label', updated: 'x.updated_at DESC' };
     const total = (await this.db.one(`SELECT count(*)::int n ${this.base} ${where}`, p))?.n ?? 0;
     const showBuyer = can(u, 'crm.bookings') || can(u, 'crm.leads.all');
-    const rows = await this.db.q(`SELECT x.id, x.project_id, pr.name project, x.label, x.category, x.config, x.block, x.floor, x.area_sqft::float, x.carpet_sqft::float, x.saleable_sqft::float, x.rate::float, x.facing, x.status, x.note, x.hold_until, x.updated_at, x.variant_id, vr.name variant,
+    const rows = await this.db.q(`SELECT x.id, x.project_id, pr.name project, x.label, x.category, x.config, x.block, x.floor, x.area_sqft::float, x.carpet_sqft::float, x.saleable_sqft::float, x.rate::float, x.facing, x.status, x.note, x.hold_until, (SELECT COALESCE(he.first_name || ' ' || COALESCE(he.last_name,''), hu.email) FROM users hu LEFT JOIN employees he ON he.id=hu.employee_id WHERE hu.id=x.hold_by) hold_by_name, x.updated_at, x.variant_id, vr.name variant,
         b.id booking_id, ${showBuyer ? 'b.buyer_name' : 'NULL'} buyer_name, EXISTS (SELECT 1 FROM crm_price_requests r WHERE r.unit_id=x.id AND r.status='pending') price_pending
       ${this.base} ${where} ORDER BY ${SORT[q.sort] ?? SORT.label} LIMIT ${size} OFFSET ${(page - 1) * size}`, p);
     const facets = await this.db.one(`SELECT COALESCE(json_agg(DISTINCT x.floor) FILTER (WHERE x.floor IS NOT NULL), '[]') floors, COALESCE(json_agg(DISTINCT x.block) FILTER (WHERE x.block IS NOT NULL), '[]') blocks,
