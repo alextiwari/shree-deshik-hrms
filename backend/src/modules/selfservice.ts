@@ -1,5 +1,6 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { Db } from '../core/db';
+import { activateDuePolicies } from './hr-policies';
 import { Audit } from '../core/audit';
 import { Notify } from '../core/notify';
 import { AuthUser, Perm, User, can, requireEmployee } from '../core/auth';
@@ -63,11 +64,20 @@ export class SelfServiceController {
 
   // ---------- (21) company rules & training: read and press "मैंने पढ़ लिया"
   @Get('me/policies') async myPolicies(@User() u: AuthUser) {
-    return this.db.q(`SELECT p.*, (SELECT acked_at FROM policy_acks a WHERE a.policy_id=p.id AND a.employee_id=$1 AND a.version=p.version) acked_at FROM company_policies p WHERE p.is_active ORDER BY (SELECT acked_at FROM policy_acks a WHERE a.policy_id=p.id AND a.employee_id=$1 AND a.version=p.version) NULLS FIRST, p.id`, [u.employeeId ?? -1]);
+    await activateDuePolicies(this.db, this.notify);
+    const e = u.employeeId ? await this.db.one('SELECT department_id, site_id FROM employees WHERE id=$1', [u.employeeId]) : null;
+    const rows = await this.db.q(`SELECT p.id, p.title, p.body, p.body_hi, p.body_gu, p.kind, p.category, p.file_id, p.require_ack, p.version, p.effective_date, p.restricted_perm,
+        (SELECT acked_at FROM policy_acks a WHERE a.policy_id=p.id AND a.employee_id=$1 AND a.version=p.version) acked_at,
+        (SELECT max(a.version) FROM policy_acks a WHERE a.policy_id=p.id AND a.employee_id=$1) last_read_version
+      FROM company_policies p WHERE p.is_active AND (p.audience='all' OR (p.audience='department' AND $2::int = ANY(p.department_ids)) OR (p.audience='site' AND $3::int = ANY(p.site_ids)))
+      ORDER BY (SELECT acked_at FROM policy_acks a WHERE a.policy_id=p.id AND a.employee_id=$1 AND a.version=p.version) NULLS FIRST, p.id`, [u.employeeId ?? -1, e?.department_id ?? null, e?.site_id ?? null]);
+    return rows.filter((p: any) => !p.restricted_perm || can(u, p.restricted_perm) || can(u, 'hr.lifecycle')).map((p: any) => ({ ...p, restricted_perm: undefined }));
   }
   @Post('me/policies/:id/ack') async ack(@Param('id') id: string, @User() u: AuthUser) {
-    const eid = requireEmployee(u); const p = await this.db.one('SELECT * FROM company_policies WHERE id=$1 AND is_active', [idParam(id)]); if (!p) throw new NotFoundException();
-    await this.db.q('INSERT INTO policy_acks(policy_id, employee_id, version) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [p.id, eid, p.version]); return { ok: true };
+    const eid = requireEmployee(u); const p = (await this.myPolicies(u)).find((x: any) => x.id === idParam(id)); if (!p) throw new NotFoundException();
+    await this.db.q('INSERT INTO policy_acks(policy_id, employee_id, version) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [p.id, eid, p.version]);
+    const a = await this.db.one('SELECT acked_at FROM policy_acks WHERE policy_id=$1 AND employee_id=$2 AND version=$3', [p.id, eid, p.version]);
+    return { ok: true, version: p.version, acked_at: a?.acked_at };
   }
   @Perm('hr.lifecycle') @Get('company-policies') policies() {
     return this.db.q(`SELECT p.*, (SELECT count(*) FROM policy_acks a WHERE a.policy_id=p.id AND a.version=p.version)::int acked, (SELECT count(*) FROM employees e WHERE e.status IN ('active','on_notice','onboarding'))::int total FROM company_policies p ORDER BY p.is_active DESC, p.id`);
@@ -76,14 +86,8 @@ export class SelfServiceController {
     return this.db.q(`SELECT e.id, e.employee_code, e.first_name || ' ' || COALESCE(e.last_name,'') name, a.acked_at FROM employees e LEFT JOIN company_policies p ON p.id=$1
       LEFT JOIN policy_acks a ON a.policy_id=p.id AND a.employee_id=e.id AND a.version=p.version WHERE e.status IN ('active','on_notice','onboarding') ORDER BY a.acked_at NULLS FIRST, e.first_name`, [idParam(id)]);
   }
-  @Perm('hr.lifecycle') @Post('company-policies') async savePolicy(@Body() b: any, @User() u: AuthUser) {
-    const d = pick(b, { id: 'int', title: { type: 'string', required: true }, body: { type: 'text', required: true }, kind: { type: 'string', enum: ['rule', 'training', 'safety'] }, require_ack: 'bool', is_active: 'bool', file_id: 'uuid' });
-    const r = d.id ? await this.db.one(`UPDATE company_policies SET title=$2, body=$3, kind=COALESCE($4,kind), require_ack=COALESCE($5,require_ack), is_active=COALESCE($6,is_active), file_id=COALESCE($7,file_id), version=version + CASE WHEN body <> $3 THEN 1 ELSE 0 END, updated_at=now() WHERE id=$1 RETURNING *`,
-        [d.id, d.title, d.body, d.kind ?? null, d.require_ack ?? null, d.is_active ?? null, d.file_id ?? null])
-      : await this.db.one('INSERT INTO company_policies(title, body, kind, require_ack, file_id, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *', [d.title, d.body, d.kind ?? 'rule', d.require_ack ?? true, d.file_id ?? null, u.userId]);
-    if (r.is_active && r.require_ack) { const all = (await this.db.q(`SELECT u.id FROM users u JOIN employees e ON e.id=u.employee_id WHERE u.is_active AND e.status IN ('active','on_notice','onboarding')`)).map((x: any) => x.id); await this.notify.send(all, `📘 नया / बदला नियम: ${r.title}`, 'App में पढ़कर "मैंने पढ़ लिया" दबाएँ', 'policy'); }
-    await this.audit.log(u, d.id ? 'update' : 'create', 'company_policies', r.id); return r;
-  }
+  /** Old direct edit: policies now go through HR → Policies (draft → approval → active), so the live text cannot be changed without approval. */
+  @Perm('hr.lifecycle') @Post('company-policies') savePolicy() { throw new BadRequestException('Policies are now changed in HR → Policies: save a draft and send it for approval.'); }
 
   // ---------- (96) urgent message: rings on the phone until read
   @Perm('hr.lifecycle') @Post('announcements/urgent') async urgent(@Body() b: any, @User() u: AuthUser) {

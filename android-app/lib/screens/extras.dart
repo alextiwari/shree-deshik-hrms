@@ -1,5 +1,6 @@
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
 import '../core/api.dart';
@@ -64,8 +65,9 @@ class _RulesState extends State<RulesPage> {
   @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('Company नियम और training'))),
     body: Loader<List>(key: ValueKey(k), load: () async => List.from(await Api.I.get('/me/policies')), builder: (c, d, _) => ListView(padding: const EdgeInsets.all(12), children: [
       for (final p in d) Card(child: ExpansionTile(initiallyExpanded: p['acked_at'] == null && p['require_ack'] == true, leading: Icon(p['acked_at'] != null ? Icons.verified : Icons.menu_book, color: p['acked_at'] != null ? Brand.ok : Brand.orange),
-        title: Text('${p['title']}', style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text(p['acked_at'] != null ? 'पढ़ लिया ✓ ${dmy(p['acked_at'])}' : L.t('पढ़कर confirm करें')),
-        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14), children: [Text('${p['body']}', style: const TextStyle(fontSize: 15, height: 1.5)), const SizedBox(height: 10),
+        title: Text('${p['title']}', style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text(p['acked_at'] != null ? '${L.t('Read')} ✓ ${dmy(p['acked_at'])} · ${L.t('Version')} ${p['version']}' : '${L.t('पढ़कर confirm करें')} · ${L.t('Version')} ${p['version']}${p['last_read_version'] != null ? ' (${L.t('updated')})' : ''}'),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14), children: [Text('${(L.lang.value == 'hi' ? p['body_hi'] : L.lang.value == 'gu' ? p['body_gu'] : null) ?? p['body']}', style: const TextStyle(fontSize: 15, height: 1.5)), const SizedBox(height: 10),
+          if (p['file_id'] != null) TextButton.icon(onPressed: () => launchUrl(Uri.parse(Api.I.fileUrl('${p['file_id']}')), mode: LaunchMode.externalApplication), icon: const Icon(Icons.picture_as_pdf), label: Text(L.t('Open policy PDF'))),
           if (p['acked_at'] == null && p['require_ack'] == true) FilledButton.icon(onPressed: () async { try { await Api.I.post('/me/policies/${p['id']}/ack'); if (c.mounted) { toast(c, L.t('धन्यवाद ✓')); setState(() => k++); } } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); } }, icon: const Icon(Icons.check), label: Text(L.t('मैंने पढ़ लिया')))]))])));
 }
 

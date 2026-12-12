@@ -14,7 +14,7 @@ function Desk() {
   const pol = useLoad<any[]>(tab === 'rules' ? '/company-policies' : null, [tab]); const shree = useLoad<any[]>(tab === 'shree' ? '/assistant/log' : null, [tab]);
   const [edit, setEdit] = useState<any>(null); const [acks, setAcks] = useState<any>(null); const ackList = useLoad<any[]>(acks ? `/company-policies/${acks.id}/acks` : null, [acks]);
   const [urgent, setUrgent] = useState<any>({ audience: 'all' }); const [err, setErr] = useState<any>(null);
-  const tabs: [string, string][] = [...(can('payroll.run') ? [['advance', 'Advance / loan'] as [string, string]] : []), ['complaints', 'शिकायत / सुझाव'], ['rules', 'Company नियम'], ['urgent', '🚨 Urgent message'], ...(can('audit.read') ? [['shree', 'Shree log'] as [string, string]] : [])];
+  const tabs: [string, string][] = [...(can('payroll.run') ? [['advance', 'Advance / loan'] as [string, string]] : []), ['complaints', 'शिकायत / सुझाव'], ['urgent', '🚨 Urgent message'], ...(can('audit.read') ? [['shree', 'Shree log'] as [string, string]] : [])];
   return <>
     <PageHead title="Employee requests" sub="Advance, शिकायत, नियम पढ़ने की पुष्टि और ज़रूरी सूचना" />
     <Tabs tabs={tabs} value={tab} onChange={setTab} />

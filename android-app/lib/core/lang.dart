@@ -18,6 +18,10 @@ class L {
   }
   /// English text used across the screens → Hindi / Gujarati.
   static const Map<String, Map<String, String>> _e = {
+    // ---- #38 policies
+    "Read": {'hi': "पढ़ लिया", 'gu': "વાંચ્યું"},
+    "Version": {'hi': "संस्करण", 'gu': "આવૃત્તિ"},
+    "updated": {'hi': "बदला गया", 'gu': "બદલાયું"},
     // ---- #37 employee file
     "Aadhaar card": {'hi': "आधार कार्ड", 'gu': "આધાર કાર્ડ"},
     "PAN card": {'hi': "PAN कार्ड", 'gu': "PAN કાર્ડ"},

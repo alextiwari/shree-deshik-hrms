@@ -230,3 +230,8 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - PDF = summary page (pdfkit, IDs masked) + verified originals merged with `pdf-lib` (PDF pages copied, images placed on A4), ordered Identity → Bank → Education → Experience → Joining → Insurance → Other.
 - HR uploads in the Documents tab are now saved as verified (they were left "pending" before).
 - Website: employee → "Employee file" tab. App: Documents screen shows required documents and their status.
+
+## HR policies with approval (#38)
+- Migration 036: `company_policies` gets category, Hindi/Gujarati text, audience (all / departments / sites), restricted permission, effective & review dates; new `policy_versions` (draft → submitted → approved → active → superseded; rejected goes back to draft). 16 company policies seeded as EMPTY drafts – HR writes the text and has it checked by a lawyer / CA.
+- Backend `modules/hr-policies.ts` (`/hr-policies…`): drafts never touch the live text, the sender cannot approve own, approved versions go live on their effective date (`activateDuePolicies` runs before every read), reads (`policy_acks`) stay tied to the version, reminders, Excel of who has read. Old `POST /company-policies` direct edit is closed.
+- Website: HR → HR policies (`/policies-hr/`). App: Company rules shows the user's language, version and the policy PDF.
