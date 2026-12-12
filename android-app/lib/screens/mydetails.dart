@@ -5,6 +5,7 @@ import '../core/lang.dart';
 import '../core/theme.dart';
 import 'common.dart';
 import 'insurance.dart';
+import 'birthdays.dart';
 
 /// Employee edits own details (contact, bank, PAN, Aadhaar, date of birth, nickname for login). HR & Accountant are told when bank / ID changes.
 class MyDetailsPage extends StatefulWidget { final Map profile; const MyDetailsPage({super.key, required this.profile}); @override State<MyDetailsPage> createState() => _MDState(); }
@@ -126,12 +127,17 @@ class Celebration {
     if (_shown) return; _shown = true;
     try {
       final r = Map<String, dynamic>.from(await Api.I.get('/me/celebration'));
-      if (r['birthday'] != true && r['anniversary'] != true || !context.mounted) return;
+      if (r['birthday'] != true && r['anniversary'] != true) { if (context.mounted) await BirthdayCards.check(context); return; }
+      if (!context.mounted || await BirthdayCards.seenToday('celebration')) { if (context.mounted) await BirthdayCards.check(context); return; }
+      final photo = r['birthday'] == true ? await BirthdayCards.myPhoto() : null;
+      if (r['birthday'] == true) BirthdayCards.chime();
+      if (!context.mounted) return;
       final en = L.lang.value == 'en'; final bd = r['birthday'] == true; final n = r['name'] ?? '';
       await showDialog(context: context, builder: (c) => Dialog(clipBehavior: Clip.antiAlias, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)), child: Container(
         decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFFE06A37), Color(0xFF8E2E12)], begin: Alignment.topLeft, end: Alignment.bottomRight)),
         padding: const EdgeInsets.fromLTRB(22, 26, 22, 18), child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(bd ? '🎂🎉🎈' : '🏆🎉', style: const TextStyle(fontSize: 46)), const SizedBox(height: 8),
+          if (photo != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: CircleAvatar(radius: 52, backgroundColor: Colors.white, child: CircleAvatar(radius: 48, backgroundImage: NetworkImage(Api.I.fileUrl(photo))))),
           Text(bd ? (en ? 'Happy Birthday, $n!' : 'जन्मदिन मुबारक हो, $n!') : (en ? 'Happy Work Anniversary, $n!' : 'Work anniversary मुबारक, $n!'), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 10),
           Text(bd ? (en ? 'Warm wishes from the whole Shree Deshik Infra family. May this year bring you good health, happiness and success 🙏' : 'Shree Deshik Infra परिवार की ओर से हार्दिक शुभकामनाएँ। आपका यह साल सेहत, ख़ुशी और सफलता से भरा हो 🙏')
@@ -139,6 +145,7 @@ class Celebration {
             textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 14.5, height: 1.4)),
           const SizedBox(height: 18), FilledButton(style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF8E2E12)), onPressed: () => Navigator.pop(c), child: Text(en ? 'Thank you 🙏' : 'धन्यवाद 🙏')),
         ]))));
+      if (context.mounted) await BirthdayCards.check(context);
     } catch (_) {}
   }
 }

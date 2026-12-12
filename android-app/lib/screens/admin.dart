@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/api.dart';
 import '../core/theme.dart';
+import 'birthdays.dart';
 import 'common.dart';
 import 'tasks.dart';
 import 'owner.dart';
@@ -27,6 +28,7 @@ class _S extends State<AdminScreen> {
       (Icons.inbox_outlined, L.t('Approvals'), Brand.orange, const ApprovalsPage()),
       if (can('materials.read')) (Icons.inventory_2_outlined, L.t('Material stock'), Brand.warn, MaterialsPage(canWrite: can('materials.write'))),
       if (can('gps.view')) (Icons.location_on_outlined, L.t('Live locations'), Brand.blue, const LivePage()),
+      if (can('employees.read')) (Icons.cake_outlined, L.t('Birthdays'), const Color(0xFFD9467A), const BirthdaysPage()),
       if (can('employees.read')) (Icons.badge_outlined, L.t('Employees'), Brand.navy2, EmployeesPage(canAdd: can('employees.write'), canRights: can('roles.manage'))),
     ];
     return Scaffold(body: Column(children: [

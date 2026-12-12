@@ -9,6 +9,7 @@ import { Files } from '../core/files';
 import { AuthUser, Perm, User, can, requireEmployee, scopeFilter } from '../core/auth';
 import { decrypt, encrypt, mask } from '../core/crypto';
 import { idParam, pick } from '../core/validate';
+import { birthdaySettings } from './birthdays';
 import { mailConfig, sendMail } from '../core/mail';
 import { istDate } from './calc';
 
@@ -358,7 +359,8 @@ export class PeopleController implements OnModuleInit, OnModuleDestroy {
     const tomorrow = new Date(Date.parse(day) + 86400000).toISOString().slice(0, 10);
     const q = (d: string) => this.db.q(`SELECT e.id, e.first_name, e.first_name || ' ' || COALESCE(e.last_name,'') name, g.name designation, (SELECT u.id FROM users u WHERE u.employee_id=e.id AND u.is_active) user_id
       FROM employees e LEFT JOIN designations g ON g.id=e.designation_id WHERE e.status <> 'exited' AND to_char(e.date_of_birth,'MM-DD')=to_char($1::date,'MM-DD')`, [d]);
-    const leaders = (await this.db.q(`SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.is_active AND r.key IN ('super_admin','admin','founder','director','hr_manager','accountant')`)).map((x: any) => x.id);
+    const bs = await birthdaySettings(this.db);
+    const leaders = (await this.db.q(`SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.is_active AND r.key = ANY($1)`, [bs.notify_roles])).map((x: any) => x.id);
     const everyone = (await this.db.q(`SELECT u.id FROM users u WHERE u.is_active`)).map((x: any) => x.id);
     const tom = await q(tomorrow);
     if (tom.length) await this.sendLang(leaders, ['🎂 कल जन्मदिन है', tom.map((b: any) => `कल ${b.name.trim()}${b.designation ? ` (${b.designation})` : ''} का जन्मदिन है`).join('\n') + '\nचाहें तो wish / छोटा celebration plan कर लें।'],
@@ -368,7 +370,7 @@ export class PeopleController implements OnModuleInit, OnModuleDestroy {
       const n = b.name.trim();
       if (b.user_id) await this.sendLang([b.user_id], [`🎂 जन्मदिन मुबारक हो, ${b.first_name}!`, `Shree Deshik Infra परिवार की ओर से आपको जन्मदिन की हार्दिक शुभकामनाएँ 🎉\nआपका यह साल सेहत, ख़ुशी और सफलता से भरा हो। आपकी मेहनत से ही हमारी नींव मज़बूत है 🙏`],
         [`🎂 Happy Birthday, ${b.first_name}!`, `Warm wishes from the whole Shree Deshik Infra family 🎉\nMay this year bring you good health, happiness and success. Your hard work makes our foundation strong 🙏`], 'birthday_wish', { type: 'employees', id: b.id });
-      const others = everyone.filter((i: number) => i !== b.user_id);
+      const others = bs.announce ? everyone.filter((i: number) => i !== b.user_id) : [];
       await this.sendLang(others, ['🎉 आज जन्मदिन है', `आज ${n}${b.designation ? ` (${b.designation})` : ''} का जन्मदिन है 🎂 उन्हें wish ज़रूर करें!`], ['🎉 Birthday today', `Today is ${n}'s birthday${b.designation ? ` (${b.designation})` : ''} 🎂 Do wish them!`], 'birthday', { type: 'employees', id: b.id });
     }
     return { tomorrow: tom.length, today: tod.length };

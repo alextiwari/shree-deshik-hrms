@@ -86,6 +86,10 @@ export class Files {
       if (!ok && f.purpose === 'crm') ok = !!(await this.db.one(`SELECT 1 FROM users u WHERE u.id=$2 AND u.login_phone IS NOT NULL AND (
           EXISTS (SELECT 1 FROM crm_documents d JOIN crm_bookings b ON b.id=d.booking_id WHERE d.file_id=$1 AND d.visible_to_buyer AND b.phone=u.login_phone AND b.status='active')
           OR EXISTS (SELECT 1 FROM crm_project_updates pu JOIN crm_units x ON x.project_id=pu.project_id JOIN crm_bookings b ON b.unit_id=x.id WHERE pu.photo_file_id=$1 AND b.phone=u.login_phone AND b.status='active'))`, [id, user.userId]));
+      // profile photo on that person's birthday: shown on everyone's birthday card when announcements are on
+      if (!ok && f.purpose === 'photo') ok = !!(await this.db.one(`SELECT 1 FROM employees e WHERE e.photo_file_id=$1 AND e.status <> 'exited'
+          AND to_char(e.date_of_birth,'MM-DD') = to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'MM-DD')
+          AND COALESCE((SELECT (value->>'announce')::boolean FROM system_settings WHERE key='birthdays'), true)`, [id]));
       if (!ok) throw new ForbiddenException('You are not allowed to open this file');
     }
     const full = path.join(config.storageDir, f.stored_name);

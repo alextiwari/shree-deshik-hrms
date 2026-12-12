@@ -18,6 +18,17 @@ class L {
   }
   /// English text used across the screens → Hindi / Gujarati.
   static const Map<String, Map<String, String>> _e = {
+    // ---- #40 birthdays
+    "Birthday today": {'hi': "आज जन्मदिन है", 'gu': "આજે જન્મદિવસ છે"},
+    "Do wish them today! 🎉": {'hi': "आज उन्हें शुभकामनाएँ ज़रूर दें! 🎉", 'gu': "આજે તેમને શુભેચ્છા જરૂર આપો! 🎉"},
+    "Birthdays": {'hi': "जन्मदिन", 'gu': "જન્મદિવસ"},
+    "No birthdays in the next 30 days": {'hi': "अगले 30 दिन में कोई जन्मदिन नहीं", 'gu': "આગામી 30 દિવસમાં કોઈ જન્મદિવસ નથી"},
+    "Today 🎂": {'hi': "आज 🎂", 'gu': "આજે 🎂"},
+    "Tomorrow": {'hi': "कल", 'gu': "આવતીકાલે"},
+    "Birthday poster": {'hi': "जन्मदिन पोस्टर", 'gu': "જન્મદિવસ પોસ્ટર"},
+    "Design": {'hi': "डिज़ाइन", 'gu': "ડિઝાઇન"},
+    "Save & share": {'hi': "सेव करके शेयर करें", 'gu': "સેવ કરીને શેર કરો"},
+    "The poster opens in your gallery – share it from there.": {'hi': "पोस्टर गैलरी में खुलेगा – वहीं से शेयर करें।", 'gu': "પોસ્ટર ગૅલેરીમાં ખુલશે – ત્યાંથી શેર કરો."},
     // ---- #36 phase 5 (app screens)
     "Starting…": {'hi': "शुरू हो रहा है…", 'gu': "શરૂ થાય છે…"},
     "Downloaded ✓ – press Install on the next screen.": {'hi': "डाउनलोड हुआ ✓ – अगली स्क्रीन पर इंस्टॉल दबाएँ।", 'gu': "ડાઉનલોડ થયું ✓ – આગલી સ્ક્રીન પર ઇન્સ્ટોલ દબાવો."},

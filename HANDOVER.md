@@ -219,3 +219,8 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - Phase 6 (downloads): website `download()` and the app send `X-Lang`; `backend/src/core/doclang.ts` translates headings only (`dt`) and picks the PDF font (`pdfFonts`): DejaVu for English, Noto Sans Devanagari / Gujarati (OFL, `backend/assets`) for Hindi / Gujarati. Done for payslip PDF and all leave reports (PDF + Excel). Hindi names in leave-report PDFs no longer get stripped in Hindi/Gujarati mode.
 - Stay English on purpose: legal letters, cost sheet, Excel files that are imported back (employee / inventory / client templates), CSV registers, and the scheduled WhatsApp attendance PDF.
 - Test: `tests/e2e/zzzz-doc-language.test.mjs`.
+
+## Birthdays (#40)
+- Backend `modules/birthdays.ts`: `GET /birthdays` (HR calendar, `employees.read`, never the birth year), `GET /birthdays/today` (everyone; others only when `announce` is on), `GET/PUT /settings/birthdays` (alert roles + announce; HR or Admin). Migration 035. The daily 9 AM job uses these settings. Profile photo is viewable by everyone on that person's birthday (files.ts).
+- Website: HR → Birthdays (`/birthdays/`), poster drawn on canvas in `lib/poster.ts` (5 styles × 5 messages × EN/HI/GU, download / share).
+- App: `screens/birthdays.dart` — colleague card once per day with a short chime (`assets/sounds/birthday.wav`), own card shows the photo, HR list + poster (save opens it for sharing).
