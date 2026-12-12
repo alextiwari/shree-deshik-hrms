@@ -168,10 +168,13 @@ export class AttendanceController implements OnModuleInit {
 
   /** Today's (or any date's) working plan for the employee: shift times, grace, and whether it is a working day. */
   async workPlan(eid: number, date: string) {
-    const { row, shift } = await this.calc.employee(eid);
+    const { row, shift: base } = await this.calc.employee(eid);
+    // #14 roster for this day (another shift, or an off day)
+    const ro = await this.db.one(`SELECT r.is_off, s.start_time::text st, s.end_time::text et, s.break_minutes, s.grace_minutes FROM shift_roster r LEFT JOIN shifts s ON s.id=r.shift_id WHERE r.employee_id=$1 AND r.work_date=$2`, [eid, date]).catch(() => null);
+    const shift = ro?.st ? { start_time: ro.st.slice(0, 5), end_time: ro.et.slice(0, 5), break_minutes: ro.break_minutes, grace_minutes: ro.grace_minutes } : base;
     if (!shift) return { date, working: false, why: 'no_shift' as string, start: null as string | null, end: null as string | null, grace: 0 };
     const wd = new Date(date + 'T00:00:00Z').getUTCDay();
-    if ((row.weekly_off_days as number[] ?? []).includes(wd)) return { date, working: false, why: 'weekly_off', start: shift.start_time, end: shift.end_time, grace: shift.grace_minutes ?? 0 };
+    if (ro ? ro.is_off : (row.weekly_off_days as number[] ?? []).includes(wd)) return { date, working: false, why: 'weekly_off', start: shift.start_time, end: shift.end_time, grace: shift.grace_minutes ?? 0 };
     const hol = await this.db.one(`SELECT name FROM holidays WHERE holiday_date=$1 AND (scope='company' OR (scope='department' AND department_id=$2) OR (scope='site' AND site_id=$3) OR (scope='employee' AND employee_id=$4)) LIMIT 1`, [date, row.department_id, row.site_id, eid]);
     if (hol) return { date, working: false, why: 'holiday', start: shift.start_time, end: shift.end_time, grace: shift.grace_minutes ?? 0 };
     const lv = await this.db.one(`SELECT request_kind FROM leave_requests WHERE employee_id=$1 AND status IN ('approved','pending') AND $2::date BETWEEN from_date AND to_date AND request_kind IN ('full_day','emergency') AND half_day_session IS NULL AND COALESCE(hours,0)=0 LIMIT 1`, [eid, date]).catch(() => null);
@@ -267,7 +270,7 @@ export class AttendanceController implements OnModuleInit {
     if (res.session_seq === 1 && !offlineAt) {
       if (res.late_minutes > 0) {
         const lang = (await this.db.one('SELECT language FROM users WHERE id=$1', [u.userId]).catch(() => null))?.language;
-        const sh = await this.db.one('SELECT s.start_time::text st, s.grace_minutes g FROM employees e JOIN shifts s ON s.id=e.shift_id WHERE e.id=$1', [eid]).catch(() => null);
+        const sh = await this.db.one(`SELECT COALESCE(rs.start_time, s.start_time)::text st, COALESCE(rs.grace_minutes, s.grace_minutes) g FROM employees e LEFT JOIN shifts s ON s.id=e.shift_id LEFT JOIN shift_roster r ON r.employee_id=e.id AND r.work_date=$2 LEFT JOIN shifts rs ON rs.id=r.shift_id WHERE e.id=$1`, [eid, res.work_date]).catch(() => null);
         const lateMonth = await this.db.one(`SELECT count(*)::int n FROM attendance WHERE employee_id=$1 AND late_minutes > 0 AND work_date >= date_trunc('month', $2::date)`, [eid, res.work_date]).catch(() => ({ n: 1 }));
         const t = sh ? sh.st.slice(0, 5) : ''; const g = sh?.g ? (lang === 'en' ? ` (+${sh.g} min grace)` : ` (+${sh.g} मिनट छूट)`) : (lang === 'en' ? ' (no grace)' : ' (कोई छूट नहीं)');
         await this.notify.send([u.userId], lang === 'en' ? `⚠️ Late warning – ${res.late_minutes} min late` : `⚠️ Late warning – ${res.late_minutes} मिनट late`,

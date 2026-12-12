@@ -8,6 +8,7 @@ import { useApp } from '@/lib/ctx';
 import { SourceManager } from '@/components/Campaigns';
 import { BookingsHub, CustomerEdit, PossessionPanel } from '@/components/CrmCustomers';
 import { SampleBtn } from '@/components/Sample';
+import { QuotationModal, shareOnWhatsApp } from '@/components/Quotes';
 import { LoginShare, PartnerDetail, PostSales, StagesAndUpdates } from '@/components/Crm2';
 
 /* ============================================================ helpers */
@@ -35,7 +36,7 @@ const fieldErr = (e: any, k: string) => !!e?.errors?.some((x: string) => x.start
 
 /* ============================================================ lead detail */
 export function LeadModal({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged?: () => void }) {
-  const meta = useMeta(); const L = useLoad<any>(`/crm/leads/${id}`); const toast = useToast(); const [mode, setMode] = useState<'' | 'fu' | 'call' | 'visit' | 'book'>(''); const [f, setF] = useState<any>({}); const [err, setErr] = useState<any>(null);
+  const meta = useMeta(); const L = useLoad<any>(`/crm/leads/${id}`); const toast = useToast(); const [mode, setMode] = useState<'' | 'fu' | 'call' | 'visit' | 'book'>(''); const [f, setF] = useState<any>({}); const [err, setErr] = useState<any>(null); const [quote, setQuote] = useState(false);
   const l = L.data; const m = meta.data;
   const done = (msg: string) => { toast(msg); setMode(''); setF({}); setErr(null); L.reload(); onChanged?.(); };
   const run = async (fn: () => Promise<any>, msg: string) => { try { await fn(); done(msg); } catch (e) { setErr(e); } };
@@ -46,8 +47,10 @@ export function LeadModal({ id, onClose, onChanged }: { id: number; onClose: () 
       <a className="btn sm" href={wa(l.phone, `Namaste ${l.name.split(' ')[0]} ji, Shree Deshik Infra se${l.project ? ' – ' + l.project : ''}.`)} target="_blank" rel="noreferrer"><I.MessageCircle size={14} />WhatsApp</a>
       <button className="btn sm" onClick={() => { setMode('fu'); setF({ status: l.status === 'new' ? 'in_followup' : l.status, next: localDT() }); }}><I.RotateCw size={14} />Follow-up done</button>
       <button className="btn sm" onClick={() => { setMode('visit'); setF({ status: 'scheduled', at: localDT(), project_id: l.project_id }); }}><I.MapPin size={14} />Site visit</button>
+      {l.status !== 'booked' && <button className="btn sm" onClick={() => setQuote(true)}><I.FileSignature size={14} />Quotation</button>}
       {m.me.bookings && l.status !== 'booked' && <button className="btn sm primary" onClick={() => setMode('book')}><I.BadgeCheck size={14} />Book unit</button>}
     </div>
+    {quote && <QuotationModal lead={l} onClose={() => setQuote(false)} onDone={() => L.reload()} />}
     <ErrorBox e={err} />
     {mode === 'fu' && <div className="card card-in mb"><div className="form">
       <Fld label="Status" req><select value={f.status} onChange={e => setF({ ...f, status: e.target.value })}>{m.statuses.filter((s: string) => s !== 'booked').map((s: string) => <option key={s} value={s}>{ST_LABEL[s]}</option>)}</select></Fld>
@@ -241,7 +244,7 @@ export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: 
     <PostSales booking={b} onChanged={B.reload} />
     <CustomerEdit id={id} onSaved={() => { B.reload(); onChanged?.(); }} />
     <PossessionPanel id={id} onChanged={B.reload} />
-    <div className="row wrap mt" style={{ gap: 6 }}><span className="small muted">Letters (PDF):</span>{[['receipt', 'Last receipt'], ['allotment', 'Allotment letter'], ['demand', 'Demand letter'], ['noc', 'NOC for bank']].map(([k, l]) => <a key={k} className="btn sm" href={`/crm/letter/?kind=${k}&id=${id}`} target="_blank" rel="noreferrer"><I.FileText size={13} />{l}</a>)}</div>
+    <div className="row wrap mt" style={{ gap: 6 }}><span className="small muted">Letters (PDF):</span>{[['receipt', 'Last receipt'], ['allotment', 'Allotment letter'], ['demand', 'Demand letter'], ['noc', 'NOC for bank']].map(([k, l]) => <a key={k} className="btn sm" href={`/crm/letter/?kind=${k}&id=${id}`} target="_blank" rel="noreferrer"><I.FileText size={13} />{l}</a>)}<button className="btn sm" style={{ background: '#25D366', color: '#fff', borderColor: '#25D366' }} onClick={() => shareOnWhatsApp(`/crm/bookings/${id}/demand-share`, toast)}><I.MessageCircle size={13} />Demand on WhatsApp</button></div>
     <div className="row mt"><button className="btn" onClick={() => window.print()}><I.Printer size={14} />Print</button>{m?.me.all && b.status === 'active' && <button className="btn right" style={{ color: 'var(--c-danger)' }} onClick={async () => { const why = prompt('Reason for cancelling this booking?'); if (!why) return; try { await post(`/crm/bookings/${id}/cancel`, { reason: why }); toast('Booking cancelled – unit is free again'); onChanged?.(); onClose(); } catch (e) { setErr(e); } }}>Cancel booking</button>}</div>
   </Modal>;
 }

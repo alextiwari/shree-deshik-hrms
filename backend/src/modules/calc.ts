@@ -30,6 +30,9 @@ export class Calc {
     const deductGap = (await c.query(`SELECT value->>'deduct_gap_between_sessions' v FROM system_settings WHERE key='punch_out_reminder'`)).rows[0]?.v === 'true';
     const punches = new Map((await c.query(`SELECT * FROM attendance WHERE employee_id=$1 AND work_date BETWEEN $2 AND $3`, [employeeId, from, to])).rows.map(r => [r.work_date, r]));
     const hol = new Set((await c.query(`SELECT holiday_date FROM holidays WHERE holiday_date BETWEEN $1 AND $2 AND (scope='company' OR (scope='department' AND department_id=$3) OR (scope='site' AND site_id=$4) OR (scope='employee' AND employee_id=$5))`, [from, to, row.department_id, row.site_id, employeeId])).rows.map(r => r.holiday_date));
+    // #14 roster: a day can have another shift, or be an off day, than the employee's normal plan
+    const roster = new Map((await c.query(`SELECT r.work_date, r.is_off, s.start_time::text st, s.end_time::text et, s.break_minutes, s.grace_minutes FROM shift_roster r LEFT JOIN shifts s ON s.id=r.shift_id WHERE r.employee_id=$1 AND r.work_date BETWEEN $2 AND $3`, [employeeId, from, to]).catch(() => ({ rows: [] as any[] }))).rows
+      .map((r: any) => [String(r.work_date instanceof Date ? r.work_date.toISOString() : r.work_date).slice(0, 10), r]));
     const leaves = (await c.query(`SELECT * FROM leave_requests WHERE employee_id=$1 AND status='approved' AND from_date <= $3 AND to_date >= $2`, [employeeId, from, to])).rows;
     const dates: string[] = []; for (let d = new Date(from + 'T00:00:00Z'); d <= new Date(to + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) dates.push(d.toISOString().slice(0, 10));
     let configError: string | null = null; const todayIst = istDate();
@@ -39,7 +42,9 @@ export class Calc {
     const days: (DayResult & { attendance_id?: number; punch_in_at?: string; punch_out_at?: string; in_within_geofence?: boolean | null; duty_type?: string })[] = [];
     for (const date of dates) {
       const p = punches.get(date);
-      const isHoliday = hol.has(date), isWeeklyOff = (row.weekly_off_days as number[]).includes(weekdayOf(date));
+      const ro: any = roster.get(String(date).slice(0, 10));
+      const isHoliday = hol.has(date), isWeeklyOff = ro ? !!ro.is_off : (row.weekly_off_days as number[]).includes(weekdayOf(date));
+      const dayShift: ShiftInfo | null = ro?.st ? { start_time: ro.st.slice(0, 5), end_time: ro.et.slice(0, 5), break_minutes: ro.break_minutes, grace_minutes: ro.grace_minutes } : shift;
       let leave: { fraction: number; is_paid: boolean; leave_code?: string } | null = null; const perms: Permission[] = []; let wfh = false;
       for (const l of leaves) {
         if (date < l.from_date || date > l.to_date) continue;
@@ -50,12 +55,12 @@ export class Calc {
         else { const kind = (l.request_kind === 'emergency' ? 'hourly' : l.request_kind) as Permission['kind']; perms.push({ kind, minutes: Math.round(Number(l.hours || 0) * 60), is_paid: paid }); }
       }
       let cfgErr: string | null = null;
-      if (att) { try { requiredDailyMinutes(att.rules, info, shift); } catch (e: any) { cfgErr = e.message; configError = cfgErr; } }
+      if (att) { try { requiredDailyMinutes(att.rules, info, dayShift); } catch (e: any) { cfgErr = e.message; configError = cfgErr; } }
       if (!att || cfgErr) {
         days.push({ date, status: isHoliday ? 'holiday' : isWeeklyOff ? 'weekly_off' : leave?.fraction === 1 ? 'on_leave' : p ? 'present' : 'absent', required_minutes: 0, worked_minutes: p?.worked_minutes ?? 0, credited_minutes: 0, late_minutes: p?.late_minutes ?? 0, early_minutes: 0, overtime_minutes: 0, late_waived: false, early_waived: false, leave: leave ?? undefined, notes: [cfgErr ?? 'No attendance policy configured'], attendance_id: p?.id, punch_in_at: p?.punch_in_at, punch_out_at: p?.punch_out_at });
         continue;
       }
-      let r = evaluateDay({ date, policy: att.rules as AttendancePolicyRules, employee: info, shift, punch: p ? { punch_in_at: p.punch_in_at ? new Date(p.punch_in_at) : null, punch_out_at: p.punch_out_at ? new Date(p.punch_out_at) : null, gap_minutes: deductGap ? p.gap_minutes ?? 0 : 0 } : null, isHoliday, isWeeklyOff, leave, permissions: perms });
+      let r = evaluateDay({ date, policy: att.rules as AttendancePolicyRules, employee: info, shift: dayShift, punch: p ? { punch_in_at: p.punch_in_at ? new Date(p.punch_in_at) : null, punch_out_at: p.punch_out_at ? new Date(p.punch_out_at) : null, gap_minutes: deductGap ? p.gap_minutes ?? 0 : 0 } : null, isHoliday, isWeeklyOff, leave, permissions: perms });
       // Overtime counts only when the employee gave a reason for staying after shift end (or HR approved it)
       if (otNeedsReason && p && !p.ot_reason && r.overtime_minutes > 0) r = { ...r, overtime_minutes: 0, notes: [...r.notes, 'Overtime not counted – no reason given'] };
       // #16: only overtime approved by the manager / HR is paid (approved minutes may be less than worked)

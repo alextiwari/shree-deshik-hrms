@@ -18,6 +18,10 @@ class L {
   }
   /// English text used across the screens → Hindi / Gujarati.
   static const Map<String, Map<String, String>> _e = {
+    // ---- old ideas batch C (#14)
+    "My roster": {'hi': "मेरा रोस्टर", 'gu': "મારું રોસ્ટર"},
+    "Off": {'hi': "छुट्टी", 'gu': "રજા"},
+    "Changed": {'hi': "बदला गया", 'gu': "બદલાયું"},
     // ---- old ideas batch B (#16)
     "Overtime": {'hi': "ओवरटाइम", 'gu': "ઓવરટાઇમ"},
     "Approved": {'hi': "मंज़ूर", 'gu': "મંજૂર"},

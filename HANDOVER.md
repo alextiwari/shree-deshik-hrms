@@ -288,3 +288,20 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
   - ESI employer share is 3.25%. TDS comes from deductions or adjustments labelled TDS. Each report says "check with CA".
 - Web pages: `/overtime`, `/incentives`, `/payroll-tools`; F&F panel inside HR → Exits; UAN / ESIC on the employee bank tab. App: `screens/overtime.dart`.
 - Test: `tests/e2e/zzzz-payroll-extras.test.mjs`.
+
+## Old ideas batch C — #12 quotation + share links, #14 shift roster (#24 was already built)
+- Code: migration `042_quotes_roster.sql` and `modules/quotes-roster.ts`.
+- **#12 Quotation**
+  - `POST /crm/quotations` works only for available / hold units that have a rate. Agreement value = rate − discount; the discount is allowed only with crm.leads.all or crm.price.approve. Project charges are worked out like `applyCharges` (optional charges only if chosen). Quote numbers look like `QT-YYYYMM-0001`. A lead activity note is added.
+  - Listing and opening: own quotations only unless crm.leads.all. PDF at `GET /crm/quotations/:id.pdf`.
+- **Share links:** table `crm_share_links` holds random 24-byte tokens.
+  - `POST /crm/quotations/:id/share` makes a link that expires with the quotation. `POST /crm/bookings/:id/demand-share` makes a 30-day demand letter link for what is due now.
+  - Public `GET /api/share/:token` serves the PDF (no-store, noindex) and counts opens. The web opens wa.me with the link.
+  - Web: page `/crm/quotations`, a "Quotation" button in the lead modal, and "Demand on WhatsApp" in the booking letters row.
+- **#14 Shift roster**
+  - Table `shift_roster`: one row per employee per date, holding a shift, a site, or off.
+  - `calc.evaluate` uses the roster shift / off for that day, and so do `workPlan` (the schedule and reminders) and the late-alert text.
+  - Endpoints: `GET /roster` (manager scope; attendance.manage = everyone), `PUT /roster` (≤1000 cells, team only, blocked in final payroll months, notifies the employee about future dates), `POST /roster/bulk` (range + weekdays), `GET /me/roster`.
+  - Web page `/roster` (week grid, copy last week, assign many). App `screens/roster.dart` (More → My roster).
+- **#24** project expense / vendor bills and payments already existed (construction budget vs actual, purchase & site ops, vendor portal). The issue was closed with that explanation.
+- Test: `tests/e2e/zzzz-quotes-roster.test.mjs`.
