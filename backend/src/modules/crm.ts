@@ -573,8 +573,9 @@ export class CrmController {
     if (d.rate !== undefined && !(await priceChange(this.db.pool, u, x.id, x.rate, d.rate, d.note ?? null))) { delete d.rate; priceRequested = true; }
     const hold = d.status === 'hold' ? new Date(Date.now() + (d.hold_hours ?? 48) * 3600e3) : null; delete d.hold_hours;
     const k = Object.keys(d);
-    const r = (await this.db.q(`UPDATE crm_units SET ${k.map((y, i) => `"${y}"=$${i + 2}`).join(',')}${k.length ? ',' : ''} hold_until=CASE WHEN status='hold' THEN $${k.length + 2}::timestamptz ELSE NULL END, hold_by=CASE WHEN status='hold' THEN $${k.length + 3}::int ELSE NULL END, updated_at=now() WHERE id=$1 RETURNING *`,
-      [x.id, ...k.map(y => d[y]), hold ?? x.hold_until, hold ? u.userId : x.hold_by]))[0];
+    const r = (await this.db.q(`UPDATE crm_units SET ${k.map((y, i) => `"${y}"=$${i + 2}`).join(',')}${k.length ? ',' : ''} hold_until=$${k.length + 2}::timestamptz, hold_by=$${k.length + 3}::int, updated_at=now() WHERE id=$1 RETURNING *`,
+      // CASE on "status" would read the OLD row, so the hold time/person were lost when an available unit was put on hold – decide here from the new status
+      [x.id, ...k.map(y => d[y]), (d.status ?? x.status) === 'hold' ? (hold ?? x.hold_until) : null, (d.status ?? x.status) === 'hold' ? (hold ? u.userId : x.hold_by) : null]))[0];
     const ch = diff(pickUnitRow(x), pickUnitRow(r)); if (Object.keys(ch).length || priceRequested) await unitHist(this.db.pool, [{ unit_id: x.id, project_id: x.project_id, label: x.label, action: priceRequested && !Object.keys(ch).length ? 'price_request' : 'update', old: Object.fromEntries(Object.entries(ch).map(([k, v]) => [k, v[0]])), new: { ...Object.fromEntries(Object.entries(ch).map(([k, v]) => [k, v[1]])), ...(priceRequested ? { requested_rate: b?.rate } : {}) }, reason: d.note ?? null, by: u.userId }]);
     await this.audit.log(u, 'crm.unit.update', 'crm_unit', x.id, d); return { ...r, price_requested: priceRequested };
   }

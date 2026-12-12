@@ -81,6 +81,10 @@ test('Sales CRM: inventory, leads with duplicate check & privacy, follow-up, tel
   // hold → booking → receipts
   const u101 = units.find(u => u.label === '101'), u102 = units.find(u => u.label === '102');
   ok(await api('ravi', 'PATCH', `/crm/units/${u101.id}`, { status: 'hold', hold_hours: 24 }));
+  const held = ok(await api('ravi', 'PATCH', `/crm/units/${u101.id}`, { status: 'hold', hold_hours: 24 }));
+  assert.ok(held.hold_until && held.hold_by, 'hold keeps who and until when');
+  const inv = ok(await api('ravi', 'GET', `/crm/inventory/units?project_id=${u101.project_id}&q=101`)).rows.find(x => x.id === u101.id);
+  assert.equal(inv.status, 'hold'); assert.ok(inv.hold_by_name, 'inventory list shows who holds the unit (Inventory Management drawer)');
   assert.equal((await api('ravi', 'PATCH', `/crm/units/${u102.id}`, { status: 'blocked' })).status, 403, 'only managers block');
   assert.equal((await api('ravi', 'PATCH', `/crm/units/${u102.id}`, { rate: 1 })).status, 403, 'only managers change price');
   const bk = ok(await api('ravi', 'POST', '/crm/bookings', { unit_id: u101.id, lead_id: L1.id, buyer_name: 'Neeraj Test', phone: ph(1), discount: 50000, booking_amount: 200000, mode: 'RTGS', loan_bank: 'SBI', loan_amount: 1500000 }));

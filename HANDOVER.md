@@ -334,3 +334,10 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - Web: booking modal panel (preview iframe, print, download, save, versions, form details), template field in New booking, Settings → Booking form (default template, logos incl. per-project logo).
 - App: booking detail → form icon (choose template, open PDF, save).
 - Test: `tests/e2e/zzzz-booking-form.test.mjs` (12 pages each, no record change, versions, rights, Aadhaar refused).
+
+## Inventory Management screen (project-wise) – Dec 2026
+- Website menu group **Inventory**: Project inventory (`/crm/inventory-hub/`, new), Unit management (`/crm/units/`), Layout & availability (`/crm/plans/`), Price management (`/crm/prices/`), Inventory reports (`/crm/inventory-reports/`, same screen opened on Overview with Print).
+- `admin-web/components/InventoryHub.tsx`: project cards (All + each project) scope the whole page; KPIs (total / available / hold / booked / sold, sales value + collected); tabs Overview (donut, project-wise table, recent bookings), Unit list, Layout view (tile map split by an internal road), Bookings & clients (grouped per project in All view); unit side drawer with client, booking, payment schedule (real `crm_booking_schedule`; standard 10/20/40/30 split only if a booking has no schedule), hold info, Put on hold / Create booking.
+- Real data only, no mock: `GET crm/projects`, `GET crm/inventory/units` (now also returns `hold_by_name`), `GET crm/bookings`, `GET crm/bookings/:id/post-sales`. Money columns need `crm.bookings` / `crm.receipts`.
+- Fix: putting an available unit on hold now saves `hold_until` / `hold_by` (before, the UPDATE read the old status, so holds had no expiry and no holder).
+- Screenshots (local demo data): `documentation/screenshots/inventory/`.
