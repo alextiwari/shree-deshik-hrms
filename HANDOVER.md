@@ -334,3 +334,41 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - Web: booking modal panel (preview iframe, print, download, save, versions, form details), template field in New booking, Settings → Booking form (default template, logos incl. per-project logo).
 - App: booking detail → form icon (choose template, open PDF, save).
 - Test: `tests/e2e/zzzz-booking-form.test.mjs` (12 pages each, no record change, versions, rights, Aadhaar refused).
+
+## Permission Center + field-level rights (same engine)
+- Rights are still "main role + extra roles + per-person grants − revokes".
+- **Field rights** are ordinary permissions in `shared` PERMISSIONS: `crm.field.contact`, `crm.field.price`, `crm.field.payments`, `crm.field.commission`, `crm.field.loan`, `crm.export`.
+  - `FIELD_DEFAULTS` gives them to every role that has the parent right (code + migration 045), so nothing changed for existing roles.
+  - The server enforces them in `core/fields.ts`:
+    - `guardRow` masks phone/email and nulls money, loan and commission values.
+    - `dropHidden` ignores masked values coming back in edits.
+  - Wired into: leads list/detail, telecall queue, bookings list/detail/dashboard, ledger (403), customer edit, partners.
+  - Booking with your own price or a discount needs `crm.field.price`; loan edits need `crm.field.loan`.
+- **No escalation** (`modules/permission-center.ts` `assertWithin`, also used in `auth.ts`):
+  - Nobody hands out a right they don't have: per-person rights, extra roles, role create/edit, user create/role change, bulk create.
+  - Nobody changes their own rights or roles, or a role they hold.
+  - The Super Admin can't be reduced.
+  - `admin` / `founder` / `director` roles follow the code; limit a person in them with revokes.
+- **High-risk rights** (`HIGH_RISK_PERMS`) given by anyone but the Super Admin create a `permission_change_requests` row, which only the Super Admin approves.
+- **Temporary access:** `user_permissions.starts_at` (and `expires_at`). Every effective-permission query checks both.
+- `PERMISSION_MATRIX` / `FIELD_MATRIX` (shared) map module × action → permission for the UI.
+- Endpoints under `/permission-center/`: `meta`, `roles/:id` (PUT), `roles/:id/reset` (confirm), `users/:id/preview` (each right with its source), `users/:id/permission`, `bulk`, `templates` (+ apply / delete), `requests` (+ decide), `history`.
+- Web page `/permission-center`. Test: `zzzz-permission-center`.
+
+## Premium UI, global search, inventory overview
+- Migration 046 adds the "Premium Navy & Gold" theme (light + dark, contrast checked). It becomes active for the admin site only if the company was on the built-in / corporate theme. Change it in Branding.
+- `GET /search?q=` (`modules/search.ts`): projects, units, leads, customers/bookings, booking documents, employees. Each group is shown only with the right, uses the same own-records scope, and masks contacts.
+  - Web `GlobalSearch` sits in the top bar (Ctrl+K) and opens the lead / booking modals in place.
+- `GET /crm/inventory/overview` feeds the web page `/crm/overview` (tiles, donut, project table, quick actions, recent unit changes). `/crm/inventory/?project=` opens that project.
+
+## Plan Studio additions
+- Migration 047: `project_plan_versions` holds snapshots and drafts, plus `projects.model_file_id` and `model_meta`.
+- `PUT /crm/projects/:id/plan` now keeps a published version. `POST .../plan/draft` keeps a draft without touching the live plan or the units.
+  - `GET .../plan/versions` and `GET /crm/plan-versions/:id`.
+  - Web: Versions tab with a compare (units added / removed / moved, area, amenities, details), "Save draft" / "Publish plan", "Continue a saved draft", undo/redo (Ctrl+Z / Ctrl+Y).
+  - A confirmation appears before saved project details are replaced. The units read from the PDF go through an editable review table with "Check" marks and "Save these units only".
+- **3D model:** `POST /crm/projects/:id/model` accepts GLB / self-contained glTF 2.0, up to 100 MB.
+  - Checks: magic number and complete length, at least one mesh; OBJ / FBX / SKP / DWG are refused with "export as GLB".
+  - Files purpose `model3d`, with the same viewers as project files. Shown with `public/model-viewer.min.js` (Google model-viewer, Apache-2.0, loaded locally).
+  - No model → an honest placeholder; the layout 3D is still drawn from the 2D plan.
+- Test: `zzzz-plan-studio`.

@@ -21,6 +21,9 @@ export const PERMISSIONS = {
   'construction.view': 'Construction: see stages, work orders, progress reports, issues, budgets', 'construction.manage': 'Construction: manage stages, work orders, RA bills, DPR, issues, budgets',
   'sales.targets': 'Sales: set monthly targets & incentives',
   'vendor.portal': 'Vendor / contractor login: own purchase orders, work orders, bills & payments',
+  'crm.field.contact': 'Field: see customer / lead mobile & email (masked otherwise)', 'crm.field.price': 'Field: set booking price & discount',
+  'crm.field.payments': 'Field: see payment amounts, receipts & balances', 'crm.field.commission': 'Field: see channel-partner commission',
+  'crm.field.loan': 'Field: see & edit loan bank / loan amount on bookings', 'crm.export': 'Sales CRM: Excel exports & downloads',
   'reports.read': 'Reports & exports', 'roles.manage': 'Manage users, roles & permissions', 'settings.manage': 'System settings', 'audit.read': 'Audit logs',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
@@ -55,6 +58,64 @@ export const SYSTEM_ROLES: Record<string, { name: string; permissions: string[] 
   site_engineer: { name: 'Site Engineer', permissions: ['crm.possession', 'materials.read', 'materials.write', 'construction.manage', 'construction.view', 'tasks.manage', 'attendance.read'] },
   employee: { name: 'Employee', permissions: [] },
 };
+/**
+ * Field-level rights (same engine: they are ordinary permissions). A role gets them by default when it has one of the
+ * "parent" rights, so nothing changes for existing roles; Super Admin can then switch single fields off per role or person.
+ */
+export const FIELD_DEFAULTS: Record<string, string[]> = {
+  'crm.field.contact': ['crm.leads.own', 'crm.leads.all', 'crm.telecall', 'crm.bookings', 'crm.receipts'],
+  'crm.field.price': ['crm.bookings'],
+  'crm.field.payments': ['crm.bookings', 'crm.receipts'],
+  'crm.field.commission': ['crm.bookings', 'crm.leads.all'],
+  'crm.field.loan': ['crm.bookings', 'crm.receipts'],
+  'crm.export': ['crm.leads.all', 'crm.receipts'],
+};
+for (const [key, r] of Object.entries(SYSTEM_ROLES)) {
+  if (key === 'super_admin') continue;
+  for (const [f, parents] of Object.entries(FIELD_DEFAULTS)) if (!r.permissions.includes(f) && parents.some(p => r.permissions.includes(p))) r.permissions.push(f);
+}
+/** Rights that only the Super Admin may hand out directly; when someone else asks to give them, the Super Admin approves first. */
+export const HIGH_RISK_PERMS = ['roles.manage', 'settings.manage', 'salary.edit', 'employees.sensitive', 'payroll.lock', 'accounts.manage', 'audit.read'];
+
+/** Permission matrix: module × action → the permission that controls it ('' = not a separate right for that module). */
+export const PERMISSION_ACTIONS = ['view', 'add', 'edit', 'delete', 'approve', 'export', 'assign', 'manage'] as const;
+export const PERMISSION_MATRIX: { module: string; group: string; actions: Partial<Record<(typeof PERMISSION_ACTIONS)[number], string>> }[] = [
+  { group: 'Sales CRM', module: 'Leads & enquiries', actions: { view: 'crm.leads.own', add: 'crm.leads.own', edit: 'crm.leads.own', assign: 'crm.leads.all', export: 'crm.export', manage: 'crm.leads.all' } },
+  { group: 'Sales CRM', module: 'Telecalling', actions: { view: 'crm.telecall', edit: 'crm.telecall' } },
+  { group: 'Sales CRM', module: 'Inventory & units', actions: { view: 'crm.inventory', add: 'crm.inventory.manage', edit: 'crm.inventory.manage', approve: 'crm.price.approve' } },
+  { group: 'Sales CRM', module: 'Bookings & agreements', actions: { view: 'crm.bookings', add: 'crm.bookings', edit: 'crm.bookings', delete: 'crm.leads.all', export: 'crm.export' } },
+  { group: 'Sales CRM', module: 'Payments & collection', actions: { view: 'crm.field.payments', add: 'crm.receipts', edit: 'crm.receipts', export: 'crm.export' } },
+  { group: 'Sales CRM', module: 'Possession & handover', actions: { view: 'crm.possession', edit: 'crm.possession', approve: 'crm.docs.approve' } },
+  { group: 'Sales CRM', module: 'Campaigns & marketing', actions: { view: 'crm.campaigns', add: 'crm.campaigns', edit: 'crm.campaigns' } },
+  { group: 'Sales CRM', module: 'Targets & incentives', actions: { view: 'sales.targets', edit: 'sales.targets' } },
+  { group: 'Home loans', module: 'Loan files', actions: { view: 'loan.view', add: 'loan.work', edit: 'loan.work', approve: 'loan.manage', assign: 'loan.manage', manage: 'loan.manage' } },
+  { group: 'HR', module: 'Employees', actions: { view: 'employees.read', add: 'employees.write', edit: 'employees.write', manage: 'hr.lifecycle' } },
+  { group: 'HR', module: 'Attendance', actions: { view: 'attendance.read', edit: 'attendance.manage', manage: 'shifts.manage' } },
+  { group: 'HR', module: 'Leave', actions: { view: 'leave.team', approve: 'approvals.act', export: 'leave.reports', manage: 'leave.manage' } },
+  { group: 'Payroll', module: 'Payroll', actions: { view: 'payroll.run', add: 'payroll.run', approve: 'payroll.approve', manage: 'payroll.lock' } },
+  { group: 'Payroll', module: 'Expenses', actions: { view: 'expenses.read_all', approve: 'expenses.review', manage: 'payments.record' } },
+  { group: 'Accounts', module: 'Accounts', actions: { view: 'accounts.read', add: 'accounts.post', manage: 'accounts.manage' } },
+  { group: 'Construction', module: 'Construction', actions: { view: 'construction.view', edit: 'construction.manage' } },
+  { group: 'Construction', module: 'Materials & purchase', actions: { view: 'materials.read', add: 'materials.write', manage: 'materials.manage', approve: 'purchase.manage' } },
+  { group: 'Admin', module: 'Tasks', actions: { view: 'tasks.manage', assign: 'tasks.manage' } },
+  { group: 'Admin', module: 'Reports', actions: { view: 'reports.read', export: 'reports.read' } },
+  { group: 'Admin', module: 'Users & permissions', actions: { view: 'audit.read', manage: 'roles.manage' } },
+  { group: 'Admin', module: 'Settings', actions: { manage: 'settings.manage' } },
+];
+/** Field-level rows shown under the matrix. */
+export const FIELD_MATRIX: { field: string; view?: string; edit?: string }[] = [
+  { field: 'Customer name & unit', view: 'crm.bookings' },
+  { field: 'Customer mobile & email', view: 'crm.field.contact' },
+  { field: 'Unit price & discount', view: 'crm.inventory', edit: 'crm.field.price' },
+  { field: 'Unit price list', view: 'crm.inventory', edit: 'crm.inventory.manage' },
+  { field: 'Payment amounts, receipts & balance', view: 'crm.field.payments', edit: 'crm.receipts' },
+  { field: 'Loan bank & loan amount', view: 'crm.field.loan', edit: 'crm.field.loan' },
+  { field: 'Channel-partner commission', view: 'crm.field.commission', edit: 'crm.leads.all' },
+  { field: 'Possession status', view: 'crm.possession', edit: 'crm.possession' },
+  { field: 'Employee bank / PAN / Aadhaar', view: 'employees.sensitive' },
+  { field: 'Employee salary', view: 'payroll.run', edit: 'salary.edit' },
+];
+
 /** Roles whose visibility is limited to their own scope (site / department / reports). */
 export const SCOPED_ROLES = ['site_manager', 'department_head'];
 export function hasPermission(perms: string[], p: string) { return perms.includes('*') || perms.includes(p); }

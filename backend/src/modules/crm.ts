@@ -11,6 +11,7 @@ import { Audit } from '../core/audit';
 import { Notify } from '../core/notify';
 import { encrypt, decrypt } from '../core/crypto';
 import { AuthUser, Perm, Public, User, can } from '../core/auth';
+import { guardRow, guardRows, dropHidden, fieldRights } from '../core/fields';
 import { idParam, pick } from '../core/validate';
 import { buildSchedule, ensureOutsideLogin, loginText } from './crm-lib';
 
@@ -56,7 +57,7 @@ export class CrmCore implements OnModuleInit, OnModuleDestroy {
   async sellers(c?: Q): Promise<{ id: number; name: string; all: boolean }[]> {
     const r = await (c ?? this.db.pool).query(`SELECT u.id, ${NAME_SQL('')} name, r.key role,
         (r.permissions || COALESCE((SELECT array_agg(x) FROM user_extra_roles ur JOIN roles r2 ON r2.id=ur.role_id, unnest(r2.permissions) x WHERE ur.user_id=u.id),'{}')
-          || COALESCE((SELECT array_agg(p.permission) FROM user_permissions p WHERE p.user_id=u.id AND p.mode='grant' AND (p.expires_at IS NULL OR p.expires_at > now())),'{}')) perms
+          || COALESCE((SELECT array_agg(p.permission) FROM user_permissions p WHERE p.user_id=u.id AND p.mode='grant' AND (p.expires_at IS NULL OR p.expires_at > now()) AND (p.starts_at IS NULL OR p.starts_at <= now())),'{}')) perms
       FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN employees e ON e.id=u.employee_id WHERE u.is_active ORDER BY name`);
     return r.rows.filter((x: any) => x.perms.includes('crm.leads.own') || x.perms.includes('crm.leads.all') || (x.perms.includes('*') && x.role !== 'super_admin'))
       .map((x: any) => ({ id: x.id, name: x.name, all: x.perms.includes('*') || x.perms.includes('crm.leads.all'), role: x.role }))
@@ -251,10 +252,10 @@ export class CrmController {
     if (q.tab === 'today_visit') w.push(`EXISTS (SELECT 1 FROM crm_visits v WHERE v.lead_id=l.id AND v.status='scheduled' AND (v.visit_at AT TIME ZONE 'Asia/Kolkata')::date = ${today})`);
     if (q.tab === 'pending_visit') w.push(`(l.status='ready_to_visit' OR EXISTS (SELECT 1 FROM crm_visits v WHERE v.lead_id=l.id AND v.status='scheduled' AND v.visit_at < now()))`);
     const order = q.tab === 'today' || q.tab === 'pending' ? 'l.next_followup_at' : q.sort === 'new' ? 'l.id DESC' : "(l.status IN ('booked','lost')), l.score DESC, l.id DESC";
-    return this.db.q(`SELECT l.id, l.name, l.phone, l.email, l.city, l.project_id, pr.name project, l.source, l.status, l.budget::float, l.interest, l.owner_user_id, ${NAME_SQL('o')} owner_name, l.next_followup_at, l.score,
+    return guardRows(u, await this.db.q(`SELECT l.id, l.name, l.phone, l.email, l.city, l.project_id, pr.name project, l.source, l.status, l.budget::float, l.interest, l.owner_user_id, ${NAME_SQL('o')} owner_name, l.next_followup_at, l.score,
         l.created_at, l.last_activity_at, cp.name partner, (SELECT count(*)::int FROM crm_activities a WHERE a.lead_id=l.id) history
       FROM crm_leads l LEFT JOIN projects pr ON pr.id=l.project_id LEFT JOIN users ou ON ou.id=l.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id LEFT JOIN crm_partners cp ON cp.id=l.partner_id
-      WHERE ${w.join(' AND ')} ORDER BY ${order} LIMIT ${Math.min(Number(q.limit) || 300, 1000)}`, p);
+      WHERE ${w.join(' AND ')} ORDER BY ${order} LIMIT ${Math.min(Number(q.limit) || 300, 1000)}`, p));
   }
 
   @Perm('crm.leads.own', 'crm.leads.all') @Get('crm/check-phone') async checkPhone(@Query('phone') ph: string) {
@@ -304,13 +305,13 @@ export class CrmController {
     const bookings = await this.db.q(`SELECT b.id, b.booked_on, b.status, x.label unit, p.name project FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id WHERE b.lead_id=$1`, [l.id]);
     const touches = await this.db.q(`SELECT t.id, t.source, t.first, t.at, c.name campaign, c.code campaign_code, pl.title placement FROM crm_lead_touches t LEFT JOIN crm_campaigns c ON c.id=t.campaign_id LEFT JOIN crm_campaign_placements pl ON pl.id=t.placement_id WHERE t.lead_id=$1 ORDER BY t.at DESC`, [l.id]);
     const campaign = x.campaign_id ? await this.db.one('SELECT id, name, code FROM crm_campaigns WHERE id=$1', [x.campaign_id]) : null;
-    return { ...x, history, visits, calls, bookings, touches, campaign };
+    return { ...guardRow(u, x), history, visits, calls, bookings, touches, campaign };
   }
 
   @Perm('crm.leads.own', 'crm.leads.all') @Patch('crm/leads/:id') async update(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
     const l = await this.lead(u, idParam(id));
     const d = pick(b, { name: { type: 'string', maxLen: 120 }, email: 'email', city: 'string', address: 'text', profession: 'string', dob: 'date', project_id: 'int', source: 'string', budget: { type: 'money', min: 0 }, interest: 'string',
-      status: { type: 'string', enum: LEAD_STATUSES }, lost_reason: 'text', owner_user_id: 'int', partner_id: 'int', phone: 'string' }, true);
+      status: { type: 'string', enum: LEAD_STATUSES }, lost_reason: 'text', owner_user_id: 'int', partner_id: 'int', phone: 'string' }, true); dropHidden(u, d);
     if (d.source !== undefined) d.source = await this.core.checkSource(d.source);
     if (b.details && typeof b.details === 'object') d.details = JSON.stringify({ ...(l.details ?? {}), ...leadDetails(b.details) });
     if (d.owner_user_id !== undefined && !this.all(u)) throw new ForbiddenException('Only a sales manager can re-assign leads');
@@ -382,12 +383,12 @@ export class CrmController {
 
   @Perm('crm.telecall') @Get('crm/telecall/queue') async queue(@User() u: AuthUser) {
     const p: any[] = [u.userId]; const own = this.all(u) ? 'TRUE' : `(l.owner_user_id=$1 OR l.owner_user_id IS NULL OR l.status='new')`;
-    return this.db.q(`SELECT l.id, l.name, l.phone, l.status, l.source, l.score, l.budget::float, l.interest, l.next_followup_at, pr.name project, pr.id project_id, ${NAME_SQL('o')} owner_name,
+    return guardRows(u, await this.db.q(`SELECT l.id, l.name, l.phone, l.status, l.source, l.score, l.budget::float, l.interest, l.next_followup_at, pr.name project, pr.id project_id, ${NAME_SQL('o')} owner_name,
         (SELECT a.text FROM crm_activities a WHERE a.lead_id=l.id ORDER BY a.at DESC LIMIT 1) last_note
       FROM crm_leads l LEFT JOIN projects pr ON pr.id=l.project_id LEFT JOIN users ou ON ou.id=l.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id
       WHERE ${own} AND l.status NOT IN ('booked','lost') AND (l.status='new' OR l.next_followup_at <= now() + interval '30 minutes')
         AND NOT EXISTS (SELECT 1 FROM crm_calls c WHERE c.lead_id=l.id AND c.by_user=$1 AND c.at > now() - interval '3 hours')
-      ORDER BY (l.status='new') DESC, l.score DESC, l.next_followup_at NULLS FIRST LIMIT 100`, p);
+      ORDER BY (l.status='new') DESC, l.score DESC, l.next_followup_at NULLS FIRST LIMIT 100`, p));
   }
   @Perm('crm.telecall', 'crm.leads.own', 'crm.leads.all') @Get('crm/telecall/stats') async stats(@User() u: AuthUser) {
     return this.db.one(`SELECT count(*)::int calls, count(*) FILTER (WHERE outcome NOT IN ('not_reachable','wrong_number'))::int connected, count(*) FILTER (WHERE outcome='interested')::int interested,
@@ -597,10 +598,10 @@ export class CrmController {
   private bookingScope(u: AuthUser, p: any[]) { if (this.all(u) || can(u, 'crm.receipts')) return 'TRUE'; p.push(u.userId); return `b.owner_user_id=$${p.length}`; }
   @Perm('crm.bookings', 'crm.receipts') @Get('crm/bookings') async bookings(@Query() q: any, @User() u: AuthUser) {
     const p: any[] = []; const w = [this.bookingScope(u, p)]; if (q.project_id) { p.push(idParam(q.project_id)); w.push(`x.project_id=$${p.length}`); } if (q.status !== 'all') w.push(`b.status='active'`);
-    return this.db.q(`SELECT b.*, b.price::float, b.discount::float, (b.price-b.discount)::float net, x.label unit, x.config, p.name project, p.id project_id, ${NAME_SQL('o')} owner_name, cp.name partner,
+    return guardRows(u, await this.db.q(`SELECT b.*, b.price::float, b.discount::float, (b.price-b.discount)::float net, x.label unit, x.config, p.name project, p.id project_id, ${NAME_SQL('o')} owner_name, cp.name partner,
         COALESCE((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received
       FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id LEFT JOIN users ou ON ou.id=b.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id LEFT JOIN crm_partners cp ON cp.id=b.partner_id
-      WHERE ${w.join(' AND ')} ORDER BY b.booked_on DESC, b.id DESC LIMIT 500`, p);
+      WHERE ${w.join(' AND ')} ORDER BY b.booked_on DESC, b.id DESC LIMIT 500`, p));
   }
   @Perm('crm.bookings') @Post('crm/bookings') async book(@Body() b: any, @User() u: AuthUser) {
     const d = pick(b, { unit_id: { type: 'int', required: true }, lead_id: 'int', buyer_name: { type: 'string', required: true }, phone: { type: 'string', required: true }, email: 'email', price: { type: 'money', min: 1 }, discount: { type: 'money', min: 0 },
@@ -612,6 +613,7 @@ export class CrmController {
       const x = (await c.query('SELECT * FROM crm_units WHERE id=$1 FOR UPDATE', [d.unit_id])).rows[0]; if (!x) throw new NotFoundException('Unit not found');
       if (!['available', 'hold'].includes(x.status)) throw new ConflictException(`Unit ${x.label} is already ${x.status}`);
       if (x.status === 'hold' && x.hold_by && x.hold_by !== u.userId && !this.all(u)) throw new ConflictException(`Unit ${x.label} is on hold by someone else`);
+      if (((d.price != null && Number(d.price) !== Number(x.rate)) || (d.discount ?? 0) > 0) && !fieldRights(u).price) throw new ForbiddenException('You cannot change the price or give a discount – book at the list price or ask your manager');
       const price = d.price ?? Number(x.rate); if (!price) throw new BadRequestException('Enter the price (this unit has no price in the price list)');
       if ((d.discount ?? 0) >= price) throw new BadRequestException('Discount must be less than the price');
       const bk = (await c.query(`INSERT INTO crm_bookings(lead_id, unit_id, buyer_name, phone, email, price, discount, booked_on, plan, owner_user_id, partner_id, loan_bank, loan_amount, loan_status, note, created_by)
@@ -644,7 +646,7 @@ export class CrmController {
       FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id LEFT JOIN users ou ON ou.id=b.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id LEFT JOIN crm_partners cp ON cp.id=b.partner_id WHERE b.id=$1 AND ${sc}`, p);
     if (!b) throw new NotFoundException('Booking not found');
     const receipts = await this.db.q(`SELECT r.*, r.amount::float FROM crm_receipts r WHERE r.booking_id=$1 ORDER BY r.paid_on, r.id`, [b.id]);
-    return { ...b, receipts, received: receipts.reduce((s: number, r: any) => s + r.amount, 0), cost_sheet: await costSheet(this.db.pool, b.id) };
+    return guardRow(u, { ...b, receipts, received: receipts.reduce((s: number, r: any) => s + r.amount, 0), cost_sheet: await costSheet(this.db.pool, b.id) });
   }
   @Perm('crm.receipts') @Post('crm/bookings/:id/receipts') async receipt(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
     const bk = await this.db.one(`SELECT * FROM crm_bookings WHERE id=$1 AND status='active'`, [idParam(id)]); if (!bk) throw new NotFoundException('Active booking not found');
@@ -659,6 +661,7 @@ export class CrmController {
     const bk = await this.db.one('SELECT * FROM crm_bookings WHERE id=$1', [idParam(id)]); if (!bk) throw new NotFoundException('Booking not found');
     if (!this.all(u) && bk.owner_user_id !== u.userId && !can(u, 'crm.receipts')) throw new ForbiddenException('Not your booking');
     const d = pick(b, { loan_bank: 'string', loan_amount: { type: 'money', min: 0 }, loan_status: { type: 'string', enum: ['docs_pending', 'in_process', 'sanctioned', 'disbursed'] }, plan: 'string', note: 'text', email: 'email' }, true);
+    if (!fieldRights(u).loan && ['loan_bank', 'loan_amount', 'loan_status'].some(k => k in d)) throw new ForbiddenException('You cannot change loan details'); dropHidden(u, d);
     const k = Object.keys(d); if (!k.length) return bk;
     return (await this.db.q(`UPDATE crm_bookings SET ${k.map((x, i) => `"${x}"=$${i + 2}`).join(',')} WHERE id=$1 RETURNING *`, [bk.id, ...k.map(x => d[x])]))[0];
   }
@@ -674,9 +677,9 @@ export class CrmController {
   }
 
   // ---------------------------------------------------------------- channel partners
-  @Perm('crm.leads.own', 'crm.leads.all', 'crm.bookings') @Get('crm/partners') partners() {
-    return this.db.q(`SELECT cp.*, cp.commission_pct::float, (SELECT count(*)::int FROM crm_leads l WHERE l.partner_id=cp.id) leads, (SELECT count(*)::int FROM crm_bookings b WHERE b.partner_id=cp.id AND b.status='active') bookings,
-      (SELECT COALESCE(sum((b.price-b.discount)*cp.commission_pct/100),0)::float FROM crm_bookings b WHERE b.partner_id=cp.id AND b.status='active') commission FROM crm_partners cp ORDER BY cp.is_active DESC, cp.name`);
+  @Perm('crm.leads.own', 'crm.leads.all', 'crm.bookings') @Get('crm/partners') async partners(@User() u: AuthUser) {
+    return guardRows(u, await this.db.q(`SELECT cp.*, cp.commission_pct::float, (SELECT count(*)::int FROM crm_leads l WHERE l.partner_id=cp.id) leads, (SELECT count(*)::int FROM crm_bookings b WHERE b.partner_id=cp.id AND b.status='active') bookings,
+      (SELECT COALESCE(sum((b.price-b.discount)*cp.commission_pct/100),0)::float FROM crm_bookings b WHERE b.partner_id=cp.id AND b.status='active') commission FROM crm_partners cp ORDER BY cp.is_active DESC, cp.name`), { money: false });
   }
   @Perm('crm.leads.all') @Post('crm/partners') async addPartner(@Body() b: any, @User() u: AuthUser) {
     const d = pick(b, { name: { type: 'string', required: true }, contact_person: 'string', phone: 'string', email: 'email', rera_no: 'string', commission_pct: { type: 'number', min: 0, max: 20 }, commission_basis: { type: 'string', enum: ['booking', 'collection'] } });

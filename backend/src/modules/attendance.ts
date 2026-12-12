@@ -51,7 +51,7 @@ export class AttendanceController implements OnModuleInit {
         GREATEST(s.in_at, LEAST(now(), end_ts)) close_at
       FROM attendance_sessions s JOIN attendance a ON a.id=s.attendance_id JOIN employees e ON e.id=s.employee_id LEFT JOIN shifts sh ON sh.id=e.shift_id,
         LATERAL (SELECT ((a.work_date + COALESCE(sh.end_time, '19:00'::time) + CASE WHEN sh.end_time IS NOT NULL AND sh.start_time IS NOT NULL AND sh.end_time <= sh.start_time THEN interval '1 day' ELSE interval '0' END)::timestamp AT TIME ZONE 'Asia/Kolkata') end_ts) x
-      WHERE s.out_at IS NULL ${employeeId ? 'AND s.employee_id=$2' : ''} AND (now() > end_ts + make_interval(hours => $1::int) OR a.work_date < (now() AT TIME ZONE 'Asia/Kolkata')::date - 1)`, employeeId ? [after, employeeId] : [after]);
+      WHERE s.out_at IS NULL ${employeeId ? 'AND s.employee_id=$2' : ''} AND (now() > GREATEST(end_ts, s.in_at) + make_interval(hours => $1::int) OR a.work_date < (now() AT TIME ZONE 'Asia/Kolkata')::date - 1)`, employeeId ? [after, employeeId] : [after]);
     for (const x of rows) {
       await this.db.tx(async c => {
         await c.query('UPDATE attendance_sessions SET out_at=$2 WHERE id=$1 AND out_at IS NULL', [x.sid, x.close_at]);

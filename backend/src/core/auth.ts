@@ -29,8 +29,8 @@ export class AuthGuard implements CanActivate {
     const u = await this.db.one(`SELECT u.id, u.email, u.is_active, u.employee_id, r.key role, e.department_id, e.site_id,
       r.permissions || COALESCE((SELECT array_agg(DISTINCT x) FROM user_extra_roles ur JOIN roles r2 ON r2.id=ur.role_id, unnest(r2.permissions) x WHERE ur.user_id=u.id), '{}') permissions,
       COALESCE((SELECT array_agg(r2.key ORDER BY r2.key) FROM user_extra_roles ur JOIN roles r2 ON r2.id=ur.role_id WHERE ur.user_id=u.id), '{}') extra_roles,
-      COALESCE((SELECT array_agg(p.permission) FROM user_permissions p WHERE p.user_id=u.id AND p.mode='grant' AND (p.expires_at IS NULL OR p.expires_at > now())), '{}') grants,
-      COALESCE((SELECT array_agg(p.permission) FROM user_permissions p WHERE p.user_id=u.id AND p.mode='revoke' AND (p.expires_at IS NULL OR p.expires_at > now())), '{}') revokes
+      COALESCE((SELECT array_agg(p.permission) FROM user_permissions p WHERE p.user_id=u.id AND p.mode='grant' AND (p.expires_at IS NULL OR p.expires_at > now()) AND (p.starts_at IS NULL OR p.starts_at <= now())), '{}') grants,
+      COALESCE((SELECT array_agg(p.permission) FROM user_permissions p WHERE p.user_id=u.id AND p.mode='revoke' AND (p.expires_at IS NULL OR p.expires_at > now()) AND (p.starts_at IS NULL OR p.starts_at <= now())), '{}') revokes
       FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [sub]);
     if (u) u.permissions = effectivePermissions(u.permissions, u.grants, u.revokes);
     if (!u || !u.is_active) throw new UnauthorizedException('Account disabled');

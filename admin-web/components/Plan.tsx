@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as I from 'lucide-react';
 import { ErrorBox, Modal, PageHead, useLoad, useToast } from '@/components/ui';
-import { get, put, patch, upload, inr, apiBase } from '@/lib/api';
+import { get, put, patch, post, upload, inr, apiBase } from '@/lib/api';
 import { BookModal } from '@/components/Crm';
 import { PLAN_TEMPLATES } from '@/lib/plan-templates';
 
@@ -74,7 +74,7 @@ export function ProjectsPlan() {
   const D = useLoad<any>(cur ? `/crm/projects/${cur}/plan` : null, [cur]); const p = D.data?.project; const units: any[] = D.data?.units ?? []; const plan = p?.site_plan ?? {}; const info = p?.sale_info ?? {};
   const img = useFile(p?.plan_file_id); const logo = useFile(p?.logo_file_id); const cover = useFile(p?.cover_file_id);
   const shaped = units.some(u => Array.isArray(u.shape)); const kind = plan.kind === 'tower' || (!shaped && units.some(u => u.floor != null)) ? 'tower' : shaped ? 'layout' : 'none';
-  const [view, setView] = useState<'3d' | '2d'>('3d'); const [filter, setFilter] = useState(''); const [sel, setSel] = useState<any>(null); const [setup, setSetup] = useState(false); const [book, setBook] = useState<any>(null);
+  const [view, setView] = useState<'3d' | '2d' | 'model' | 'versions'>('3d'); const [filter, setFilter] = useState(''); const [sel, setSel] = useState<any>(null); const [setup, setSetup] = useState(false); const [book, setBook] = useState<any>(null);
   useEffect(() => { setSel(null); setFilter(''); }, [cur]);
   const counts: Record<string, number> = {}; units.forEach(u => counts[u.status] = (counts[u.status] ?? 0) + 1);
   const act = async (b: any, msg: string) => { try { await patch(`/crm/units/${sel.id}`, b); toast(msg); setSel(null); D.reload(); } catch (e: any) { toast(e.message, true); } };
@@ -85,9 +85,9 @@ export function ProjectsPlan() {
     {m?.me?.manage_inventory && <button className="btn primary" onClick={() => setSetup(true)}><I.FileUp size={15} />Set up from brochure / layout</button>}</PageHead>
     {!p ? <div className="card empty">{projs.data && !projs.data.length ? 'No projects yet.' : 'Loading…'}</div> : <div className="pl-grid">
       <div className="card" style={{ padding: 12 }}>
-        <div className="pl-bar">{kind === 'layout' ? <div className="seg"><button className={view === '3d' ? 'on' : ''} onClick={() => setView('3d')}>🧊 3D view</button><button className={view === '2d' ? 'on' : ''} onClick={() => setView('2d')}>🗺 Layout plan</button></div> : kind === 'tower' ? <b>🏢 Building view</b> : <span />}
+        <div className="pl-bar"><div className="seg">{kind === 'layout' && <><button className={view === '3d' ? 'on' : ''} onClick={() => setView('3d')}>🧊 3D view</button><button className={view === '2d' ? 'on' : ''} onClick={() => setView('2d')}>🗺 Layout plan</button></>}{kind === 'tower' && <button className={view !== 'model' && view !== 'versions' ? 'on' : ''} onClick={() => setView('3d')}>🏢 Building view</button>}<button className={view === 'model' ? 'on' : ''} onClick={() => setView('model')}>🧱 3D model</button>{m?.me?.manage_inventory && <button className={view === 'versions' ? 'on' : ''} onClick={() => setView('versions')}>🕘 Versions</button>}</div>
           <div className="pl-chips">{Object.entries(SC).filter(([k]) => counts[k]).map(([k, [c, n]]) => <button key={k} className={filter === k ? 'on' : ''} onClick={() => setFilter(filter === k ? '' : k)}><i style={{ background: c }} />{n} <b>{counts[k]}</b></button>)}</div></div>
-        <div className="pl-canvas">{kind === 'none' ? <div className="empty" style={{ padding: 40 }}><I.Map size={30} /><br />No site plan yet for this project.{m?.me?.manage_inventory ? <><br /><button className="btn primary mt" onClick={() => setSetup(true)}>Set up from brochure / layout</button></> : ' Ask the inventory manager to add it.'}</div>
+        <div className="pl-canvas">{view === 'model' ? <ModelView project={p} canManage={!!m?.me?.manage_inventory} onChanged={D.reload} /> : view === 'versions' ? <PlanVersions project={p} /> : kind === 'none' ? <div className="empty" style={{ padding: 40 }}><I.Map size={30} /><br />No site plan yet for this project.{m?.me?.manage_inventory ? <><br /><button className="btn primary mt" onClick={() => setSetup(true)}>Set up from brochure / layout</button></> : ' Ask the inventory manager to add it.'}</div>
           : kind === 'tower' ? <Tower units={units} sel={s} filter={filter} onPick={pick} />
           : view === '3d' ? <Layout3D units={units} plan={plan} sel={s} filter={filter} onPick={pick} onAmenity={amen} /> : <Layout2D img={img} units={units} plan={plan} sel={s} filter={filter} onPick={pick} onAmenity={amen} />}</div>
         {plan.source && <p className="muted small" style={{ margin: '6px 2px 0' }}>Made from: {plan.source}</p>}
@@ -157,6 +157,13 @@ function PlanSetup({ project, units, onClose, onDone }: { project: any; units: a
   const [pdf, setPdf] = useState<{ file: File; doc: any; pages: PdfPage[] } | null>(null); const [facts, setFacts] = useState<any>({}); const [info, setInfo] = useState<any>(project?.sale_info ?? {});
   const [img, setImg] = useState<{ url: string; blob: Blob | null; aspect: number } | null>(null); const [boxes, setBoxes] = useState<any[]>([]); const [amen, setAmen] = useState<any[]>(project?.site_plan?.amenities ?? []);
   const [tpl, setTpl] = useState<any>(null);
+  // undo / redo for the layout editor (a drag counts as one step)
+  const [undo, setUndo] = useState<any[][]>([]); const [redo, setRedo] = useState<any[][]>([]); const lastPush = useRef(0);
+  const setBoxesH = (v: any[]) => { const now = Date.now(); if (now - lastPush.current > 600) { setUndo(u => [...u.slice(-49), boxes]); setRedo([]); } lastPush.current = now; setBoxes(v); };
+  const doUndo = () => { if (!undo.length) return; setRedo(r => [...r, boxes]); setBoxes(undo[undo.length - 1]); setUndo(u => u.slice(0, -1)); lastPush.current = 0; };
+  const doRedo = () => { if (!redo.length) return; setUndo(u => [...u, boxes]); setBoxes(redo[redo.length - 1]); setRedo(r => r.slice(0, -1)); lastPush.current = 0; };
+  useEffect(() => { if (step !== 'edit') return; const k = (e: KeyboardEvent) => { if (!(e.ctrlKey || e.metaKey)) return; if (e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); doUndo(); } else if (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)) { e.preventDefault(); doRedo(); } };
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); });
   const fromPdf = async (f: File) => { setErr(null); setBusy('Opening the PDF…'); try { const r = await readPdf(f, setBusy); setPdf({ file: f, ...r }); const fx = readFacts(r.pages); setFacts(fx);
       setInfo((i: any) => ({ ...i, ...Object.fromEntries(Object.entries({ address: fx.address, rera: fx.rera, developer: fx.developer, contacts: fx.contacts }).filter(([, v]) => v)), amenities: fx.amenities?.length ? fx.amenities : i.amenities })); setStep('pages'); }
     catch (e: any) { setErr({ message: 'Could not read this PDF: ' + (e?.message ?? e) }); } finally { setBusy(''); } };
@@ -170,19 +177,34 @@ function PlanSetup({ project, units, onClose, onDone }: { project: any; units: a
       await put(`/crm/projects/${project.id}/plan/units`, { units: t.units }); await put(`/crm/projects/${project.id}/plan`, { site_plan: t.site_plan, sale_info: { ...info, ...t.sale_info } });
       for (const [kind, url] of [['plan', t.image], ['logo', t.logo], ['cover', t.cover]] as [string, string | undefined][]) if (url) { const b = await (await fetch(url)).blob(); await upload(`/crm/projects/${project.id}/files`, new File([b], url.split('/').pop()!, { type: b.type || 'image/jpeg' }), { kind }); }
       toast(`${project.name}: ${t.units.length} units and the plan are ready`); onDone(); } catch (e) { setErr(e); } finally { setBusy(''); } };
+  const [draftFile, setDraftFile] = useState<string | null>(null);
+  const saveDraft = async () => { setErr(null); setBusy('Saving draft…'); try {
+      let fid = draftFile; if (!fid && img?.blob) { const r = await upload(`/crm/projects/${project.id}/files`, new File([img.blob], 'layout-draft.jpg', { type: img.blob.type || 'image/jpeg' }), { kind: 'extra' }); fid = r.file_id; setDraftFile(fid); }
+      const v = await post(`/crm/projects/${project.id}/plan/draft`, { units: boxes, site_plan: { kind: 'layout', aspect: img?.aspect ?? .6, amenities: amen, source: pdf ? pdf.file.name : 'Uploaded layout image' }, sale_info: info, image_file_id: fid ?? project?.plan_file_id ?? undefined });
+      toast(`Draft v${v.version} saved – the live plan is not changed`); } catch (e) { setErr(e); } finally { setBusy(''); } };
+  const drafts = useLoad<any[]>(project?.id ? `/crm/projects/${project.id}/plan/versions` : null, [project?.id]);
+  const openDraft = async (vid: number) => { setBusy('Opening draft…'); setErr(null); try { const v = await get(`/crm/plan-versions/${vid}`);
+      if (!v.plan_file_id) throw new Error('This draft has no layout picture');
+      const r = await fetch(`${apiBase()}/files/${v.plan_file_id}`, { headers: { Authorization: `Bearer ${localStorage.getItem('sdi.token') ?? ''}` } }); if (!r.ok) throw new Error('Could not open the draft picture'); const blob = await r.blob();
+      setImg({ url: URL.createObjectURL(blob), blob, aspect: v.site_plan?.aspect ?? .6 }); setDraftFile(v.plan_file_id); setBoxes(v.units ?? []); setAmen(v.site_plan?.amenities ?? []); setInfo({ ...info, ...(v.sale_info ?? {}) }); setStep('edit');
+    } catch (e) { setErr(e); } finally { setBusy(''); } };
+  const changedInfo = () => { const old = project?.sale_info ?? {}; return ['address', 'developer', 'rera', 'contacts', 'type', 'notes'].filter(k => old[k] && info[k] !== undefined && String(info[k]) !== String(old[k])).map(k => `${k}: "${old[k]}" → "${info[k] || '(empty)'}"`); };
   const save = async () => { setErr(null); const labels = boxes.map(b => String(b.label ?? '').trim()); const dupl = labels.find((l, i) => !l || labels.indexOf(l) !== i);
-    if (dupl !== undefined) { setErr({ message: dupl ? `Unit ${dupl} is drawn twice` : 'One unit has no number' }); return; } setBusy('Saving…');
+    if (dupl !== undefined) { setErr({ message: dupl ? `Unit ${dupl} is drawn twice` : 'One unit has no number' }); return; }
+    { const ch = changedInfo(); if (ch.length && !confirm(`These saved project details will be replaced:\n\n${ch.join('\n')}\n\nReplace them?`)) return; }
+    setBusy('Saving…');
     try { await put(`/crm/projects/${project.id}/plan/units`, { units: boxes.map(b => ({ label: String(b.label).trim(), shape: b.shape, category: b.category || undefined, config: b.config || undefined, area_sqft: b.area_sqft || undefined })) });
       await put(`/crm/projects/${project.id}/plan`, { site_plan: { kind: 'layout', aspect: img?.aspect ?? .6, amenities: amen, source: pdf ? `${pdf.file.name}` : 'Uploaded layout image' }, sale_info: info });
       if (img?.blob) await upload(`/crm/projects/${project.id}/files`, new File([img.blob], 'layout.jpg', { type: img.blob.type || 'image/jpeg' }), { kind: 'plan' });
       if (pdf) await upload(`/crm/projects/${project.id}/files`, pdf.file, { kind: 'brochure' }).catch(() => toast('The brochure PDF itself could not be stored (too big?) – the plan is saved', true));
       toast(`Saved ${boxes.length} units on the plan`); onDone(); } catch (e) { setErr(e); } finally { setBusy(''); } };
   const upPic = async (kind: string, f?: File) => { if (!f) return; try { await upload(`/crm/projects/${project.id}/files`, f, { kind }); toast(kind === 'logo' ? 'Logo saved' : 'Photo saved'); } catch (e: any) { toast(e.message, true); } };
-  return <Modal size="xl" title={`${project?.name} – set up from brochure / layout`} onClose={onClose} footer={step === 'edit' ? <><span className="muted small" style={{ marginRight: 'auto' }}>{boxes.length} units · {amen.length} amenities. Status and bookings are not changed.</span><button className="btn" onClick={() => setStep(pdf ? 'pages' : 'start')}>Back</button><button className="btn primary" disabled={!!busy} onClick={save}>{busy || 'Save plan'}</button></> : undefined}>
+  return <Modal size="xl" title={`${project?.name} – set up from brochure / layout`} onClose={onClose} footer={step === 'edit' ? <><button className="btn sm" title="Undo (Ctrl+Z)" disabled={!undo.length} onClick={doUndo}><I.Undo2 size={14} /></button><button className="btn sm" title="Redo (Ctrl+Y)" disabled={!redo.length} onClick={doRedo}><I.Redo2 size={14} /></button><span className="muted small" style={{ marginRight: 'auto' }}>{boxes.length} units · {amen.length} amenities. Status and bookings are not changed.</span><button className="btn" onClick={() => setStep(pdf ? 'pages' : 'start')}>Back</button><button className="btn" disabled={!!busy} onClick={saveDraft}><I.Save size={14} />Save draft</button><button className="btn primary" disabled={!!busy} onClick={save}>{busy || 'Publish plan'}</button></> : undefined}>
     <ErrorBox e={err} />{busy && step !== 'edit' && <div className="pl-busy"><I.Loader2 size={16} className="spin" />{busy}</div>}
     {step === 'start' && <div className="pl-start">
       <label className="pl-drop"><input type="file" accept="application/pdf" hidden onChange={e => e.target.files?.[0] && fromPdf(e.target.files[0])} /><I.FileText size={28} /><b>Upload brochure or layout PDF</b><span className="muted small">The system reads the pages, finds amenities, address, area tables and unit numbers. You pick the layout page and check the units.</span></label>
       <label className="pl-drop"><input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={e => e.target.files?.[0] && fromImage(e.target.files[0])} /><I.Image size={28} /><b>Upload a layout image</b><span className="muted small">A JPG / PNG of the site plan. Draw each unit once – use "Repeat" for rows.</span></label>
+      {(drafts.data ?? []).some((v: any) => v.status === 'draft') && <div className="pl-drop" style={{ cursor: 'default' }}><I.FilePen size={28} /><b>Continue a saved draft</b>{(drafts.data ?? []).filter((v: any) => v.status === 'draft').slice(0, 4).map((v: any) => <button key={v.id} className="btn sm" style={{ marginTop: 6 }} onClick={() => openDraft(v.id)}>{`Draft v${v.version} · ${new Date(v.created_at).toLocaleDateString('en-IN')} · ${v.units} units`}</button>)}</div>}
       <button className="pl-drop" onClick={() => setStep('build')}><I.Building2 size={28} /><b>Create units by type</b><span className="muted small">Building (floors × flats, 1–5 BHK, shops), row houses or plots – with sizes.</span></button>
       <div className="pl-drop" style={{ cursor: 'default' }}><I.Sparkles size={28} /><b>Ready from your material</b><span className="muted small">Already read for you – pick the matching one for <b>{project?.name}</b>:</span>
         {PLAN_TEMPLATES.map(t => <button key={t.key} className="btn sm" style={{ marginTop: 6 }} disabled={!!busy} onClick={() => setTpl(t)}>{t.name}</button>)}</div>
@@ -193,9 +215,11 @@ function PlanSetup({ project, units, onClose, onDone }: { project: any; units: a
         <div className="form mt">{[['address', 'Address'], ['developer', 'Developer'], ['rera', 'RERA no.'], ['contacts', 'Booking contact']].map(([k, l]) => <div className="fld" key={k}><label>{l}</label><input value={info[k] ?? ''} onChange={e => setInfo({ ...info, [k]: e.target.value })} /></div>)}
           <div className="fld full"><label>Amenities (comma separated)</label><input value={(info.amenities ?? []).join(', ')} onChange={e => setInfo({ ...info, amenities: e.target.value.split(',').map((x: string) => x.trim()).filter(Boolean) })} /></div></div>
         {!pdf.pages.some(pg => pg.items.length) && <div className="warn mt">This PDF has no readable text (the letters are drawn as pictures). The pages and plan still work – type the details above and draw the units on the next step.</div>}</div>
+      {(facts.units ?? []).length > 0 && <ExtractReview rows={facts.units} onChange={u => setFacts({ ...facts, units: u })} onSaveOnly={async () => { setBusy('Saving units…'); setErr(null);
+        try { await put(`/crm/projects/${project.id}/plan/units`, { units: facts.units.map((u: any) => ({ label: String(u.label).trim(), category: u.category || undefined, area_sqft: Number(u.area_sqft) || undefined })) }); toast(`${facts.units.length} units saved (no status or booking changed)`); onDone(); } catch (e) { setErr(e); } finally { setBusy(''); } }} />}
       <b className="small">Which page has the layout plan?</b><div className="pl-pages">{pdf.pages.map(pg => <button key={pg.n} onClick={() => usePage(pg)} disabled={!!busy}><img src={pg.thumb} alt="" /><span>Page {pg.n}{pg.items.filter(t => /^\d{1,3}$/.test(t.s)).length > 5 ? ' · numbers found' : ''}</span></button>)}</div></>}
     {step === 'build' && <UnitsBuilder project={project} onBack={() => setStep('start')} onDone={onDone} />}
-    {step === 'edit' && img && <PlanEditor img={img} boxes={boxes} setBoxes={setBoxes} amen={amen} setAmen={setAmen} />}
+    {step === 'edit' && img && <PlanEditor img={img} boxes={boxes} setBoxes={setBoxesH} amen={amen} setAmen={setAmen} />}
   </Modal>;
 }
 
@@ -290,5 +314,79 @@ function UnitsBuilder({ project, onBack, onDone }: { project: any; onBack: () =>
       <div className="fld full"><label>Different area for each? Paste them in order (one per line or comma) – this sets the count too</label><textarea value={r.areas} onChange={e => setR({ ...r, areas: e.target.value })} placeholder={'5230.61\n6681.16\n7710.94'} style={{ minHeight: 70 }} /></div></div>}
     <div className="pl-note mt"><b>{units.length} units will be added</b>{Object.keys(counts).length > 0 && <> – {Object.entries(counts).map(([k, n]) => `${n} × ${k}`).join(', ')}</>}. First: {units.slice(0, 4).map(u => u.label).join(', ')}{units.length > 4 ? ' …' : ''}. Existing units with the same number get the new type and size; status and bookings stay.</div>
     <div className="row mt" style={{ gap: 8 }}><button className="btn" onClick={onBack}>Back</button><button className="btn primary" disabled={bad || busy} onClick={save}>{busy ? 'Saving…' : `Create ${units.length} units`}</button></div>
+  </div>;
+}
+
+/* ------------------------------------------------------------------ review of units read from the PDF (nothing is saved until the person checks it) */
+function ExtractReview({ rows, onChange, onSaveOnly }: { rows: any[]; onChange: (r: any[]) => void; onSaveOnly: () => void }) {
+  const areas = rows.map(r => Number(r.area_sqft) || 0).filter(Boolean).sort((a, b) => a - b); const med = areas[Math.floor(areas.length / 2)] || 0;
+  const labels = rows.map(r => String(r.label).trim());
+  const check = (r: any, i: number): string | null => { const a = Number(r.area_sqft); if (!String(r.label).trim()) return 'no number'; if (labels.indexOf(String(r.label).trim()) !== i) return 'same number twice';
+    if (!a) return 'no area'; if (a < 100 || a > 200000) return 'area looks unusual'; if (med && (a > med * 4 || a < med / 4)) return 'very different from the others'; return null; };
+  const set = (i: number, k: string, v: any) => onChange(rows.map((r, j) => j === i ? { ...r, [k]: v } : r));
+  const bad = rows.filter((r, i) => check(r, i)).length;
+  return <div className="card card-in mb"><div className="card-b">
+    <div className="row wrap" style={{ gap: 8 }}><b>{`Units read from the PDF (${rows.length})`}</b>{bad ? <span className="badge b-yellow">{`${bad} to check`}</span> : <span className="badge b-green">All look fine</span>}
+      <span className="small muted">Correct, add or remove rows. Nothing is saved until you press save. Status and bookings never change.</span></div>
+    <div className="tbl-wrap mt" style={{ maxHeight: 280, overflow: 'auto' }}><table className="tbl"><thead><tr><th>Unit no.</th><th>Type</th><th>Area (sq ft)</th><th>Confidence</th><th /></tr></thead><tbody>
+      {rows.map((r, i) => { const c = check(r, i); return <tr key={i} style={c ? { background: 'rgba(240,163,47,.08)' } : undefined}>
+        <td><input value={r.label} onChange={e => set(i, 'label', e.target.value)} style={{ width: 90 }} /></td>
+        <td><select value={r.category ?? ''} onChange={e => set(i, 'category', e.target.value)}>{CATS.map(c2 => <option key={c2}>{c2}</option>)}</select></td>
+        <td><input type="number" value={r.area_sqft ?? ''} onChange={e => set(i, 'area_sqft', e.target.value)} style={{ width: 110 }} /></td>
+        <td>{c ? <span className="badge b-yellow" title="Please check this value">{`Check: ${c}`}</span> : <span className="badge b-green">Read clearly</span>}</td>
+        <td><button className="btn sm" onClick={() => onChange(rows.filter((_, j) => j !== i))}><I.Trash2 size={13} /></button></td></tr>; })}
+    </tbody></table></div>
+    <div className="row mt" style={{ gap: 6 }}><button className="btn sm" onClick={() => onChange([...rows, { label: '', category: rows[0]?.category ?? 'Plot', area_sqft: '' }])}><I.Plus size={13} />Add row</button>
+      <button className="btn sm" disabled={bad > 0} title={bad ? 'Fix the rows marked “Check” first' : ''} onClick={onSaveOnly}><I.Save size={13} />Save these units only</button>
+      <span className="small muted">Or pick the layout page below to place them on the plan.</span></div>
+  </div></div>;
+}
+
+/* ------------------------------------------------------------------ uploaded 3D model (GLB / glTF) – shown with model-viewer, separate from the 3D drawn from the 2D plan */
+let mvLoading: Promise<void> | null = null;
+function loadModelViewer() { if (typeof window === 'undefined') return Promise.resolve(); if (customElements.get('model-viewer')) return Promise.resolve();
+  return mvLoading ??= new Promise((res, rej) => { const sc = document.createElement('script'); sc.type = 'module'; sc.src = '/model-viewer.min.js'; sc.onload = () => res(); sc.onerror = () => { mvLoading = null; rej(new Error('3D viewer could not load')); }; document.head.appendChild(sc); }); }
+export function ModelView({ project, canManage, onChanged }: { project: any; canManage: boolean; onChanged: () => void }) {
+  const toast = useToast(); const url = useFile(project.model_file_id); const [ready, setReady] = useState(false); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false); const meta = project.model_meta;
+  useEffect(() => { if (project.model_file_id) loadModelViewer().then(() => setReady(true)).catch(e => setErr(e.message)); }, [project.model_file_id]);
+  const up = async (f?: File) => { if (!f) return; const ext = f.name.toLowerCase().split('.').pop();
+    if (!['glb', 'gltf'].includes(ext ?? '')) { toast('Upload a .glb file (export from Blender / SketchUp as glTF Binary). OBJ, FBX, DWG and SKP cannot be shown in the browser.', true); return; }
+    if (f.size > 100 * 1048576) { toast('The model is bigger than 100 MB – reduce textures and export again', true); return; }
+    setBusy(true); try { const r = await upload(`/crm/projects/${project.id}/model`, f); toast(`3D model saved – ${r.meta.meshes} shapes`); onChanged(); } catch (e: any) { toast(e.message, true); } finally { setBusy(false); } };
+  const MV: any = 'model-viewer';
+  return <div>
+    {project.model_file_id ? <>{err ? <div className="warn">{err}</div> : !ready || !url ? <div className="empty" style={{ padding: 40 }}><I.Loader2 size={18} className="spin" /> Loading the 3D model…</div>
+      : <MV src={url} camera-controls="" auto-rotate="" touch-action="pan-y" shadow-intensity="1" exposure="1" style={{ width: '100%', height: 460, background: 'var(--c-surface-alt)', borderRadius: 12 }} alt={`${project.name} 3D model`} />}
+      {meta && <div className="small muted mt">{`${meta.format ?? ''} · ${meta.meshes} shapes · ${meta.materials ?? 0} materials · ${(meta.size / 1048576).toFixed(1)} MB${meta.generator ? ' · made with ' + meta.generator : ''}`} – drag to turn, scroll / pinch to zoom.</div>}</>
+      : <div className="empty" style={{ padding: 36 }}><I.Box size={30} /><br /><b>No 3D model uploaded for this project.</b><br /><span className="small muted">The 3D view of the layout is drawn from the 2D plan. A real 3D model (from the architect) can be uploaded as a GLB file – a PDF is not turned into a 3D model automatically.</span></div>}
+    {canManage && <div className="row mt" style={{ gap: 6 }}><label className="btn sm"><input type="file" accept=".glb,.gltf,model/gltf-binary" hidden onChange={e => up(e.target.files?.[0])} /><I.Upload size={13} />{busy ? 'Uploading…' : project.model_file_id ? 'Replace 3D model' : 'Upload 3D model (GLB)'}</label>
+      {project.model_file_id && <button className="btn sm" onClick={async () => { if (!confirm('Remove the 3D model from this project?')) return; await post(`/crm/projects/${project.id}/model/remove`); onChanged(); }}>Remove</button>}<span className="small muted">GLB / glTF, up to 100 MB</span></div>}
+  </div>;
+}
+
+/* ------------------------------------------------------------------ plan versions + compare */
+export function PlanVersions({ project }: { project: any }) {
+  const l = useLoad<any[]>(`/crm/projects/${project.id}/plan/versions`, [project.id]); const [a, setA] = useState<number | null>(null); const [b, setB] = useState<number | null>(null); const [diff, setDiff] = useState<any>(null); const [err, setErr] = useState<any>(null);
+  const compare = async () => { if (!a || !b) return; setErr(null); try { const [va, vb] = await Promise.all([get(`/crm/plan-versions/${a}`), get(`/crm/plan-versions/${b}`)]);
+    const ua = new Map<string, any>((va.units ?? []).map((u: any) => [u.label, u])), ub = new Map<string, any>((vb.units ?? []).map((u: any) => [u.label, u]));
+    const added = [...ub.keys()].filter(k => !ua.has(k)), removed = [...ua.keys()].filter(k => !ub.has(k));
+    const moved = [...ub.keys()].filter(k => ua.has(k) && JSON.stringify(ua.get(k).shape) !== JSON.stringify(ub.get(k).shape));
+    const area = [...ub.keys()].filter(k => ua.has(k) && Number(ua.get(k).area_sqft || 0) !== Number(ub.get(k).area_sqft || 0)).map(k => `${k}: ${ua.get(k).area_sqft ?? '—'} → ${ub.get(k).area_sqft ?? '—'}`);
+    const am = (v: any) => (v.site_plan?.amenities ?? []).map((x: any) => x.name ?? x); const amA = am(va), amB = am(vb);
+    const info = ['address', 'developer', 'rera', 'contacts'].filter(k => (va.sale_info?.[k] ?? '') !== (vb.sale_info?.[k] ?? '')).map(k => `${k}: "${va.sale_info?.[k] ?? ''}" → "${vb.sale_info?.[k] ?? ''}"`);
+    setDiff({ va, vb, added, removed, moved, area, amAdded: amB.filter((x: string) => !amA.includes(x)), amRemoved: amA.filter((x: string) => !amB.includes(x)), info, planChanged: va.plan_file_id !== vb.plan_file_id }); } catch (e) { setErr(e); } };
+  const list = (t: string, xs: string[]) => xs.length ? <div className="kv small"><span>{t}</span><span>{xs.slice(0, 40).join(', ')}{xs.length > 40 ? ` +${xs.length - 40}` : ''}</span></div> : null;
+  return <div><ErrorBox e={l.error || err} />
+    <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Compare</th><th>Version</th><th>Saved</th><th>Units</th><th>Amenities</th><th>Note</th></tr></thead><tbody>
+      {(l.data ?? []).map(v => <tr key={v.id}><td><input type="radio" name="va" checked={a === v.id} onChange={() => setA(v.id)} title="older" /> <input type="radio" name="vb" checked={b === v.id} onChange={() => setB(v.id)} title="newer" /></td>
+        <td><b>{`v${v.version}`}</b>{v.status === 'draft' && <span className="badge b-yellow" style={{ marginLeft: 6 }}>draft</span>}</td><td className="small">{`${new Date(v.created_at).toLocaleString('en-IN')} · ${v.created_by ?? ''}`}</td><td>{v.units}</td><td>{v.amenities}</td><td className="small">{v.note ?? ''}</td></tr>)}
+      {l.data && !l.data.length && <tr><td colSpan={6} className="muted">No saved versions yet – each time the plan is saved, a version is kept here.</td></tr>}
+    </tbody></table></div>
+    <button className="btn sm mt" disabled={!a || !b || a === b} onClick={compare}><I.GitCompare size={13} />Compare the two chosen versions</button>
+    {diff && <div className="card card-in mt"><div className="card-b"><b>{`v${diff.va.version} → v${diff.vb.version}`}</b>
+      {list('Units added', diff.added)}{list('Units removed', diff.removed)}{list('Units moved / reshaped', diff.moved)}{list('Area changed', diff.area)}{list('Amenities added', diff.amAdded)}{list('Amenities removed', diff.amRemoved)}{list('Project details changed', diff.info)}
+      {diff.planChanged && <div className="kv small"><span>Layout picture</span><span>changed</span></div>}
+      {!diff.added.length && !diff.removed.length && !diff.moved.length && !diff.area.length && !diff.amAdded.length && !diff.amRemoved.length && !diff.info.length && !diff.planChanged && <div className="muted small">No differences.</div>}
+    </div></div>}
   </div>;
 }

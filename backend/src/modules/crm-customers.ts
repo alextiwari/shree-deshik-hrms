@@ -11,6 +11,7 @@ import { Files } from '../core/files';
 import { Notify } from '../core/notify';
 import { config } from '../core/config';
 import { AuthUser, Perm, User, can } from '../core/auth';
+import { guardRow, guardRows, fieldRights } from '../core/fields';
 import { idParam, pick } from '../core/validate';
 import { istDate } from './calc';
 import { phone10, scheduleOf } from './crm-lib';
@@ -88,14 +89,15 @@ export class CrmCustomersController {
     const sum = (f: string) => Math.round(rows.reduce((a: number, r: any) => a + r[f], 0) * 100) / 100;
     const projects = await this.db.q(`SELECT DISTINCT pr.id, pr.name FROM projects pr JOIN crm_units x ON x.project_id=pr.id JOIN crm_bookings b ON b.unit_id=x.id ORDER BY pr.name`);
     const people = this.all(u) || can(u, 'crm.receipts') ? await this.db.q(`SELECT DISTINCT u.id, COALESCE(e.first_name || ' ' || COALESCE(e.last_name,''), u.email) name FROM crm_bookings b JOIN users u ON u.id=b.owner_user_id LEFT JOIN employees e ON e.id=u.employee_id ORDER BY 2`) : [];
-    return { totals: { active: rows.length, sale_value: sum('net'), received: sum('received'), outstanding: sum('outstanding'), due_now: sum('due_now'), overdue: sum('overdue'),
+    const pay = fieldRights(u).payments;
+    return { payments_hidden: !pay, totals: { active: rows.length, sale_value: sum('net'), received: pay ? sum('received') : null, outstanding: pay ? sum('outstanding') : null, due_now: pay ? sum('due_now') : null, overdue: pay ? sum('overdue') : null,
       overdue_count: rows.filter((r: any) => r.overdue > 0).length, loans_pending: rows.filter((r: any) => r.loan_bank && r.loan_status !== 'disbursed').length },
-      rows, by_project: group(r => [r.project_id, r.project]), by_salesperson: group(r => [r.owner_user_id ?? 0, r.owner_name ?? 'Not set']), projects, people };
+      rows: guardRows(u, rows), by_project: pay ? group(r => [r.project_id, r.project]) : [], by_salesperson: pay ? group(r => [r.owner_user_id ?? 0, r.owner_name ?? 'Not set']) : [], projects, people };
   }
 
   /** Ledger for staff: instalments, receipts, totals (same numbers the buyer sees). */
   @Get('crm/bookings/:id/ledger') async ledger(@Param('id') id: string, @User() u: AuthUser) {
-    this.staff(u); const b = await this.booking(u, idParam(id)); return this.ledgerOf(b);
+    this.staff(u); if (!fieldRights(u).payments) throw new ForbiddenException('You cannot see payment details'); const b = await this.booking(u, idParam(id)); return this.ledgerOf(b);
   }
   private async ledgerOf(b: any) {
     const schedule = await scheduleOf(this.db.pool, b.id);
@@ -108,12 +110,15 @@ export class CrmCustomersController {
   @Get('crm/customers/:id') async customer(@Param('id') id: string, @User() u: AuthUser) {
     this.staff(u); const b = await this.booking(u, idParam(id));
     const history = await this.db.q(`SELECT c.*, uu.email by_email FROM crm_customer_changes c LEFT JOIN users uu ON uu.id=c.by_user WHERE c.booking_id=$1 ORDER BY c.at DESC LIMIT 100`, [b.id]);
-    return { id: b.id, buyer_name: b.buyer_name, phone: b.phone, buyer_email: b.buyer_email, buyer_address: b.buyer_address, buyer_dob: iso(b.buyer_dob), buyer_anniversary: iso(b.buyer_anniversary),
+    return { ...guardRow(u, { phone: b.phone, buyer_email: b.buyer_email }), id: b.id, buyer_name: b.buyer_name, buyer_address: b.buyer_address, buyer_dob: iso(b.buyer_dob), buyer_anniversary: iso(b.buyer_anniversary),
       owner_user_id: b.owner_user_id, remarks: b.remarks, project: b.project, unit: b.unit, history, can_edit: this.editable(u, b),
       people: this.all(u) ? await this.db.q(`SELECT DISTINCT u.id, COALESCE(e.first_name || ' ' || COALESCE(e.last_name,''), u.email) name FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN employees e ON e.id=u.employee_id
         WHERE u.is_active AND ('crm.bookings' = ANY(r.permissions) OR 'crm.leads.own' = ANY(r.permissions) OR EXISTS (SELECT 1 FROM user_extra_roles ur JOIN roles r2 ON r2.id=ur.role_id WHERE ur.user_id=u.id AND ('crm.bookings' = ANY(r2.permissions) OR 'crm.leads.own' = ANY(r2.permissions)))) ORDER BY 2`) : [] };
   }
   private editable(u: AuthUser, b: any): EditField[] {
+    const hidden = fieldRights(u).contact ? [] : ['phone', 'buyer_email']; return this.editable0(u, b).filter(f => !hidden.includes(f));
+  }
+  private editable0(u: AuthUser, b: any): EditField[] {
     if (this.all(u)) return [...EDIT_FIELDS];
     if (can(u, 'crm.receipts') || (can(u, 'crm.bookings') && b.owner_user_id === u.userId)) return EDIT_FIELDS.filter(f => !MANAGER_ONLY.includes(f));
     return [];

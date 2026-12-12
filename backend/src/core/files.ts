@@ -7,15 +7,15 @@ import { config } from './config';
 import { AuthUser, can } from './auth';
 import { sniffAudio } from '@sdi/audio-studio';
 
-export type Purpose = 'receipt' | 'selfie' | 'audio' | 'logo' | 'favicon' | 'document' | 'payslip' | 'task' | 'asset_invoice' | 'resume' | 'photo' | 'material' | 'crm' | 'project' | 'loan' | 'construction' | 'accounts' | 'marketing';
+export type Purpose = 'receipt' | 'selfie' | 'audio' | 'logo' | 'favicon' | 'document' | 'payslip' | 'task' | 'asset_invoice' | 'resume' | 'photo' | 'material' | 'crm' | 'project' | 'loan' | 'construction' | 'accounts' | 'marketing' | 'model3d';
 const IMG = ['image/jpeg', 'image/png', 'image/webp'];
 const ALLOWED: Record<Purpose, string[]> = {
   marketing: [...IMG, 'application/pdf'],
   receipt: [...IMG, 'application/pdf'], selfie: IMG, photo: IMG, audio: ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/webm'],
   logo: IMG, favicon: ['image/png', 'image/x-icon'], document: [...IMG, 'application/pdf'], payslip: ['application/pdf'],
-  task: [...IMG, 'application/pdf'], asset_invoice: [...IMG, 'application/pdf'], resume: ['application/pdf'], material: [...IMG, 'application/pdf'], crm: [...IMG, 'application/pdf'], project: [...IMG, 'application/pdf'], loan: [...IMG, 'application/pdf'], construction: [...IMG, 'application/pdf'], accounts: [...IMG, 'application/pdf'],
+  task: [...IMG, 'application/pdf'], asset_invoice: [...IMG, 'application/pdf'], resume: ['application/pdf'], material: [...IMG, 'application/pdf'], crm: [...IMG, 'application/pdf'], project: [...IMG, 'application/pdf'], model3d: ['model/gltf-binary', 'model/gltf+json'], loan: [...IMG, 'application/pdf'], construction: [...IMG, 'application/pdf'], accounts: [...IMG, 'application/pdf'],
 };
-const MAX: Partial<Record<Purpose, number>> = { construction: 15 << 20, accounts: 15 << 20, project: 40 << 20, loan: 15 << 20, audio: 5 << 20, logo: 2 << 20, favicon: 512 << 10, selfie: 3 << 20 };
+const MAX: Partial<Record<Purpose, number>> = { construction: 15 << 20, accounts: 15 << 20, project: 40 << 20, model3d: 100 << 20, loan: 15 << 20, audio: 5 << 20, logo: 2 << 20, favicon: 512 << 10, selfie: 3 << 20 };
 
 export function sniff(buf: Buffer): string | null {
   if (buf.length < 12) return null;
@@ -23,6 +23,9 @@ export function sniff(buf: Buffer): string | null {
   if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
   if (buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP') return 'image/webp';
   if (buf.subarray(0, 5).toString() === '%PDF-') return 'application/pdf';
+  // 3D models: binary glTF (GLB) starts with "glTF" + version 2; a .gltf is JSON with an "asset" block
+  if (buf.subarray(0, 4).toString() === 'glTF' && buf.readUInt32LE(4) === 2) return 'model/gltf-binary';
+  if (buf[0] === 0x7b && /"asset"\s*:/.test(buf.subarray(0, 4096).toString('utf8'))) return 'model/gltf+json';
   if (buf[0] === 0 && buf[1] === 0 && buf[2] === 1 && buf[3] === 0) return 'image/x-icon';
   return sniffAudio(new Uint8Array(buf));
 }
@@ -37,7 +40,7 @@ export class Files {
     const max = MAX[purpose] ?? (10 << 20);
     if (file.buffer.length > max) throw new BadRequestException(`File too large (max ${Math.round(max / 1048576 * 10) / 10} MB)`);
     const now = new Date(); const rel = path.join(String(now.getUTCFullYear()), String(now.getUTCMonth() + 1).padStart(2, '0'));
-    const stored = `${crypto.randomUUID()}${{ 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'application/pdf': '.pdf', 'image/x-icon': '.ico' }[mime] ?? '.bin'}`;
+    const stored = `${crypto.randomUUID()}${{ 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'application/pdf': '.pdf', 'image/x-icon': '.ico', 'model/gltf-binary': '.glb', 'model/gltf+json': '.gltf' }[mime] ?? '.bin'}`;
     fs.mkdirSync(path.join(config.storageDir, rel), { recursive: true });
     fs.writeFileSync(path.join(config.storageDir, rel, stored), file.buffer, { flag: 'wx' });
     const sha = crypto.createHash('sha256').update(file.buffer).digest('hex');
@@ -68,6 +71,7 @@ export class Files {
         payslip: ['payroll.run', 'payroll.lock'], task: ['tasks.manage'], asset_invoice: ['assets.manage'], resume: ['hr.lifecycle'], photo: ['employees.read'], material: ['materials.read'], crm: ['crm.bookings', 'crm.receipts', 'crm.inventory.manage', 'crm.leads.all'],
         // project logo, cover photo, layout plan and brochure: marketing material for everyone who sells or buys
         project: ['crm.inventory', 'crm.inventory.manage', 'crm.leads.own', 'crm.leads.all', 'partner.portal', 'customer.portal'],
+        model3d: ['crm.inventory', 'crm.inventory.manage', 'crm.leads.own', 'crm.leads.all', 'partner.portal', 'customer.portal'],
         // home-loan documents (Aadhaar, PAN, salary slips …): only the loan team – an agent only for files assigned to him (below)
         loan: ['loan.manage', 'loan.work', 'loan.view'],
         construction: ['construction.view', 'construction.manage', 'purchase.manage', 'accounts.read'], accounts: ['accounts.read'],

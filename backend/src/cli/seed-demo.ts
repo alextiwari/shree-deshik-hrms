@@ -163,7 +163,7 @@ async function main() {
   }
 
   // Themes
-  await q(`INSERT INTO themes(name, target, light, dark, default_mode, is_active_admin, is_active_employee) VALUES ('Shree Deshik Corporate','both',$1,$2,'light',true,true)`, [JSON.stringify(SHREE_DESHIK_LIGHT), JSON.stringify(SHREE_DESHIK_DARK)]);
+  await q(`INSERT INTO themes(name, target, light, dark, default_mode, is_active_admin, is_active_employee) VALUES ('Shree Deshik Corporate','both',$1,$2,'light',NOT EXISTS (SELECT 1 FROM themes WHERE is_active_admin),true)`, [JSON.stringify(SHREE_DESHIK_LIGHT), JSON.stringify(SHREE_DESHIK_DARK)]);
   await q(`INSERT INTO themes(name, target, light, dark, default_mode) VALUES ('Royal Navy','both',$1,$2,'dark')`, [JSON.stringify({ ...SHREE_DESHIK_LIGHT, primary: '#1F4FA8', accent: '#E06A37', sidebar: '#0E1B36' }), JSON.stringify({ ...SHREE_DESHIK_DARK, primary: '#5B8DEF', primaryText: '#0A1020' })]);
 
   // Announcements, tasks, work logs, recruitment

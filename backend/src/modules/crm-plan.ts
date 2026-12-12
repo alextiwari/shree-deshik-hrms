@@ -36,7 +36,7 @@ function shapeOf(v: any): number[] | null {
 export class CrmPlanController {
   constructor(private db: Db, private audit: Audit, private files: Files) {}
 
-  private async project(id: number) { const p = await this.db.one(`SELECT id, name, code, crm_type, location, for_sale, progress_pct, logo_file_id, cover_file_id, plan_file_id, brochure_file_id, sale_info, site_plan FROM projects WHERE id=$1`, [id]); if (!p) throw new NotFoundException('Project not found'); return p; }
+  private async project(id: number) { const p = await this.db.one(`SELECT id, name, code, crm_type, location, for_sale, progress_pct, logo_file_id, cover_file_id, plan_file_id, brochure_file_id, model_file_id, model_meta, sale_info, site_plan FROM projects WHERE id=$1`, [id]); if (!p) throw new NotFoundException('Project not found'); return p; }
 
   @Perm('crm.inventory', 'crm.inventory.manage', 'crm.leads.own', 'crm.leads.all', 'partner.portal') @Get('crm/projects/:id/plan')
   async get(@Param('id') id: string, @User() u: AuthUser) {
@@ -62,7 +62,59 @@ export class CrmPlanController {
     if (!sets.length) throw new BadRequestException('Nothing to update');
     await this.db.q(`UPDATE projects SET ${sets.join(',')}, for_sale=true WHERE id=$1`, vals);
     await this.audit.log(u, 'crm.project.plan', 'project', p.id, { keys: Object.keys(b ?? {}) });
+    if (b.site_plan !== undefined || b.snapshot === true) await this.snapshot(p.id, u, typeof b.version_note === 'string' ? b.version_note.slice(0, 200) : null);
     return this.project(p.id);
+  }
+  /** Keeps the plan as it is now (plan, details, unit shapes, files) as a new version – for history and comparison. */
+  private async snapshot(pid: number, u: AuthUser, note: string | null) {
+    const pr = await this.db.one('SELECT site_plan, sale_info, plan_file_id, brochure_file_id FROM projects WHERE id=$1', [pid]);
+    const units = await this.db.q(`SELECT label, shape, category, config, area_sqft::float, block, floor FROM crm_units WHERE project_id=$1 ORDER BY label`, [pid]);
+    await this.db.q(`INSERT INTO project_plan_versions(project_id, version, site_plan, sale_info, units, plan_file_id, brochure_file_id, note, created_by)
+      VALUES ($1, COALESCE((SELECT max(version) FROM project_plan_versions WHERE project_id=$1),0)+1, $2, $3, $4, $5, $6, $7, $8)`, [pid, pr.site_plan, pr.sale_info, JSON.stringify(units), pr.plan_file_id, pr.brochure_file_id, note, u.userId]);
+  }
+  /** Save the editor's work as a draft: nothing on the live plan or the units changes until it is published. */
+  @Perm('crm.inventory.manage') @Post('crm/projects/:id/plan/draft') async draft(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const p = await this.project(idParam(id)); const units = Array.isArray(b?.units) ? b.units.slice(0, 1500).map((x: any) => ({ label: String(x?.label ?? '').slice(0, 30), shape: Array.isArray(x?.shape) ? x.shape.slice(0, 400).map(Number) : null, category: x?.category ?? null, config: x?.config ?? null, area_sqft: Number(x?.area_sqft) || null })) : [];
+    const fid = typeof b?.image_file_id === 'string' && /^[0-9a-f-]{36}$/i.test(b.image_file_id) ? b.image_file_id : null;
+    const v = await this.db.one(`INSERT INTO project_plan_versions(project_id, version, site_plan, sale_info, units, plan_file_id, note, status, created_by)
+      VALUES ($1, COALESCE((SELECT max(version) FROM project_plan_versions WHERE project_id=$1),0)+1, $2, $3, $4, $5, $6, 'draft', $7) RETURNING id, version`,
+      [p.id, JSON.stringify(cleanJson(b?.site_plan) ?? {}), JSON.stringify(cleanJson(b?.sale_info) ?? {}), JSON.stringify(units), fid, typeof b?.note === 'string' ? b.note.slice(0, 200) : 'Draft', u.userId]);
+    await this.audit.log(u, 'crm.project.plan_draft', 'project', p.id, { version: v.version }); return v;
+  }
+  @Perm('crm.inventory', 'crm.inventory.manage') @Get('crm/projects/:id/plan/versions') async versions(@Param('id') id: string) {
+    return this.db.q(`SELECT v.id, v.version, v.note, v.status, v.created_at, v.plan_file_id, v.brochure_file_id, jsonb_array_length(v.units) units, jsonb_array_length(COALESCE(v.site_plan->'amenities','[]'::jsonb)) amenities, cu.email created_by
+      FROM project_plan_versions v LEFT JOIN users cu ON cu.id=v.created_by WHERE v.project_id=$1 ORDER BY v.version DESC LIMIT 50`, [idParam(id)]);
+  }
+  @Perm('crm.inventory', 'crm.inventory.manage') @Get('crm/plan-versions/:id') async version(@Param('id') id: string) {
+    const v = await this.db.one('SELECT * FROM project_plan_versions WHERE id=$1', [idParam(id)]); if (!v) throw new BadRequestException('Version not found'); return v;
+  }
+
+  /** 3D model of the project (GLB, or a .gltf with everything inside it). A 2D PDF is never turned into a 3D model automatically. */
+  @Perm('crm.inventory.manage') @Post('crm/projects/:id/model') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 100 << 20 } }))
+  async model(@Param('id') id: string, @UploadedFile() file: any, @User() u: AuthUser) {
+    const p = await this.project(idParam(id)); if (!file?.buffer?.length) throw new BadRequestException('Choose a 3D model file');
+    const ext = String(file.originalname ?? '').toLowerCase().split('.').pop();
+    if (['obj', 'fbx', 'skp', 'dwg', 'max', '3ds', 'blend'].includes(ext ?? '')) throw new BadRequestException(`.${ext} files cannot be shown in the browser. Export the model as GLB (for example from Blender or SketchUp: File → Export → glTF Binary .glb) and upload that.`);
+    let meta: any = { name: file.originalname, size: file.buffer.length };
+    if (file.buffer.subarray(0, 4).toString() === 'glTF') {
+      if (file.buffer.readUInt32LE(4) !== 2) throw new BadRequestException('Only glTF 2.0 models are supported');
+      if (file.buffer.readUInt32LE(8) !== file.buffer.length) throw new BadRequestException('The GLB file is incomplete (upload did not finish or the file is damaged)');
+      try { const jl = file.buffer.readUInt32LE(12); const j = JSON.parse(file.buffer.subarray(20, 20 + jl).toString('utf8')); meta = { ...meta, format: 'GLB', generator: j.asset?.generator ?? null, meshes: j.meshes?.length ?? 0, materials: j.materials?.length ?? 0, nodes: j.nodes?.length ?? 0 }; }
+      catch { throw new BadRequestException('The GLB file could not be read'); }
+    } else {
+      let j: any; try { j = JSON.parse(file.buffer.toString('utf8')); } catch { throw new BadRequestException('Upload a .glb file (or a .gltf file)'); }
+      if (String(j.asset?.version ?? '') !== '2.0') throw new BadRequestException('Only glTF 2.0 models are supported');
+      const ext2 = [...(j.buffers ?? []), ...(j.images ?? [])].filter((x: any) => x.uri && !String(x.uri).startsWith('data:'));
+      if (ext2.length) throw new BadRequestException('This .gltf uses separate .bin / texture files. Export it as one GLB file instead.');
+      meta = { ...meta, format: 'glTF', generator: j.asset?.generator ?? null, meshes: j.meshes?.length ?? 0, materials: j.materials?.length ?? 0, nodes: j.nodes?.length ?? 0 };
+    }
+    if (!meta.meshes) throw new BadRequestException('The model has no shapes (meshes) in it');
+    const f = await this.files.save(file, 'model3d', null, u);
+    await this.db.q('UPDATE projects SET model_file_id=$2, model_meta=$3 WHERE id=$1', [p.id, f.id, { ...meta, uploaded_at: new Date().toISOString() }]);
+    await this.audit.log(u, 'crm.project.model', 'project', p.id, { file: f.id, meta }); return { file_id: f.id, meta };
+  }
+  @Perm('crm.inventory.manage') @Post('crm/projects/:id/model/remove') async removeModel(@Param('id') id: string, @User() u: AuthUser) {
+    const p = await this.project(idParam(id)); await this.db.q('UPDATE projects SET model_file_id=NULL, model_meta=NULL WHERE id=$1', [p.id]); await this.audit.log(u, 'crm.project.model.remove', 'project', p.id); return { ok: true };
   }
 
   /** kind = logo | cover | plan | brochure. The plan may be an image of the layout page; the brochure is the original PDF. */
@@ -177,7 +229,7 @@ export class WaKitController {
 export async function waShare(db: Db, req: any) {
   const kit = await waKit(db); const base = shareBase(req) + '/api/public/crm/f/'; const L = (id: string) => base + shareToken(id);
   const inr = (n: number) => n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)} L` : `₹${Math.round(n).toLocaleString('en-IN')}`;
-  const ps = await db.q(`SELECT p.id, p.name, p.location, p.crm_type, p.brochure_file_id, p.plan_file_id, p.cover_file_id, p.logo_file_id, p.sale_info,
+  const ps = await db.q(`SELECT p.id, p.name, p.location, p.crm_type, p.brochure_file_id, p.plan_file_id, p.cover_file_id, p.logo_file_id, p.model_file_id, p.model_meta, p.sale_info,
       count(x.id)::int total, count(x.id) FILTER (WHERE x.status='available')::int available, min(x.rate) FILTER (WHERE x.status='available')::float rate_from,
       string_agg(DISTINCT x.config, ', ') FILTER (WHERE x.status='available' AND x.config IS NOT NULL) configs,
       min(COALESCE(x.saleable_sqft, x.area_sqft)) FILTER (WHERE x.status='available')::float a_min, max(COALESCE(x.saleable_sqft, x.area_sqft)) FILTER (WHERE x.status='available')::float a_max

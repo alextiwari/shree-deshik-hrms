@@ -466,3 +466,20 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: #E4773C
 .nav a:hover .ni { transform: scale(1.08); }
 .nav a.active .ni { background: rgba(255,255,255,.22); box-shadow: none; }
 .nav a { opacity: .92; }
+
+/* global search */
+.gsearch { min-width: 320px; }
+.gsearch-pop { position: absolute; top: calc(100% + 6px); left: 0; right: 0; min-width: 380px; max-height: 70vh; overflow: auto; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 12px; box-shadow: 0 12px 32px rgba(10,20,40,.18); z-index: 60; padding: 6px; }
+.gsearch-h { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--c-text-muted); padding: 8px 10px 4px; }
+.gsearch-i { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.gsearch-i:hover, .gsearch-i.on { background: var(--tint); }
+@media (max-width: 760px) { .gsearch { min-width: 0; flex: 1; } .gsearch kbd { display: none; } .gsearch-pop { min-width: 0; } }
+
+/* premium inventory overview */
+.inv-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.inv-tile { display: flex; gap: 12px; align-items: center; padding: 14px 16px; border-radius: 14px; background: var(--c-surface); border: 1px solid var(--c-border); border-top: 3px solid var(--tc); box-shadow: 0 2px 10px rgba(10,20,40,.05); }
+.inv-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: var(--tc); background: color-mix(in srgb, var(--tc) 14%, transparent); }
+.inv-v { font-size: 24px; font-weight: 800; line-height: 1.1; }
+.inv-actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
+.inv-act { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px; border: 1px solid var(--c-border); border-radius: 12px; background: var(--c-surface-alt); color: var(--c-text); font-size: 13px; text-decoration: none; cursor: pointer; }
+.inv-act:hover { border-color: var(--c-accent); color: var(--c-primary); }
