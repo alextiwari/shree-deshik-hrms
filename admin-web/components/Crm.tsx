@@ -9,6 +9,7 @@ import { SourceManager } from '@/components/Campaigns';
 import { BookingsHub, CustomerEdit, PossessionPanel } from '@/components/CrmCustomers';
 import { SampleBtn } from '@/components/Sample';
 import { QuotationModal, shareOnWhatsApp } from '@/components/Quotes';
+import { BookingFormPanel, TemplatePick } from '@/components/BookingForm';
 import { LoginShare, PartnerDetail, PostSales, StagesAndUpdates } from '@/components/Crm2';
 
 /* ============================================================ helpers */
@@ -201,6 +202,7 @@ export function BookModal({ lead, unit, onClose, onDone }: { lead?: any; unit?: 
       <Fld label="Payment plan"><select value={v.plan_id ?? plans.data?.[0]?.id ?? ''} onChange={e => setV({ ...v, plan_id: Number(e.target.value) })}>{plans.data?.map(x => <option key={x.id} value={x.id}>{x.name} ({x.stages.map((s: any) => s.pct).join('/')})</option>)}</select></Fld>
       <Fld label="Channel partner"><select value={v.partner_id ?? ''} onChange={e => setV({ ...v, partner_id: Number(e.target.value) || undefined })}><option value="">Direct</option>{m.partners.map((p: any) => <option key={p.id} value={p.id}>{p.name} ({p.commission_pct}%)</option>)}</select></Fld>
       <Fld label="Booking amount received (₹)"><input type="number" value={v.booking_amount} onChange={e => setV({ ...v, booking_amount: e.target.value })} /></Fld><Fld label="Mode"><select value={v.mode} onChange={e => setV({ ...v, mode: e.target.value })}>{m.pay_modes.map((x: string) => <option key={x}>{x}</option>)}</select></Fld>
+      <Fld label="Booking form template"><TemplatePick value={v.form_template} onChange={t => setV((x: any) => ({ ...x, form_template: t }))} /></Fld>
       <Fld label="Home-loan bank"><input value={v.loan_bank ?? ''} onChange={e => setV({ ...v, loan_bank: e.target.value })} placeholder="Self funded" /></Fld><Fld label="Loan amount (₹)"><input type="number" value={v.loan_amount ?? ''} onChange={e => setV({ ...v, loan_amount: Number(e.target.value) || undefined })} /></Fld>
       <div className="fld full"><label className="check"><input type="checkbox" checked={v.create_login} onChange={e => setV({ ...v, create_login: e.target.checked })} />Make an app / website login for the buyer (mobile number) – payments, documents and construction updates</label></div>
       <div className="fld full"><div className="note">Net price: <b>{inr(Math.max(0, price - Number(v.discount || 0)))}</b></div></div></div>}
@@ -244,6 +246,7 @@ export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: 
     <PostSales booking={b} onChanged={B.reload} />
     <CustomerEdit id={id} onSaved={() => { B.reload(); onChanged?.(); }} />
     <PossessionPanel id={id} onChanged={B.reload} />
+    <BookingFormPanel id={id} />
     <div className="row wrap mt" style={{ gap: 6 }}><span className="small muted">Letters (PDF):</span>{[['receipt', 'Last receipt'], ['allotment', 'Allotment letter'], ['demand', 'Demand letter'], ['noc', 'NOC for bank']].map(([k, l]) => <a key={k} className="btn sm" href={`/crm/letter/?kind=${k}&id=${id}`} target="_blank" rel="noreferrer"><I.FileText size={13} />{l}</a>)}<button className="btn sm" style={{ background: '#25D366', color: '#fff', borderColor: '#25D366' }} onClick={() => shareOnWhatsApp(`/crm/bookings/${id}/demand-share`, toast)}><I.MessageCircle size={13} />Demand on WhatsApp</button></div>
     <div className="row mt"><button className="btn" onClick={() => window.print()}><I.Printer size={14} />Print</button>{m?.me.all && b.status === 'active' && <button className="btn right" style={{ color: 'var(--c-danger)' }} onClick={async () => { const why = prompt('Reason for cancelling this booking?'); if (!why) return; try { await post(`/crm/bookings/${id}/cancel`, { reason: why }); toast('Booking cancelled – unit is free again'); onChanged?.(); onClose(); } catch (e) { setErr(e); } }}>Cancel booking</button>}</div>
   </Modal>;

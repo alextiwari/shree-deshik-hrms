@@ -18,6 +18,14 @@ class L {
   }
   /// English text used across the screens → Hindi / Gujarati.
   static const Map<String, Map<String, String>> _e = {
+    // ---- booking form
+    "Booking form": {'hi': "बुकिंग फ़ॉर्म", 'gu': "બુકિંગ ફોર્મ"},
+    "Original (company form)": {'hi': "ओरिजिनल (कंपनी का फ़ॉर्म)", 'gu': "ઓરિજિનલ (કંપનીનું ફોર્મ)"},
+    "Premium (new design)": {'hi': "प्रीमियम (नया डिज़ाइन)", 'gu': "પ્રીમિયમ (નવી ડિઝાઇન)"},
+    "Making…": {'hi': "बन रहा है…", 'gu': "બની રહ્યું છે…"},
+    "Save to booking": {'hi': "बुकिंग में सेव करें", 'gu': "બુકિંગમાં સેવ કરો"},
+    "Open PDF": {'hi': "PDF खोलें", 'gu': "PDF ખોલો"},
+    "Opening or saving the form never confirms the booking or changes any payment.": {'hi': "फ़ॉर्म खोलना या सेव करना कभी बुकिंग पक्की नहीं करता और न कोई भुगतान बदलता है।", 'gu': "ફોર્મ ખોલવું કે સેવ કરવું ક્યારેય બુકિંગ પાકું કરતું નથી કે કોઈ ચુકવણી બદલતું નથી."},
     // ---- Ask Claude (ported PR #3)
     "Write your question first": {'hi': "पहले अपना सवाल लिखें", 'gu': "પહેલા તમારો સવાલ લખો"},
     "Claude opened – paste the app details and press Send": {'hi': "क्लॉड खुल गया – ऐप की जानकारी पेस्ट करके भेजें दबाएँ", 'gu': "ક્લોડ ખુલી ગયું – એપની વિગત પેસ્ટ કરી મોકલો દબાવો"},

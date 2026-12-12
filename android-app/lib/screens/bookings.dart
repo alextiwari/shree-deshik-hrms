@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:open_filex/open_filex.dart';
 import '../core/api.dart';
 import '../core/lang.dart';
 import '../core/theme.dart';
@@ -46,7 +47,7 @@ Widget _pill(String t, Color c) => Container(padding: const EdgeInsets.symmetric
 
 class BookingDetailPage extends StatefulWidget { final int id; final String title; const BookingDetailPage({super.key, required this.id, required this.title}); @override State<BookingDetailPage> createState() => _BDetail(); }
 class _BDetail extends State<BookingDetailPage> {
-  @override Widget build(BuildContext c) => DefaultTabController(length: 3, child: Scaffold(appBar: AppBar(title: Text(widget.title), bottom: TabBar(tabs: [Tab(text: L.t('Payments')), Tab(text: L.t('Customer')), Tab(text: L.t('Possession'))])),
+  @override Widget build(BuildContext c) => DefaultTabController(length: 3, child: Scaffold(appBar: AppBar(title: Text(widget.title), actions: [IconButton(tooltip: L.t('Booking form'), icon: const Icon(Icons.description_outlined), onPressed: () => bookingFormSheet(c, widget.id))], bottom: TabBar(tabs: [Tab(text: L.t('Payments')), Tab(text: L.t('Customer')), Tab(text: L.t('Possession'))])),
     body: TabBarView(children: [_Ledger(id: widget.id), _Customer(id: widget.id), PossessionStaff(id: widget.id)])));
 }
 
@@ -158,4 +159,31 @@ class _BuyPos extends State<BuyerPossessionPage> {
       }, icon: const Icon(Icons.build_outlined), label: Text(L.t('Report a problem'))),
     ]))]);
   }));
+}
+
+
+/// Booking form PDF (Original = company's own form, Premium = new design). Opening or saving never changes the booking or any payment.
+Future<void> bookingFormSheet(BuildContext c, int id) async {
+  Map info = {}; try { info = Map.from(await Api.I.get('/crm/bookings/$id/booking-forms')); } catch (e) { if (c.mounted) toast(c, '$e'); return; }
+  String t = '${info['template'] ?? 'original'}'; bool busy = false;
+  if (!c.mounted) return;
+  await showModalBottomSheet(context: c, isScrollControlled: true, builder: (s) => StatefulBuilder(builder: (s, set) => Padding(padding: const EdgeInsets.fromLTRB(18, 16, 18, 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    Text(L.t('Booking form'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+    const SizedBox(height: 8),
+    for (final k in ['original', 'premium']) RadioListTile<String>(value: k, groupValue: t, onChanged: (v) => set(() => t = v!), title: Text(k == 'original' ? L.t('Original (company form)') : L.t('Premium (new design)'))),
+    const SizedBox(height: 6),
+    FilledButton.icon(icon: const Icon(Icons.picture_as_pdf), label: Text(busy ? L.t('Making…') : L.t('Open PDF')), onPressed: busy ? null : () async {
+      set(() => busy = true);
+      try { final p = await Api.I.download('/crm/bookings/$id/booking-form.pdf?template=$t', 'Booking-form-$t-$id.pdf'); await OpenFilex.open(p); } catch (e) { if (s.mounted) toast(s, '$e'); }
+      if (s.mounted) set(() => busy = false);
+    }),
+    const SizedBox(height: 6),
+    OutlinedButton.icon(icon: const Icon(Icons.save_outlined), label: Text(L.t('Save to booking')), onPressed: busy ? null : () async {
+      set(() => busy = true);
+      try { final r = Map.from(await Api.I.post('/crm/bookings/$id/booking-form', {'template': t})); if (s.mounted) toast(s, '${L.t('Saved')} (v${r['version']})'); } catch (e) { if (s.mounted) toast(s, '$e'); }
+      if (s.mounted) set(() => busy = false);
+    }),
+    const SizedBox(height: 8),
+    Text(L.t('Opening or saving the form never confirms the booking or changes any payment.'), style: const TextStyle(color: Colors.grey, fontSize: 12)),
+  ]))));
 }
