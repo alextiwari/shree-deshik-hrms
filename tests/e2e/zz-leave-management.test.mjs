@@ -16,7 +16,9 @@ const addDays = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x
 // first date on/after `from` that is a working day for this employee (not a weekly off, not a holiday) – keeps the tests independent of today's date
 async function workDay(eid, from) { const e = (await sql('SELECT weekly_off_days FROM employees WHERE id=$1', [eid]))[0]; const offs = (e?.weekly_off_days ?? [0]).map(Number);
   const hol = new Set((await sql('SELECT holiday_date::text d FROM holidays')).map(r => r.d)); let d = from; for (let i = 0; i < 30 && (offs.includes(new Date(d + 'T00:00:00Z').getUTCDay()) || hol.has(d)); i++) d = addDays(d, 1); return d; }
-const nextWeekday = (from, wd) => { let d = from; while (new Date(d + 'T00:00:00Z').getUTCDay() !== wd) d = addDays(d, 1); return d; };
+// first working day on/after `from` on which the employee has no open (pending / approved) leave or WFH request
+async function freeDay(eid, from) { let d = await workDay(eid, from);
+  for (let i = 0; i < 30 && (await sql(`SELECT 1 FROM leave_requests WHERE employee_id=$1 AND status IN ('pending','approved') AND $2::date BETWEEN from_date AND to_date`, [eid, d])).length; i++) d = await workDay(eid, addDays(d, 1)); return d; }
 
 async function api(who, method, path, body, raw = false) {
   const headers = {}; if (who) headers.Authorization = `Bearer ${T[who]}`;
@@ -121,7 +123,8 @@ test('approval debits the balance exactly once; cancellation reverses exactly on
 });
 
 test('parallel duplicate submissions create exactly one request', async () => {
-  const d = '2026-12-15'; // Tuesday, inside the current leave year
+  // a free working day 3+ days ahead (CL needs 2 days notice); stays independent of today's date
+  const d = await freeDay(ids.kavita, addDays(today, 3));
   const res = await Promise.all(Array.from({ length: 6 }, () => api('kavita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.CL, from_date: d, reason: 'double tap' })));
   assert.equal(res.filter(r => r.status === 201 || r.status === 200).length, 1, res.map(r => r.status).join(','));
   assert.ok(res.filter(r => r.status === 409).length === 5);
@@ -192,7 +195,7 @@ test('comp-off: earned on weekly off (expiry), double wages for festival holiday
   assert.ok(adj, 'double wages posted to payroll'); assert.equal(Number(adj.amount), Math.round(16000 / 26 * 2 * 100) / 100);
   assert.equal((await bal('sunita', 'CO')).available, 2);
   // use 1 CO, FIFO from the earliest expiry
-  const use = ok(await api('sunita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.CO, from_date: nextWeekday(addDays(today, 3), 3), reason: 'Comp off' }));
+  const use = ok(await api('sunita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.CO, from_date: await freeDay(ids.sunita, addDays(today, 3)), reason: 'Comp off' }));
   await approveAll('leave', use.id);
   assert.equal((await bal('sunita', 'CO')).available, 1);
   assert.equal(Number((await sql('SELECT days_used FROM comp_off_earnings WHERE id=$1', [c2.id]))[0].days_used), 1, 'earliest-expiring lot (Diwali) used first');
