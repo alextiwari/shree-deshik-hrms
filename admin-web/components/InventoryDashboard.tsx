@@ -42,7 +42,7 @@ export function InventoryDashboard() {
         <div className="card"><div className="card-h"><h3>Project-wise inventory</h3></div><div className="card-b"><div className="tbl-wrap"><table className="tbl"><thead><tr><th>Project</th><th>Total</th><th>Available</th><th>Hold</th><th>Booked</th><th>Sold</th><th /></tr></thead><tbody>
           {d.projects.map((p: any) => <tr key={p.id}><td><div className="row" style={{ gap: 8 }}>{p.cover_file_id || p.logo_file_id ? <img src={fileUrl(p.cover_file_id ?? p.logo_file_id)} alt="" style={{ width: 40, height: 28, objectFit: 'cover', borderRadius: 4 }} /> : <I.Building2 size={18} />}<div><b>{p.name}</b><div className="small muted">{p.location ?? p.crm_type ?? ''}</div></div></div></td>
             <td>{p.total}</td><td style={{ color: COL.available, fontWeight: 700 }}>{p.available}</td><td style={{ color: COL.hold, fontWeight: 700 }}>{p.hold}</td><td style={{ color: COL.booked, fontWeight: 700 }}>{p.booked}</td><td style={{ color: COL.sold, fontWeight: 700 }}>{p.sold}</td>
-            <td><Link className="btn sm" href={`/crm/inventory/?project=${p.id}`}>View<I.ArrowRight size={13} /></Link></td></tr>)}
+            <td><span className="row" style={{ gap: 4 }}><Link className="btn sm" href={`/crm/inventory/?project=${p.id}`}>View<I.ArrowRight size={13} /></Link>{can('crm.bookings', 'crm.receipts') && <Link className="btn sm" href={`/crm/bookings/?project=${p.id}`}>Bookings</Link>}</span></td></tr>)}
           {!d.projects.length && <tr><td colSpan={7} className="muted">No units yet.</td></tr>}</tbody></table></div></div></div>
       </div>
       <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 14 }}>

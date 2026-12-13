@@ -197,6 +197,7 @@ export class CrmController {
     const projects = await this.db.q(`SELECT id, name, code, crm_type, location, for_sale, progress_pct FROM projects WHERE status <> 'completed' OR for_sale ORDER BY for_sale DESC, name`);
     return { sources: await this.core.sourceNames(), statuses: LEAD_STATUSES, visit_statuses: VISIT_STATUSES, call_outcomes: CALL_OUTCOMES, pay_modes: PAY_MODES, project_types: PTYPES, projects,
       staff: (await this.core.sellers()).map(s => ({ id: s.id, name: s.name })), partners: await this.db.q('SELECT id, name, commission_pct FROM crm_partners WHERE is_active ORDER BY name'),
+      masters: (await this.db.q(`SELECT kind, array_agg(name ORDER BY sort, lower(name)) names FROM crm_masters WHERE is_active GROUP BY kind`)).reduce((a: any, r: any) => ({ ...a, [r.kind]: r.names }), {}),
       me: { user_id: u.userId, all: this.all(u), telecall: can(u, 'crm.telecall'), manage_inventory: can(u, 'crm.inventory.manage'), bookings: can(u, 'crm.bookings'), receipts: can(u, 'crm.receipts') } };
   }
 

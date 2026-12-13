@@ -3,6 +3,7 @@ import { ReactNode, useEffect, useState } from 'react';
 import * as I from 'lucide-react';
 import { DataTable } from '@/components/DataTable';
 import { Badge, ErrorBox, Modal, PageHead, Stat, Tabs, useLoad, useToast } from '@/components/ui';
+import { InventoryShareModal } from '@/components/InventoryShare';
 import { api, get, post, patch, put, upload, inr, fmtDate, fmtDT, apiBase, fileUrl } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
 import { SourceManager } from '@/components/Campaigns';
@@ -130,15 +131,15 @@ export function NewLead({ onClose, onDone }: { onClose: () => void; onDone: (l: 
       <div className="nl-sec"><h4><span>🏠</span>2. Requirement</h4><div className="form f3">
         <Fld label="Project"><select value={v.project_id ?? ''} onChange={e => setV({ ...v, project_id: Number(e.target.value) || undefined })}><option value="">Select…</option>{m.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Fld>
         <Fld label="Property type"><select value={d.property_type ?? ''} onChange={sd('property_type')}><option value="">Select…</option>{PTYPES_F.map(x => <option key={x}>{x}</option>)}</select></Fld>
-        <Fld label="Configuration"><select value={d.config ?? ''} onChange={sd('config')}><option value="">Select…</option>{CFGS.map(x => <option key={x}>{x}</option>)}</select></Fld>
+        <Fld label="Configuration"><select value={d.config ?? ''} onChange={sd('config')}><option value="">Select…</option>{(m?.masters?.interest?.length ? m.masters.interest : CFGS).map((x: string) => <option key={x}>{x}</option>)}</select></Fld>
         <Fld label="Budget from (₹ lakh)"><input type="number" min={0} value={v.budget ?? ''} onChange={sv('budget')} placeholder="e.g. 35" /></Fld>
         <Fld label="Budget up to (₹ lakh)" err={bad('budget_max')}><input type="number" min={0} value={d.budget_max ?? ''} onChange={sd('budget_max')} placeholder="e.g. 50" /></Fld>
         <Fld label="Size wanted (sq ft)"><input type="number" min={0} value={d.size_sqft ?? ''} onChange={sd('size_sqft')} /></Fld>
         <Fld label="Purpose">{chip('purpose', ['Own use', 'Investment', 'Both'])}</Fld>
         <Fld label="Possession needed">{chip('possession', ['Ready', '6 months', '1 year', 'Any time'])}</Fld>
         <Fld label="Home loan needed?">{chip('loan', ['Yes', 'No', 'Not sure'])}</Fld>
-        <Fld label="Preferred facing / floor"><input value={d.facing ?? ''} onChange={sd('facing')} placeholder="e.g. East facing, 2nd floor" /></Fld>
-        <Fld label="Preferred location"><input value={d.location_pref ?? ''} onChange={sd('location_pref')} /></Fld>
+        <Fld label="Preferred facing / floor"><input list="m-facing" value={d.facing ?? ''} onChange={sd('facing')} placeholder="e.g. East facing, 2nd floor" /><datalist id="m-facing">{(m?.masters?.facing ?? []).map((x: string) => <option key={x} value={x} />)}</datalist></Fld>
+        <Fld label="Preferred location"><input list="m-locality" value={d.location_pref ?? ''} onChange={sd('location_pref')} /><datalist id="m-locality">{(m?.masters?.locality ?? []).map((x: string) => <option key={x} value={x} />)}</datalist></Fld>
         <Fld label="Family members"><input type="number" min={0} value={d.family ?? ''} onChange={sd('family')} /></Fld></div></div>
       <div className="nl-sec"><h4><span>📣</span>3. Source</h4><div className="form f3">
         <Fld label="Lead source" req><select value={v.source} onChange={sv('source')}>{m.sources.map((x: string) => <option key={x}>{x}</option>)}</select></Fld>
@@ -177,7 +178,7 @@ export function VisitForm({ onClose, onDone }: { onClose: () => void; onDone: ()
         <Fld label="Email"><input type="email" value={v.email ?? ''} onChange={x => setV({ ...v, email: x.target.value })} /></Fld><Fld label="Address"><input value={v.address ?? ''} onChange={x => setV({ ...v, address: x.target.value })} /></Fld></div>
       <div className="crm-sect">Requirements</div>
       <div className="form"><Fld label="Project" req err={e('project_id')} full><select value={v.project_id ?? ''} onChange={x => setV({ ...v, project_id: Number(x.target.value) || undefined })}><option value="">Select project</option>{m.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Fld>
-        <Fld label="Budget up to" full><Chips opts={BUDGETS} value={v.budget} onChange={x => setV({ ...v, budget: x ?? undefined })} /></Fld><Fld label="Interested in" full><Chips opts={INTEREST.map(x => [x, x])} value={v.interest} onChange={x => setV({ ...v, interest: x ?? undefined })} /></Fld></div>
+        <Fld label="Budget up to" full><Chips opts={BUDGETS} value={v.budget} onChange={x => setV({ ...v, budget: x ?? undefined })} /></Fld><Fld label="Interested in" full><Chips opts={(m?.masters?.interest?.length ? m.masters.interest : INTEREST).map((x: string) => [x, x])} value={v.interest} onChange={x => setV({ ...v, interest: x ?? undefined })} /></Fld></div>
       <div className="crm-sect">Other details</div>
       <div className="form"><Fld label="Visited by" req><select value={v.by_user ?? ''} onChange={x => setV({ ...v, by_user: Number(x.target.value) || undefined })}>{m.staff.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}{!m.staff.some((s: any) => s.id === me?.user_id) && <option value={me?.user_id}>Me</option>}</select></Fld>
         <Fld label="Source" req err={e('source')}><select disabled={!!v.lead_id} value={v.source ?? ''} onChange={x => setV({ ...v, source: x.target.value || undefined })}><option value="">Please select source</option>{m.sources.map((s: string) => <option key={s}>{s}</option>)}</select></Fld>
@@ -203,7 +204,7 @@ export function BookModal({ lead, unit, onClose, onDone }: { lead?: any; unit?: 
       <Fld label="Channel partner"><select value={v.partner_id ?? ''} onChange={e => setV({ ...v, partner_id: Number(e.target.value) || undefined })}><option value="">Direct</option>{m.partners.map((p: any) => <option key={p.id} value={p.id}>{p.name} ({p.commission_pct}%)</option>)}</select></Fld>
       <Fld label="Booking amount received (₹)"><input type="number" value={v.booking_amount} onChange={e => setV({ ...v, booking_amount: e.target.value })} /></Fld><Fld label="Mode"><select value={v.mode} onChange={e => setV({ ...v, mode: e.target.value })}>{m.pay_modes.map((x: string) => <option key={x}>{x}</option>)}</select></Fld>
       <Fld label="Booking form template"><TemplatePick value={v.form_template} onChange={t => setV((x: any) => ({ ...x, form_template: t }))} /></Fld>
-      <Fld label="Home-loan bank"><input value={v.loan_bank ?? ''} onChange={e => setV({ ...v, loan_bank: e.target.value })} placeholder="Self funded" /></Fld><Fld label="Loan amount (₹)"><input type="number" value={v.loan_amount ?? ''} onChange={e => setV({ ...v, loan_amount: Number(e.target.value) || undefined })} /></Fld>
+      <Fld label="Home-loan bank"><input list="m-bank" value={v.loan_bank ?? ''} onChange={e => setV({ ...v, loan_bank: e.target.value })} placeholder="Self funded" /><datalist id="m-bank">{(m.masters?.bank ?? []).map((x: string) => <option key={x} value={x} />)}</datalist></Fld><Fld label="Loan amount (₹)"><input type="number" value={v.loan_amount ?? ''} onChange={e => setV({ ...v, loan_amount: Number(e.target.value) || undefined })} /></Fld>
       <div className="fld full"><label className="check"><input type="checkbox" checked={v.create_login} onChange={e => setV({ ...v, create_login: e.target.checked })} />Make an app / website login for the buyer (mobile number) – payments, documents and construction updates</label></div>
       <div className="fld full"><div className="note">Net price: <b>{inr(Math.max(0, price - Number(v.discount || 0)))}</b></div></div></div>}
     {done && <LoginShare r={done} name={v.buyer_name} onClose={() => { setDone(null); onDone(); }} />}
@@ -253,6 +254,17 @@ export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: 
 }
 
 /* ============================================================ pages */
+/** This month at a glance: booked value, due, received, commission (with change from last month) and counts. Money tiles follow the field rights. */
+function MonthStrip() {
+  const [m, setM] = useState(() => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7)); const M = useLoad<any>(`/crm/dashboard/month?m=${m}`); const d = M.data;
+  const tile = (label: string, x: any, href: string, upGood = true) => x && <a className="month-tile" href={href} style={{ color: 'inherit', textDecoration: 'none' }}><div className="small muted">{label}</div><div className="v">{inr(Math.round(x.value))}</div>
+    {x.change_pct !== 0 && <div className={`ch ${(x.change_pct > 0) === upGood ? 'up' : 'down'}`}>{x.change_pct > 0 ? '▲' : '▼'} {Math.abs(x.change_pct)}% vs last month</div>}</a>;
+  const n = (label: string, v: any, href: string) => <a className="month-tile" href={href} style={{ color: 'inherit', textDecoration: 'none' }}><div className="small muted">{label}</div><div className="v">{v ?? '—'}</div></a>;
+  return <div className="card mt"><div className="card-h"><h3>This month</h3><input type="month" value={m} onChange={e => e.target.value && setM(e.target.value)} style={{ maxWidth: 170 }} /></div>
+    <div className="card-b">{!d ? <div className="muted">{M.error ? <ErrorBox e={M.error} /> : 'Loading…'}</div> : <>
+      <div className="month-strip">{tile('Booked value', d.revenue, '/crm/bookings/')}{tile('Due this month', d.due, '/crm/dues/', false)}{tile('Received', d.received, '/crm/dues/')}{tile('Partner commission', d.commission, '/crm/partners/', false)}</div>
+      {d.counts && <div className="month-strip mt">{n('Leads', d.counts.leads, '/crm/leads/')}{n('Site visits', d.counts.visits, '/crm/visits/')}{n('Bookings', d.counts.bookings, '/crm/bookings/')}{n('Active customers', d.counts.customers, '/crm/clients/')}{n('Projects for sale', d.counts.projects, '/crm/overview/')}{n('Channel partners', d.counts.partners, '/crm/partners/')}</div>}</>}</div></div>;
+}
 export function CrmDashboard() {
   const D = useLoad<any>('/crm/dashboard'); const meta = useMeta(); const [lead, setLead] = useState<number | null>(null); const [visit, setVisit] = useState(false); const [nl, setNl] = useState(false); const d = D.data;
   const go = (h: string) => { location.href = h; };
@@ -263,6 +275,7 @@ export function CrmDashboard() {
       <div className="crm-hero rise"><div><small>Today</small><h2>{d.leads.followups_today + d.visits.today} things to do</h2><div className="row wrap" style={{ gap: 8 }}>
         <span onClick={() => go('/crm/visits/')}>📍 <b>{d.visits.today}</b> site visits</span><span onClick={() => go('/crm/leads/?tab=today')}>⟳ <b>{d.leads.followups_today}</b> follow-ups</span><span onClick={() => go('/crm/leads/?tab=pending')}>⏰ <b>{d.leads.followups_pending}</b> missed</span><span onClick={() => go('/crm/leads/?status=new')}>✨ <b>{d.leads.fresh}</b> fresh leads</span></div></div>
         {meta.data?.me.telecall && <a className="btn primary" href="/crm/telecall/"><I.Headphones size={15} />Start calling</a>}</div>
+      <MonthStrip />
       <div className="grid g4 mt">
         <Stat icon={<I.Sparkles size={18} />} label="New leads (7 days)" value={d.leads.new_7d} sub={`${d.leads.open} open · ${d.leads.total} total`} color="#2563eb" onClick={() => go('/crm/leads/')} />
         <Stat icon={<I.MapPin size={18} />} label="Site visits (30 days)" value={d.visits.done_30d} sub={`${d.visits.pending} not updated`} color="#E4773C" onClick={() => go('/crm/visits/')} />
@@ -379,7 +392,7 @@ function ProjectImages({ p, onDone }: { p: any; onDone: () => void }) {
 export function CrmInventory() {
   const P = useLoad<any[]>('/crm/projects'); const meta = useMeta(); const m = meta.data; const toast = useToast(); const [type, setType] = useState(''); const [pid, setPid] = useState<number | null>(() => { if (typeof window === 'undefined') return null; const v = Number(new URLSearchParams(location.search).get('project')); return v || null; }); const [fs, setFs] = useState(''); const [face, setFace] = useState(''); const [use, setUse] = useState('');
   const projs = (P.data ?? []).filter(p => !type || p.crm_type === type); const cur = projs.find(p => p.id === pid) ?? projs[0]; const U = useLoad<any[]>(cur ? `/crm/projects/${cur.id}/units` : null, [cur?.id]);
-  const [unit, setUnit] = useState<any>(null); const [book, setBook] = useState<any>(null); const [setup, setSetup] = useState(false); const [imp, setImp] = useState(false);
+  const [unit, setUnit] = useState<any>(null); const [book, setBook] = useState<any>(null); const [setup, setSetup] = useState(false); const [imp, setImp] = useState(false); const [share, setShare] = useState<any>(null);
   const COMM = ['Shop', 'Office', 'Showroom', 'Industrial plot', 'Shed']; const isComm = (u: any) => COMM.includes(u.category) || /shop|office/i.test(u.config ?? '');
   const units = (U.data ?? []).filter(u => (!fs || u.status === fs) && (!face || u.facing === face) && (!use || (use === 'c' ? isComm(u) : !isComm(u))));
   const mixCount = { r: (U.data ?? []).filter(u => !isComm(u)), c: (U.data ?? []).filter(isComm) }; const floors = [...new Set(units.map(u => u.floor).filter(x => x != null))].sort((a, b) => b - a);
@@ -393,7 +406,8 @@ export function CrmInventory() {
         {mixCount.r.length > 0 && mixCount.c.length > 0 && <div className="seg">{([['', `All ${(U.data ?? []).length}`], ['r', `🏠 Residential ${mixCount.r.length} (${mixCount.r.filter(u => u.status === 'available').length} free)`], ['c', `🏬 Commercial ${mixCount.c.length} (${mixCount.c.filter(u => u.status === 'available').length} free)`]] as const).map(([k, l]) => <button key={k} className={use === k ? 'on' : ''} onClick={() => setUse(k)}>{l}</button>)}</div>}
         <select value={fs} onChange={e => setFs(e.target.value)}><option value="">All units</option>{['available', 'hold', 'booked', 'sold', 'blocked'].map(s => <option key={s} value={s}>{ST_LABEL[s]}</option>)}</select>
         <select value={face} onChange={e => setFace(e.target.value)}><option value="">All facing</option>{['East', 'West', 'North', 'South'].map(s => <option key={s}>{s}</option>)}</select>
-        {cur && <span className="crm-legend right">{['available', 'hold', 'booked', 'sold', 'blocked'].map(s => <span key={s}><i className={s} />{ST_LABEL[s]} {cur[s]}</span>)}</span>}</div>
+        {cur && <span className="crm-legend right">{['available', 'hold', 'booked', 'sold', 'blocked'].map(s => <span key={s}><i className={s} />{ST_LABEL[s]} {cur[s]}</span>)}</span>}
+        {cur && <span className="row" style={{ gap: 6 }}><button className="btn sm" onClick={() => setShare(cur)}><I.Share2 size={14} />Share available units</button>{m?.me.bookings && <a className="btn sm" href={`/crm/bookings/?project=${cur.id}`}><I.BadgeCheck size={14} />Bookings of this project</a>}</span>}</div>
       <div className="card-b">{U.loading && !U.data ? 'Loading…' : floors.length && !fs ? floors.map(f => <div key={f}><div className="crm-floor">Floor {f}</div><div className="crm-units">{units.filter(u => u.floor === f).map(cell)}</div></div>).concat(units.some(u => u.floor == null) ? [<div key="x" className="crm-units mt">{units.filter(u => u.floor == null).map(cell)}</div>] : []) : <div className="crm-units">{units.map(cell)}</div>}
         {cur && <div className="muted small mt">{cur.total} units · {cur.progress_pct}% construction · from {cur.price_from ? cr(cur.price_from) : '—'}</div>}</div></div>}
     {unit && <Modal title={`${cur?.name} · ${unit.label}`} onClose={() => setUnit(null)}>
@@ -407,6 +421,7 @@ export function CrmInventory() {
         <a className="btn" href={wa('', `${cur?.name} – unit ${unit.label}: ${unit.config ?? ''}, ${unit.area_sqft ?? ''} sq ft, ${unit.facing ?? ''} facing, ₹${Number(unit.rate || 0).toLocaleString('en-IN')}`)} target="_blank" rel="noreferrer">Share on WhatsApp</a></div></Modal>}
     {book && <BookModal unit={book} onClose={() => setBook(null)} onDone={() => { setBook(null); toast('Booked 🎉'); U.reload(); P.reload(); }} />}
     {setup && <InventorySetup onClose={() => { setSetup(false); P.reload(); U.reload(); meta.reload(); }} />}
+    {share && <InventoryShareModal project={share} onClose={() => setShare(null)} />}
   </>;
 }
 function InventorySetup({ onClose }: { onClose: () => void }) {

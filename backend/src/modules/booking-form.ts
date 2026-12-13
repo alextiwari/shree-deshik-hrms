@@ -98,7 +98,8 @@ export class BookingFormController {
 
   private async settings() {
     const v = (await this.db.one(`SELECT value FROM system_settings WHERE key='booking_form'`))?.value ?? {};
-    return { default_template: (TEMPLATES.includes(v.default_template) ? v.default_template : 'original') as FormTemplate, company_logo_file_id: v.company_logo_file_id ?? null, payee_name: v.payee_name ?? null, place: v.place ?? null };
+    return { default_template: (TEMPLATES.includes(v.default_template) ? v.default_template : 'original') as FormTemplate, company_logo_file_id: v.company_logo_file_id ?? null, payee_name: v.payee_name ?? null, place: v.place ?? null,
+      original_file_id: (v.original_file_id ?? null) as string | null, original_name: (v.original_name ?? null) as string | null, original_uploaded_at: (v.original_uploaded_at ?? null) as string | null };
   }
   /** Same rule as the booking screen: all bookings with crm.leads.all or crm.receipts, otherwise only own. */
   private async booking(id: number, u: AuthUser) {
@@ -191,7 +192,7 @@ export class BookingFormController {
         if (p === 12) { onLine(doc, det.location, 124.5, 222.5, 394); onLine(doc, dmy(b.booked_on), 108.5, 232.5, 436); }
       }
     });
-    const out = await PdfLib.load(original()); const ov = await PdfLib.load(overlay);
+    const out = await PdfLib.load(await this.originalBase()); const ov = await PdfLib.load(overlay);
     const pages = out.getPages(); const emb = await out.embedPdf(ov, ov.getPageIndices());
     emb.forEach((e, i) => { const pg = pages[i]; if (pg) pg.drawPage(e, { x: 0, y: 0, width: pg.getWidth(), height: pg.getHeight() }); });
     out.setTitle(`Booking form – ${d.project} ${d.unit?.label ?? ''} – ${b.buyer_name}`); out.setProducer('SDI HRMS'); out.setCreator('SDI HRMS');
@@ -388,6 +389,30 @@ export class BookingFormController {
     await this.audit.log(u, 'update', 'system_settings', 'booking_form', before, next); return next;
   }
   /** Company logo just for the booking form (otherwise the Branding logo is used). PNG or JPEG. */
+  /** The company's own form: a newer print of the same 12-page form can be uploaded (same pages, same sizes); otherwise the built-in copy is used. */
+  private async originalBase(): Promise<Buffer> {
+    const st = await this.settings(); if (!st.original_file_id) return original();
+    const f = await this.db.one('SELECT stored_name FROM files WHERE id=$1', [st.original_file_id]).catch(() => null);
+    try { return f ? fs.readFileSync(path.join(config.storageDir, f.stored_name)) : original(); } catch { return original(); }
+  }
+  @Perm('settings.manage') @Post('settings/booking-form/original') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 40 << 20 } }))
+  async uploadOriginal(@UploadedFile() file: any, @User() u: AuthUser) {
+    if (!file?.buffer?.length || file.buffer.subarray(0, 5).toString() !== '%PDF-') throw new BadRequestException('Upload the booking form as a PDF');
+    let doc: any; try { doc = await PdfLib.load(file.buffer, { ignoreEncryption: true }); } catch { throw new BadRequestException('The PDF could not be read'); }
+    const base = await PdfLib.load(original()); const a = doc.getPages(), b = base.getPages();
+    if (a.length !== b.length) throw new BadRequestException(`The form must have the same ${b.length} pages as the company form (this one has ${a.length}). The filling is placed on the lines of that form, so a different layout cannot be filled automatically.`);
+    a.forEach((pg: any, i: number) => { const w = pg.getWidth(), h = pg.getHeight(), W = b[i].getWidth(), H = b[i].getHeight();
+      if (Math.abs(w - W) / W > 0.03 || Math.abs(h - H) / H > 0.03) throw new BadRequestException(`Page ${i + 1} has a different size from the company form – the filled values would not sit on the lines`); });
+    const f = await this.files.save(file, 'project', null, u);
+    const st = await this.settings(); const next = { ...st, original_file_id: f.id, original_name: file.originalname ?? 'booking-form.pdf', original_uploaded_at: new Date().toISOString() };
+    await this.db.q(`INSERT INTO system_settings(key, value) VALUES ('booking_form', $1) ON CONFLICT (key) DO UPDATE SET value=$1, updated_by=$2, updated_at=now()`, [next, u.userId]);
+    await this.audit.log(u, 'booking_form.original', 'system_settings', 'booking_form', st, next); return next;
+  }
+  @Perm('settings.manage') @Post('settings/booking-form/original/reset') async resetOriginal(@User() u: AuthUser) {
+    const st = await this.settings(); const next = { ...st, original_file_id: null, original_name: null, original_uploaded_at: null };
+    await this.db.q(`UPDATE system_settings SET value=$1, updated_by=$2, updated_at=now() WHERE key='booking_form'`, [next, u.userId]);
+    await this.audit.log(u, 'booking_form.original_reset', 'system_settings', 'booking_form', st, next); return next;
+  }
   @Perm('settings.manage') @Post('settings/booking-form/logo') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 2 << 20 } }))
   async logo(@UploadedFile() file: any, @User() u: AuthUser) {
     const f = await this.files.save(file, 'logo', null, u);

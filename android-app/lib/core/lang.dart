@@ -18,6 +18,8 @@ class L {
   }
   /// English text used across the screens → Hindi / Gujarati.
   static const Map<String, Map<String, String>> _e = {
+    // ---- statement
+    "Send payment statement": {'hi': "पेमेंट स्टेटमेंट भेजें", 'gu': "પેમેન્ટ સ્ટેટમેન્ટ મોકલો"},
     // ---- booking form
     "Booking form": {'hi': "बुकिंग फ़ॉर्म", 'gu': "બુકિંગ ફોર્મ"},
     "Original (company form)": {'hi': "ओरिजिनल (कंपनी का फ़ॉर्म)", 'gu': "ઓરિજિનલ (કંપનીનું ફોર્મ)"},

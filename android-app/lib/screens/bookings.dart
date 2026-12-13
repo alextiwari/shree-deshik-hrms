@@ -47,7 +47,7 @@ Widget _pill(String t, Color c) => Container(padding: const EdgeInsets.symmetric
 
 class BookingDetailPage extends StatefulWidget { final int id; final String title; const BookingDetailPage({super.key, required this.id, required this.title}); @override State<BookingDetailPage> createState() => _BDetail(); }
 class _BDetail extends State<BookingDetailPage> {
-  @override Widget build(BuildContext c) => DefaultTabController(length: 3, child: Scaffold(appBar: AppBar(title: Text(widget.title), actions: [IconButton(tooltip: L.t('Booking form'), icon: const Icon(Icons.description_outlined), onPressed: () => bookingFormSheet(c, widget.id))], bottom: TabBar(tabs: [Tab(text: L.t('Payments')), Tab(text: L.t('Customer')), Tab(text: L.t('Possession'))])),
+  @override Widget build(BuildContext c) => DefaultTabController(length: 3, child: Scaffold(appBar: AppBar(title: Text(widget.title), actions: [IconButton(tooltip: L.t('Send payment statement'), icon: const Icon(Icons.receipt_long_outlined), onPressed: () => statementShare(c, widget.id)), IconButton(tooltip: L.t('Booking form'), icon: const Icon(Icons.description_outlined), onPressed: () => bookingFormSheet(c, widget.id))], bottom: TabBar(tabs: [Tab(text: L.t('Payments')), Tab(text: L.t('Customer')), Tab(text: L.t('Possession'))])),
     body: TabBarView(children: [_Ledger(id: widget.id), _Customer(id: widget.id), PossessionStaff(id: widget.id)])));
 }
 
@@ -163,6 +163,17 @@ class _BuyPos extends State<BuyerPossessionPage> {
 
 
 /// Booking form PDF (Original = company's own form, Premium = new design). Opening or saving never changes the booking or any payment.
+/// Payment status (sale value, received, balance, due now, next) with a statement PDF link, sent to the customer on WhatsApp.
+Future<void> statementShare(BuildContext c, int id) async {
+  try {
+    final r = Map.from(await Api.I.post('/crm/bookings/$id/statement-share', {}));
+    final phone = '${r['phone'] ?? ''}'.replaceAll(RegExp(r'\D'), '');
+    final p10 = phone.length > 10 ? phone.substring(phone.length - 10) : phone;
+    final msg = '${r['text']}\n${Api.I.server}${r['path']}';
+    await launchUrl(Uri.parse('https://wa.me/91$p10?text=${Uri.encodeComponent(msg)}'), mode: LaunchMode.externalApplication);
+  } catch (e) { if (c.mounted) toast(c, '$e'); }
+}
+
 Future<void> bookingFormSheet(BuildContext c, int id) async {
   Map info = {}; try { info = Map.from(await Api.I.get('/crm/bookings/$id/booking-forms')); } catch (e) { if (c.mounted) toast(c, '$e'); return; }
   String t = '${info['template'] ?? 'original'}'; bool busy = false;

@@ -172,7 +172,7 @@ function DocApprovals({ onOpen }: { onOpen: (id: number) => void }) {
 
 /** /crm/bookings — the upgraded Bookings & buyers page. */
 export function BookingsHub({ BookingModal, BookingImport }: { BookingModal: any; BookingImport: any }) {
-  const { can } = useApp(); const [pid, setPid] = useState(''); const [oid, setOid] = useState(''); const [tab, setTab] = useState('bookings'); const [id, setId] = useState<number | null>(null);
+  const { can } = useApp(); const [pid, setPid] = useState(() => typeof window === 'undefined' ? '' : (new URLSearchParams(location.search).get('project') ?? '').replace(/\D/g, '')); const [oid, setOid] = useState(''); const [tab, setTab] = useState('bookings'); const [id, setId] = useState<number | null>(null);
   const D = useLoad<any>(`/crm/bookings-dashboard?${new URLSearchParams({ ...(pid ? { project_id: pid } : {}), ...(oid ? { owner_user_id: oid } : {}) })}`, [pid, oid]);
   const [sel, setSel] = useState<Set<number>>(new Set()); const [bulk, setBulk] = useState(false); const [imp, setImp] = useState(false); const [q, setQ] = useState(''); const [due, setDue] = useState(false);
   const x = D.data; const t = x?.totals;

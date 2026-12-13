@@ -64,6 +64,7 @@ export function BookingFormSettings() {
   const save = async (x: any) => { try { await put('/settings/booking-form', x); toast('Saved'); setV(null); s.reload(); } catch (e: any) { toast(e.message, true); } };
   const pickLogo = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/png,image/jpeg'; i.onchange = async () => { const f = i.files?.[0]; if (!f) return; try { await upload('/settings/booking-form/logo', f); toast('Logo saved'); s.reload(); } catch (e: any) { toast(e.message, true); } }; i.click(); };
   const pickProject = (pid: number) => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/png,image/jpeg'; i.onchange = async () => { const f = i.files?.[0]; if (!f) return; try { await upload(`/crm/projects/${pid}/files`, f, { kind: 'logo' }); toast('Project logo saved'); s.reload(); } catch (e: any) { toast(e.message, true); } }; i.click(); };
+  const pickOriginal = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'application/pdf'; i.onchange = async () => { const f = i.files?.[0]; if (!f) return; try { await upload('/settings/booking-form/original', f); toast('Form uploaded – new booking forms use it'); s.reload(); } catch (e: any) { toast(e.message, true); } }; i.click(); };
   if (!d) return <ErrorBox e={s.error} />;
   return <div className="grid g2">
     <div className="card"><div className="card-h"><h3>Booking form</h3></div><div className="card-b">
@@ -72,6 +73,11 @@ export function BookingFormSettings() {
       <div className="fld mt"><label>Place of signing</label><input value={d.place ?? ''} placeholder="e.g. Vapi" onChange={e => setV({ ...d, place: e.target.value })} /></div>
       <button className="btn primary mt" disabled={!v} onClick={() => save({ default_template: d.default_template, payee_name: d.payee_name ?? '', place: d.place ?? '' })}>Save</button>
       <div className="small muted mt">The Original template is the company's own 12-page form; its wording is never changed. Each booking can still pick the other template while booking or when printing.</div>
+    </div></div>
+    <div className="card"><div className="card-h"><h3>Company form (PDF)</h3></div><div className="card-b">
+      <div className="kv"><span>{d.original_file_id ? <>Your uploaded copy: <a href={fileUrl(d.original_file_id)} target="_blank" rel="noreferrer">{d.original_name ?? 'form.pdf'}</a></> : 'Built-in copy of the company form'}</span>
+        <span className="row" style={{ gap: 6 }}><button className="btn sm" onClick={pickOriginal}><I.Upload size={13} />Upload new print</button>{d.original_file_id && <button className="btn sm" onClick={async () => { try { await post('/settings/booking-form/original/reset'); toast('Built-in form is used again'); s.reload(); } catch (e: any) { toast(e.message, true); } }}>Use built-in</button>}</span></div>
+      <div className="small muted mt">If the printed form gets a new design or new terms but keeps the same 12 pages and page size, upload the new PDF here – the software fills it on the same lines. A form with a different layout cannot be filled automatically; send it to us and we will set up its fill positions.</div>
     </div></div>
     <div className="card"><div className="card-h"><h3>Logos on the form</h3></div><div className="card-b">
       <div className="kv"><span>Company logo {d.company_logo_file_id ? <a className="small" href={fileUrl(d.company_logo_file_id)} target="_blank" rel="noreferrer">view</a> : <span className="small muted">(Branding logo is used)</span>}</span>

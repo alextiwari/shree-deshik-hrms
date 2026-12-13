@@ -372,3 +372,13 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
   - Files purpose `model3d`, with the same viewers as project files. Shown with `public/model-viewer.min.js` (Google model-viewer, Apache-2.0, loaded locally).
   - No model → an honest placeholder; the layout 3D is still drawn from the 2D plan.
 - Test: `zzzz-plan-studio`.
+
+## Sales masters, inventory share link, month dashboard, payment statement (migration 048)
+- **Sales → Sales masters** (`/crm/masters`, `components/SalesMasters.tsx`, backend `modules/sales-masters.ts`): lists in `crm_masters` (kind interest / facing / document_type / bank / locality; budget, amenity, lead_tag are seeded but not shown yet). Add, rename, reorder, switch off (never delete). `GET /crm/meta` now returns `masters` – used by the lead form (configuration, facing, location), visit form (interested in), booking (loan bank) and booking documents (title list). Unit facing in inventory keeps its fixed list (DB CHECK).
+- **Charge library** (`crm_charge_templates`): company-wide charges (DG set, maintenance …, seeded with amount 0). `POST /crm/charge-templates/apply {template_ids, project_ids}` copies into `crm_project_charges` (same name in a project is kept; amount 0 skipped). From there the existing cost sheet / payment schedule picks them up for new bookings.
+- **Available-units link**: `POST /crm/projects/:id/inventory-share {days, show_price, show_plan, note}` → public page `/inventory-share/?t=` (`components/InventoryShare.tsx`), API `GET /public/inventory/:token` (+ `/plan`, `/logo` images). Only status=available units, never buyer/booking/payment data; open count tracked; revoke via `POST /crm/inventory-shares/:token/revoke`. Button "Share available units" in Projects & inventory.
+- **Project-wise bookings**: `/crm/bookings/?project=<id>` pre-filters BookingsHub; links from inventory and inventory overview.
+- **Month strip** on the sales dashboard: `GET /crm/dashboard/month?m=YYYY-MM` – booked value, due, received, partner commission (+% vs last month, hidden per field rights) and counts.
+- **Payment statement**: `POST /crm/bookings/:id/statement-share` (needs crm.field.payments; own bookings unless crm.receipts / crm.leads.all) → WhatsApp text + `/api/share/<token>` statement PDF (kind 'statement', 15 days). Buttons in Dues & demands, booking post-sales, and the app booking screen.
+- **Booking form upload**: `POST /settings/booking-form/original` accepts a new print of the company form only if it has the same page count and page sizes (fill positions are fixed); `/original/reset` goes back to the built-in asset.
+- Test: `tests/e2e/zzzz-sales-masters.test.mjs`.

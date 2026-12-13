@@ -13,6 +13,21 @@ const cr = (n: any) => { const x = Number(n || 0); return x >= 1e7 ? `₹${(x / 
 const SCH_C: Record<string, string> = { paid: 'b-green', part: 'b-amber', due: 'b-orange', overdue: 'b-red', upcoming: 'plain' };
 export const SchState = ({ s, late }: { s: string; late?: number }) => <Badge c={SCH_C[s] ?? ''}>{s === 'overdue' ? `late ${late} days` : s === 'part' ? 'part paid' : s}</Badge>;
 const wa = (p: string, t: string) => `https://wa.me/91${p}?text=${encodeURIComponent(t)}`;
+/** Payment status for the customer: sale value, received, balance, due now, next instalment + a statement PDF link (works 15 days). Needs payment rights. */
+export function StatementShare({ bookingId, onClose }: { bookingId: number; onClose: () => void }) {
+  const [r, setR] = useState<any>(null); const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState(false);
+  const make = async () => { setBusy(true); setErr(null); try { setR(await post(`/crm/bookings/${bookingId}/statement-share`)); } catch (e) { setErr(e); } setBusy(false); };
+  const msg = r ? `${r.text}\n${location.origin}${r.path}` : '';
+  return <Modal title="Send payment statement" onClose={onClose}><ErrorBox e={err} />
+    {!r ? <><p className="muted small">The customer gets a short WhatsApp message with sale value, received, balance, amount due now and the next instalment, plus a link to the full statement (PDF, works for 15 days).</p>
+      <button className="btn primary" disabled={busy} onClick={make}><I.FileText size={15} />Prepare statement</button></> : <>
+      <div className="grid g2">{[['Sale value', r.summary.net], ['Received', r.summary.received], ['Balance', r.summary.balance], ['Due now', r.summary.overdue]].map(([k, v]) => <div key={k as string} className="kv"><span className="muted">{k}</span><b>{inr(v)}</b></div>)}</div>
+      {r.summary.next && <div className="small mt">Next: {r.summary.next.stage} – {inr(r.summary.next.amount)}{r.summary.next.due_date ? ` (${fmtDate(r.summary.next.due_date)})` : ''}</div>}
+      <textarea readOnly value={msg} rows={8} className="mt" style={{ width: '100%' }} />
+      <div className="row mt"><a className="btn primary" href={wa(String(r.phone ?? '').replace(/\D/g, '').slice(-10), msg)} target="_blank" rel="noreferrer"><I.MessageCircle size={15} />Send on WhatsApp</a>
+        <a className="btn" href={`${location.origin}${r.path}`} target="_blank" rel="noreferrer"><I.Eye size={15} />Open PDF</a></div></>}
+  </Modal>;
+}
 
 /** One-time password for a buyer / partner login: shown once, sent privately to that person's own WhatsApp. */
 export function LoginShare({ r, name, onClose }: { r: any; name: string; onClose: () => void }) {
@@ -29,19 +44,20 @@ export function LoginShare({ r, name, onClose }: { r: any; name: string; onClose
 
 /** Inside a booking: instalments, demand reminder, documents, buyer login, requests. */
 export function PostSales({ booking, onChanged }: { booking: any; onChanged?: () => void }) {
+  const docTypes = useLoad<any>('/crm/masters'); const [stm, setStm] = useState(false);
   const P = useLoad<any>(`/crm/bookings/${booking.id}/post-sales`); const plans = useLoad<any[]>('/crm/plans'); const { can } = useApp(); const toast = useToast();
   const [doc, setDoc] = useState<{ title: string; file: File | null } | null>(null); const [login, setLogin] = useState<any>(null); const [err, setErr] = useState<any>(null); const p = P.data;
   if (!p) return <div className="muted mt">Loading payment schedule…</div>;
   const due = p.schedule.filter((s: any) => ['due', 'overdue', 'part'].includes(s.state));
   const demandText = `Namaste ${booking.buyer_name.split(' ')[0]} ji, Shree Deshik Infra – ${booking.project} unit ${booking.unit}.\nPayment due: ${due.map((s: any) => `${s.stage} ₹${Math.round(s.balance).toLocaleString('en-IN')}`).join(', ')}\nTotal ₹${Math.round(p.due_now).toLocaleString('en-IN')}. Please pay by RTGS / UPI and share the reference. Thank you.`;
-  return <>
+  return <>{stm && <StatementShare bookingId={booking.id} onClose={() => setStm(false)} />}
     <h3>Payment schedule <span className="muted small">({booking.plan})</span>{(can('crm.leads.all') || can('crm.receipts')) && <select className="right" style={{ fontSize: 12 }} value="" onChange={async e => { if (!e.target.value || !confirm('Re-create the schedule with this plan?')) return; try { await post(`/crm/bookings/${booking.id}/schedule`, { plan_id: Number(e.target.value) }); toast('Payment plan changed'); P.reload(); } catch (x) { setErr(x); } }}><option value="">Change plan…</option>{plans.data?.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</h3>
     <ErrorBox e={err} />
     <div className="tbl-wrap"><table className="tbl"><thead><tr><th>#</th><th>Stage</th><th className="num">%</th><th className="num">Amount</th><th>Due date</th><th className="num">Paid</th><th>Status</th></tr></thead>
       <tbody>{p.schedule.map((s: any) => <tr key={s.id}><td>{s.seq}</td><td>{s.stage}<div className="small muted">{s.trigger === 'stage' ? 'when construction stage is done' : s.trigger === 'days' ? 'fixed date' : 'on booking'}</div></td><td className="num">{s.pct}</td><td className="num">{inr(s.amount)}</td><td>{s.due_date ? fmtDate(s.due_date) : '—'}</td><td className="num">{inr(s.paid)}</td><td><SchState s={s.state} late={s.late_days} /></td></tr>)}</tbody></table></div>
-    {p.due_now > 0 && <div className="row mt"><b style={{ color: 'var(--c-danger)' }}>Due now {inr(p.due_now)}</b><a className="btn sm" href={wa(booking.phone, demandText)} target="_blank" rel="noreferrer"><I.Send size={13} />Send demand on WhatsApp</a></div>}
+    {p.due_now > 0 && <div className="row mt"><b style={{ color: 'var(--c-danger)' }}>Due now {inr(p.due_now)}</b><a className="btn sm" href={wa(booking.phone, demandText)} target="_blank" rel="noreferrer"><I.Send size={13} />Send demand on WhatsApp</a>{can('crm.field.payments') && <button className="btn sm" onClick={() => setStm(true)}><I.FileText size={13} />Full statement</button>}</div>}
     <h3>Documents <button className="btn sm right" onClick={() => setDoc({ title: 'Allotment letter', file: null })}><I.Upload size={13} />Upload</button></h3>
-    {doc && <div className="card card-in mb"><div className="form"><div className="fld"><label>Title</label><select value={doc.title} onChange={e => setDoc({ ...doc, title: e.target.value })}>{['Allotment letter', 'Agreement for sale', 'Booking form', 'Payment receipt', 'Demand letter', 'Sale deed', 'NOC for bank loan', 'Possession letter', 'Other'].map(x => <option key={x}>{x}</option>)}</select></div><div className="fld"><label>PDF or photo</label><input type="file" accept=".pdf,image/*" onChange={e => setDoc({ ...doc, file: e.target.files?.[0] ?? null })} /></div></div>
+    {doc && <div className="card card-in mb"><div className="form"><div className="fld"><label>Title</label><select value={doc.title} onChange={e => setDoc({ ...doc, title: e.target.value })}>{[...new Set(['Allotment letter', 'Agreement for sale', 'Booking form', 'Payment receipt', 'Demand letter', 'Sale deed', 'NOC for bank loan', 'Possession letter', ...(docTypes.data?.document_type ?? []).map((x: any) => x.name), 'Other'])].map(x => <option key={x}>{x}</option>)}</select></div><div className="fld"><label>PDF or photo</label><input type="file" accept=".pdf,image/*" onChange={e => setDoc({ ...doc, file: e.target.files?.[0] ?? null })} /></div></div>
       <div className="row mt"><button className="btn primary" disabled={!doc.file} onClick={async () => { try { await upload(`/crm/bookings/${booking.id}/documents`, doc.file!, { title: doc.title }); toast('Uploaded – buyer can see it in the app'); setDoc(null); P.reload(); } catch (x) { setErr(x); } }}>Save</button><button className="btn" onClick={() => setDoc(null)}>Cancel</button></div></div>}
     {p.documents.map((d: any) => <div key={d.id} className="kv"><a href={fileUrl(d.file_id)} target="_blank" rel="noreferrer">{d.title}</a><span className="muted small">{fmtDT(d.created_at)}{d.visible_to_buyer ? ' · buyer can see' : ''}</span></div>)}{!p.documents.length && !doc && <div className="muted small">No documents yet</div>}
     <h3>Buyer login</h3>
@@ -117,7 +133,7 @@ function PayFollowUp({ r, onClose, onDone }: { r: any; onClose: () => void; onDo
 
 export function CrmDues() {
   const D = useLoad<any[]>('/crm/dues'); const rows = D.data ?? []; const late = rows.filter(r => r.state === 'overdue' || (r.state === 'part' && r.late_days > 0));
-  const [fu, setFu] = useState<any>(null); const [q, setQ] = useState(''); const today = new Date(); today.setHours(23, 59, 59);
+  const [fu, setFu] = useState<any>(null); const [st, setSt] = useState<number | null>(null); const { can } = useApp(); const [q, setQ] = useState(''); const today = new Date(); today.setHours(23, 59, 59);
   const shown = useMemo(() => (D.data ?? []).filter(r => !q || (q === 'today' ? r.pay_followup_at && new Date(r.pay_followup_at) <= today : q === 'multi' ? r.units_of_buyer > 1 : true)), [D.data, q]);
   return <><PageHead title="Dues & demands" sub="Instalments due now, late, or falling due in the next 7 days. Buyers get automatic reminders in the app at 1, 7 and 15 days late." />
     {fu && <PayFollowUp r={fu} onClose={() => setFu(null)} onDone={() => { setFu(null); D.reload(); }} />}
@@ -126,7 +142,8 @@ export function CrmDues() {
       <DataTable rows={shown} loading={D.loading} exportName="dues" cols={[{ key: 'buyer_name', label: 'Buyer', render: r => <div><b>{r.buyer_name}</b>{r.units_of_buyer > 1 && <> <Badge c="b-blue">{r.units_of_buyer} units</Badge></>}<div className="small muted">{r.phone}</div></div> }, { key: 'unit', label: 'Unit', render: r => `${r.project} · ${r.unit}` },
       { key: 'last_note', label: 'Last remark / next follow-up', render: r => <div style={{ maxWidth: 260 }}><div className="small">{r.last_note ?? '—'}</div>{r.pay_followup_at && <div className="small" style={{ color: new Date(r.pay_followup_at) <= today ? 'var(--c-danger)' : 'var(--c-muted)' }}>Next: {fmtDT(r.pay_followup_at)}</div>}</div> }, { key: 'stage', label: 'Instalment' }, { key: 'due_date', label: 'Due', render: r => fmtDate(r.due_date) }, { key: 'balance', label: 'Balance', num: true, render: r => <b>{inr(r.balance)}</b> }, { key: 'state', label: 'Status', render: r => <SchState s={r.state} late={r.late_days} /> },
       { key: 'a', label: '', sort: false, render: r => <a className="btn sm" href={wa(r.phone, `Namaste ${r.buyer_name.split(' ')[0]} ji, Shree Deshik Infra – ${r.project} unit ${r.unit}: ${r.stage} ₹${Math.round(r.balance).toLocaleString('en-IN')} is ${r.late_days ? `${r.late_days} days late` : 'due'}. Please pay at the earliest. Thank you.`)} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}><I.Send size={13} />Remind</a> },
-      { key: 'f', label: '', sort: false, render: r => <button className="btn sm" onClick={e => { e.stopPropagation(); setFu(r); }}><I.MessageSquarePlus size={13} />Follow-up</button> }]} /></div></>;
+      { key: 'f', label: '', sort: false, render: r => <button className="btn sm" onClick={e => { e.stopPropagation(); setFu(r); }}><I.MessageSquarePlus size={13} />Follow-up</button> },
+      { key: 's', label: '', sort: false, render: r => can('crm.field.payments') ? <button className="btn sm" title="Send full payment statement" onClick={e => { e.stopPropagation(); setSt(r.id); }}><I.FileText size={13} />Statement</button> : null }]} /></div>{st && <StatementShare bookingId={st} onClose={() => setSt(null)} />}</>;
 }
 
 /* ============================================================ outside portals */

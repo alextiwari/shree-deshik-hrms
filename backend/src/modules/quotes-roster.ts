@@ -106,7 +106,7 @@ export class QuotesRosterController {
     this.salesUser(u); const q = await this.quoteOf(idParam(id), u); const buf = await this.quotePdf(q);
     res.setHeader('Content-Type', 'application/pdf'); res.setHeader('Content-Disposition', `attachment; filename="${q.quote_no}.pdf"`); return new StreamableFile(buf);
   }
-  private async link(kind: 'quotation' | 'demand', ref: number, days: number, u: AuthUser) {
+  private async link(kind: 'quotation' | 'demand' | 'statement', ref: number, days: number, u: AuthUser) {
     const token = crypto.randomBytes(24).toString('base64url'); const exp = new Date(Date.now() + days * 86400000);
     await this.db.q('INSERT INTO crm_share_links(token, kind, ref_id, expires_at, created_by) VALUES ($1,$2,$3,$4,$5)', [token, kind, ref, exp, u.userId]);
     return { token, path: `/api/share/${token}`, expires_at: exp.toISOString() };
@@ -148,11 +148,54 @@ export class QuotesRosterController {
       doc.moveDown(1.5).text(`For ${co.company_name ?? 'Shree Deshik Infra'}`).moveDown(1.5).text('Authorised signatory');
     });
   }
+  /** Full account statement (sale value, every instalment, receipts, balance, overdue, next due) – shared to the customer on WhatsApp. */
+  @Post('crm/bookings/:id/statement-share') async shareStatement(@Param('id') id: string, @User() u: AuthUser) {
+    if (!can(u, 'crm.field.payments')) throw new ForbiddenException('You cannot see payment details');
+    const st = await this.statementData(idParam(id));
+    if (!can(u, 'crm.receipts') && !can(u, 'crm.leads.all') && st.b.owner_user_id !== u.userId) throw new ForbiddenException();
+    const l = await this.link('statement', st.b.id, 15, u); await this.audit.log(u, 'share', 'crm_bookings', st.b.id, null, { statement: true, balance: st.balance });
+    const lines = [`Namaste ${st.b.buyer_name},`, `Payment status – ${st.b.project} · ${st.b.unit}`, `Sale value: ${inr(st.net)}`, `Received: ${inr(st.received)}`, `Balance: ${inr(st.balance)}`];
+    if (st.overdue > 0) lines.push(`Due now: ${inr(st.overdue)}`);
+    if (st.next) lines.push(`Next instalment: ${inr(st.next.amount)} – ${st.next.stage}${st.next.due_date ? ` (${dmy(st.next.due_date)})` : ''}`);
+    lines.push('Full statement:');
+    return { ...l, phone: st.b.phone, text: lines.join('\n'), summary: { net: st.net, received: st.received, balance: st.balance, overdue: st.overdue, next: st.next } };
+  }
+  private async statementData(id: number) {
+    const b = await this.db.one(`SELECT b.*, (b.price-b.discount)::float net, x.label unit, pr.name project FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id WHERE b.id=$1 AND b.status='active'`, [id]);
+    if (!b) throw new NotFoundException('Booking not found');
+    const today = istDate(); const ds = (v: any) => v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null;
+    const stages = await this.db.q(`SELECT seq, stage, amount::float, due_date, demanded_at, is_charge FROM crm_booking_schedule WHERE booking_id=$1 ORDER BY seq`, [b.id]);
+    const receipts = await this.db.q(`SELECT receipt_no, paid_on, amount::float, mode FROM crm_receipts WHERE booking_id=$1 ORDER BY paid_on, id`, [b.id]);
+    const received = r2(receipts.reduce((a: number, r: any) => a + r.amount, 0));
+    // Payments fill instalments in order, so each row shows paid / pending
+    let left = received; const rows = stages.map((s: any) => { const paid = r2(Math.min(s.amount, Math.max(0, left))); left = r2(left - paid);
+      const due = (ds(s.due_date) && ds(s.due_date)! <= today) || !!s.demanded_at; return { ...s, paid, pending: r2(s.amount - paid), due }; });
+    const overdue = r2(rows.filter((r: any) => r.due).reduce((a: number, r: any) => a + r.pending, 0));
+    const next = rows.find((r: any) => !r.due && r.pending > 0) ?? null;
+    const total = r2(stages.reduce((a: number, s: any) => a + s.amount, 0)) || b.net;
+    return { b, rows, receipts, received, net: total, balance: r2(Math.max(0, total - received)), overdue, next: next ? { stage: next.stage, amount: next.pending, due_date: ds(next.due_date) } : null };
+  }
+  private async statementPdf(id: number) {
+    const d = await this.statementData(id); const co = await this.company();
+    return pdf((doc, f) => {
+      doc.font(f.B).fontSize(17).text(co.company_name ?? 'Shree Deshik Infra', { align: 'center' }).moveDown(0.5).fontSize(13).text('PAYMENT STATEMENT', { align: 'center' }).moveDown(0.8);
+      doc.font(f.R).fontSize(10).text(`Date: ${dmy(istDate())}`, { align: 'right' }).text(`Customer: ${d.b.buyer_name}`).text(`Booking: ${d.b.project} · Unit ${d.b.unit} (booked on ${dmy(d.b.booked_on)})`).moveDown(0.6);
+      row(doc, f, 'Sale value (incl. charges)', inr(d.net), true); row(doc, f, 'Received so far', inr(d.received)); row(doc, f, 'Balance', inr(d.balance), true);
+      if (d.overdue > 0) row(doc, f, 'Due now', inr(d.overdue), true);
+      if (d.next) row(doc, f, `Next: ${d.next.stage}${d.next.due_date ? ` (${dmy(d.next.due_date)})` : ''}`, inr(d.next.amount));
+      doc.moveDown(0.8).font(f.B).fontSize(11).text('Instalments').moveDown(0.3);
+      row(doc, f, 'Instalment', 'Amount · Paid · Pending', true);
+      for (const r of d.rows) row(doc, f, `${r.stage}${r.due_date ? ` (${dmy(r.due_date)})` : ''}${r.due && r.pending > 0 ? ' – DUE' : ''}`, `${inr(r.amount)} · ${inr(r.paid)} · ${inr(r.pending)}`);
+      if (d.receipts.length) { doc.moveDown(0.8).font(f.B).fontSize(11).text('Payments received').moveDown(0.3); row(doc, f, 'Date · Mode · Receipt', 'Amount', true);
+        for (const r of d.receipts) row(doc, f, `${dmy(r.paid_on)} · ${r.mode}${r.receipt_no ? ' · ' + r.receipt_no : ''}`, inr(r.amount)); }
+      doc.moveDown(1).font(f.R).fontSize(9).fillColor('#555').text('This statement is for your information. If you see a difference with your records, please contact us with the payment details.');
+    });
+  }
   @Public() @Get('share/:token') async open(@Param('token') token: string, @Res() res: any) {
     const t = String(token ?? ''); const l = /^[A-Za-z0-9_-]{20,64}$/.test(t) ? await this.db.one('SELECT * FROM crm_share_links WHERE token=$1', [t]) : null;
     if (!l || new Date(l.expires_at) < new Date()) { res.status(404).send('This link has expired. Please ask us for a new one.'); return; }
     try {
-      const buf = l.kind === 'quotation' ? await this.quotePdf(await this.quoteOf(l.ref_id)) : await this.demandPdf(l.ref_id);
+      const buf = l.kind === 'quotation' ? await this.quotePdf(await this.quoteOf(l.ref_id)) : l.kind === 'statement' ? await this.statementPdf(l.ref_id) : await this.demandPdf(l.ref_id);
       await this.db.q('UPDATE crm_share_links SET opened=opened+1, last_opened_at=now() WHERE token=$1', [t]);
       res.setHeader('Content-Type', 'application/pdf'); res.setHeader('Content-Disposition', `inline; filename="${l.kind}.pdf"`); res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Robots-Tag', 'noindex'); res.send(buf);
     } catch { res.status(404).send('This document is no longer available.'); }
