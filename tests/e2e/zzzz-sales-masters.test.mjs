@@ -71,3 +71,20 @@ test('month dashboard and payment statement', async () => {
   const pdf = await fetch(API + s.path.replace(/^\/api/, '')); assert.equal(pdf.status, 200); assert.equal(pdf.headers.get('content-type'), 'application/pdf');
   assert.equal((await api('deepak', 'POST', `/crm/bookings/${BK.id}/statement-share`)).status, 403);
 });
+
+test('sales hub: associate tree (no loops), new masters, dashboard totals and the report catalogue', async () => {
+  const a = ok(await api('admin', 'POST', '/crm/partners', { name: 'Tree Top ' + Date.now().toString(36), designation: 'Manager' }));
+  const b = ok(await api('admin', 'POST', '/crm/partners', { name: 'Tree Child ' + Date.now().toString(36), sponsor_id: a.id, nominee_name: 'Nominee X' }));
+  assert.equal(b.sponsor_id, a.id);
+  assert.equal((await api('admin', 'PATCH', `/crm/partners/${a.id}`, { sponsor_id: b.id })).status, 400, 'loop refused');
+  const tree = ok(await api('admin', 'GET', '/crm/partners/tree')); assert.equal(tree.find(x => x.id === b.id).sponsor_id, a.id);
+  assert.equal((await api('deepak', 'GET', '/crm/partners/tree')).status, 403);
+  ok(await api('admin', 'POST', '/crm/masters', { kind: 'sublocality', name: 'GIDC ' + Date.now().toString(36) }));
+  assert.ok(ok(await api('admin', 'GET', '/crm/masters')).cp_designation.length >= 1);
+  const d = ok(await api('admin', 'GET', '/crm/dashboard/month')); assert.ok(d.totals.associates >= 2 && d.totals.bookings >= 1, JSON.stringify(d.totals));
+  for (const k of ['project_summary', 'unsold', 'unassigned_leads', 'lead_source', 'executive', 'collection', 'collection_summary', 'upcoming_dues', 'associates']) {
+    const r = ok(await api('admin', 'GET', `/crm/sales-reports/${k}`), k); assert.ok(Array.isArray(r.rows), k); }
+  assert.ok(ok(await api('admin', 'GET', '/crm/sales-reports/collection')).rows.some(r => r.amount === 150000));
+  assert.equal((await api('admin', 'GET', '/crm/sales-reports/nope')).status, 404);
+  assert.equal((await api('deepak', 'GET', '/crm/sales-reports/collection')).status, 403);
+});

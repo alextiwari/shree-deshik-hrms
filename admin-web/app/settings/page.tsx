@@ -14,7 +14,7 @@ import { ShreeAiSettings } from '@/components/ShreeAiSettings';
 import { LoginSupportSettings } from '@/components/LoginSupportSettings';
 
 function Settings() {
-  const { can } = useApp(); const toast = useToast(); const [tab, setTab] = useState(can('settings.manage') ? 'whatsapp' : 'approvers'); const s = useLoad<any[]>(can('settings.manage') ? '/settings' : null);
+  const { can } = useApp(); const toast = useToast(); const [tab, setTab] = useState(() => { const t = typeof window !== 'undefined' ? new URLSearchParams(location.search).get('tab') : null; return t && can('settings.manage') ? t : can('settings.manage') ? 'whatsapp' : 'approvers'; }); const s = useLoad<any[]>(can('settings.manage') ? '/settings' : null);
   const [edit, setEdit] = useState<Record<string, string>>({});
   return <>
     <PageHead title="System Settings" sub="WhatsApp daily report, punch-out reminders, GPS, selfie, uploads, payroll text and approver mappings" />

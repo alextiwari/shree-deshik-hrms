@@ -382,3 +382,10 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - **Payment statement**: `POST /crm/bookings/:id/statement-share` (needs crm.field.payments; own bookings unless crm.receipts / crm.leads.all) → WhatsApp text + `/api/share/<token>` statement PDF (kind 'statement', 15 days). Buttons in Dues & demands, booking post-sales, and the app booking screen.
 - **Booking form upload**: `POST /settings/booking-form/original` accepts a new print of the company form only if it has the same page count and page sizes (fill positions are fixed); `/original/reset` goes back to the built-in asset.
 - Test: `tests/e2e/zzzz-sales-masters.test.mjs`.
+
+## Sales CRM in one place (migration 049)
+- **Navigation:** the four sidebar groups (Pre-sales, Sales, Post-sales, Brokers) are merged into one **Sales CRM** group (`admin-web/lib/sales-nav.ts` → `SALES_MODULES`). Every `/crm/*` page shows `components/SalesBar.tsx`: module tabs (Sales home, Leads & visits, Projects & inventory, Bookings & customers, Payments & dues, Associates, Reports, Sales setup) + the pages of the open module. Add new sales pages to `SALES_MODULES` only.
+- **Sales home** (`SalesOverview` in Crm.tsx): SellXpert-style six tiles, today/pending visit & follow-up tiles, star of the week, month chips with booked/due/received/commission (`GET /crm/dashboard/month` now also returns `totals` and `star`).
+- **Associate tree:** `crm_partners.sponsor_id` (+ designation, joined_on, whatsapp, address, nominee, rera_valid_till). `GET /crm/partners/tree`; loops refused on PATCH. Page `/crm/associates`; profile editor `PartnerProfile` inside the partner window. **Level-wise commission is not calculated** – waiting for the owner's rule.
+- **Reports:** `GET /crm/sales-reports/:key` (project_summary, unsold, unassigned_leads, lead_source, executive, collection, collection_summary, upcoming_dues, associates) with field-right masking; page `/crm/reports` (`SalesReports`) lists them plus links to existing reports. (`crm/reports/shares` is the older WhatsApp share report – different route.)
+- **Masters:** new kinds sublocality, street, direction, cp_designation.

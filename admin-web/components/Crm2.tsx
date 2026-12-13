@@ -7,6 +7,7 @@ import { api, post, upload, inr, fmtDate, fmtDT, fileUrl } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
 import { BuyerPossession } from '@/components/CrmCustomers';
 import { CustomerLoan, PartnerLoans } from '@/components/LoanConnect';
+import { PartnerProfile } from '@/components/SalesExtras';
 
 /* Sales CRM part 2: payment schedule & demands, documents, buyer / partner logins, help desk, and the two outside portals. */
 const cr = (n: any) => { const x = Number(n || 0); return x >= 1e7 ? `₹${(x / 1e7).toFixed(2)} Cr` : x >= 1e5 ? `₹${(x / 1e5).toFixed(1)} L` : inr(x); };
@@ -99,6 +100,7 @@ export function PartnerDetail({ p, onClose }: { p: any; onClose: () => void }) {
     <div className="grid g3 mb"><Stat icon={<I.BadgeCheck size={18} />} label="Bookings" value={s?.bookings.length ?? '…'} /><Stat icon={<I.IndianRupee size={18} />} label="Commission earned" value={cr(earned)} color="#E4773C" /><Stat icon={<I.Wallet size={18} />} label="Paid" value={cr(paid)} sub={`Due ${cr(earned - paid)}`} color="var(--c-success)" /></div>
     <div className="kv"><span>Partner login: {s?.login ? <b>mobile {s.login.login_phone}{s.login.last_login_at ? ` · last seen ${fmtDT(s.login.last_login_at)}` : ''}</b> : <span className="muted">none yet – the partner can add leads and see inventory & commission in the app</span>}</span>
       <span className="row"><button className="btn sm primary" onClick={async () => { try { setLogin(await post(`/crm/partners/${p.id}/login`, {})); S.reload(); } catch (x) { setErr(x); } }}>{s?.login ? 'Check' : 'Create login'}</button>{s?.login && <button className="btn sm" onClick={async () => { if (!confirm('New password for this partner?')) return; try { setLogin(await post(`/crm/partners/${p.id}/login`, { reset: true })); } catch (x) { setErr(x); } }}>Reset password</button>}</span></div>
+    <PartnerProfile p={p} />
     <PartnerProjects p={p} />
     <h3>Bookings & commission <button className="btn sm right" onClick={() => setPay({ amount: '', paid_on: new Date().toISOString().slice(0, 10) })}><I.Plus size={13} />Record payout</button></h3>
     {pay && <div className="card card-in mb"><div className="form"><div className="fld"><label>Booking</label><select value={pay.booking_id ?? ''} onChange={e => setPay({ ...pay, booking_id: Number(e.target.value) || undefined })}><option value="">General</option>{s?.bookings.map((b: any) => <option key={b.id} value={b.id}>{b.buyer_name} – {b.unit}</option>)}</select></div><div className="fld"><label>Amount (₹)</label><input type="number" value={pay.amount} onChange={e => setPay({ ...pay, amount: e.target.value })} /></div><div className="fld"><label>Date</label><input type="date" value={pay.paid_on} onChange={e => setPay({ ...pay, paid_on: e.target.value })} /></div><div className="fld"><label>Reference</label><input value={pay.reference ?? ''} onChange={e => setPay({ ...pay, reference: e.target.value })} /></div></div>

@@ -14,7 +14,7 @@ import { istDate } from './calc';
  * Sales "General Masters" (one place for the lists used in forms), a charge library copied into projects,
  * a public "still for sale" link per project, and the month view of the sales dashboard.
  */
-const KINDS = ['interest', 'budget', 'facing', 'document_type', 'bank', 'locality', 'amenity', 'lead_tag'] as const;
+const KINDS = ['interest', 'budget', 'facing', 'document_type', 'bank', 'locality', 'amenity', 'lead_tag', 'sublocality', 'street', 'direction', 'cp_designation'] as const;
 const canManage = (u: AuthUser) => can(u, 'crm.leads.all') || can(u, 'crm.inventory.manage') || can(u, 'settings.manage');
 const crmUser = (u: AuthUser) => ['crm.leads.own', 'crm.leads.all', 'crm.inventory', 'crm.bookings', 'crm.receipts', 'loan.view', 'loan.work'].some(p => can(u, p));
 
@@ -132,6 +132,64 @@ export class SalesMastersController {
     catch { res.status(404).send('Not found'); }
   }
 
+
+  // ------------------------------------------------------------------ report catalogue (each one respects the user's rights)
+  @Get('crm/sales-reports/:key') async report(@Param('key') key: string, @Query() q: any, @User() u: AuthUser) {
+    const f = fieldRights(u); const today = istDate(); const D = /^\d{4}-\d{2}-\d{2}$/;
+    const from = D.test(q.from ?? '') ? q.from : today.slice(0, 8) + '01'; const to = D.test(q.to ?? '') ? q.to : today;
+    const pid = q.project_id ? idParam(q.project_id) : null; const pw = pid ? `AND pr.id=${pid}` : '';
+    const need = (...p: string[]) => { if (!p.some(x => can(u, x))) throw new ForbiddenException('You do not have rights for this report'); };
+    const money = (...k: string[]) => (r: any) => { if (!f.price) for (const x of k) r[x] = null; return r; };
+    switch (key) {
+      case 'project_summary': { need('crm.inventory', 'crm.bookings', 'crm.leads.all');
+        const rows = await this.db.q(`SELECT pr.id, pr.name project, count(x.*)::int total, count(*) FILTER (WHERE x.status='available')::int available, count(*) FILTER (WHERE x.status='hold')::int hold,
+          count(*) FILTER (WHERE x.status='booked')::int booked, count(*) FILTER (WHERE x.status='sold')::int registry, count(*) FILTER (WHERE x.status='blocked')::int blocked,
+          COALESCE(sum(x.rate) FILTER (WHERE x.status='available'),0)::float unsold_value, COALESCE((SELECT sum(b.price-b.discount) FROM crm_bookings b JOIN crm_units y ON y.id=b.unit_id WHERE y.project_id=pr.id AND b.status='active'),0)::float sold_value
+          FROM projects pr JOIN crm_units x ON x.project_id=pr.id WHERE TRUE ${pw} GROUP BY pr.id ORDER BY pr.name`);
+        return { title: 'Project-wise summary', rows: rows.map(money('unsold_value', 'sold_value')) }; }
+      case 'unsold': { need('crm.inventory', 'crm.leads.own', 'crm.leads.all');
+        const rows = await this.db.q(`SELECT pr.name project, x.label unit, COALESCE(x.config, x.category) type, x.block, x.floor, x.facing, x.area_sqft::float area_sqft, x.rate::float rate, x.status
+          FROM crm_units x JOIN projects pr ON pr.id=x.project_id WHERE x.status IN ('available','hold') ${pw} ORDER BY pr.name, x.block NULLS FIRST, x.floor NULLS FIRST, x.label`);
+        return { title: 'Unsold inventory', rows: rows.map(money('rate')) }; }
+      case 'unassigned_leads': { need('crm.leads.all');
+        return { title: 'Unassigned leads', rows: await this.db.q(`SELECT l.id, l.name, ${f.contact ? 'l.phone' : "'••••' || right(l.phone,2) phone"}, l.source, pr.name project, l.status, l.created_at
+          FROM crm_leads l LEFT JOIN projects pr ON pr.id=l.project_id WHERE l.owner_user_id IS NULL AND l.status NOT IN ('booked','lost') ${pw} ORDER BY l.created_at DESC LIMIT 2000`) }; }
+      case 'lead_source': { need('crm.leads.all');
+        return { title: 'Lead source → visit → booking', rows: await this.db.q(`SELECT COALESCE(l.source,'—') source, count(*)::int leads,
+          count(*) FILTER (WHERE EXISTS (SELECT 1 FROM crm_visits v WHERE v.lead_id=l.id AND v.status<>'scheduled'))::int visited,
+          count(*) FILTER (WHERE EXISTS (SELECT 1 FROM crm_bookings b WHERE b.lead_id=l.id AND b.status<>'cancelled'))::int booked,
+          round(100.0 * count(*) FILTER (WHERE EXISTS (SELECT 1 FROM crm_bookings b WHERE b.lead_id=l.id AND b.status<>'cancelled')) / GREATEST(count(*),1), 1)::float conversion_pct
+          FROM crm_leads l LEFT JOIN projects pr ON pr.id=l.project_id WHERE l.created_at::date BETWEEN $1 AND $2 ${pw} GROUP BY 1 ORDER BY 2 DESC`, [from, to]) }; }
+      case 'executive': { need('crm.leads.all');
+        const rows = await this.db.q(`SELECT COALESCE(NULLIF(trim(e.first_name || ' ' || COALESCE(e.last_name,'')),''), u.email) person,
+          (SELECT count(*)::int FROM crm_leads l WHERE l.owner_user_id=u.id AND l.created_at::date BETWEEN $1 AND $2) new_leads,
+          (SELECT count(*)::int FROM crm_activities a WHERE a.by_user=u.id AND a.kind='call' AND a.at::date BETWEEN $1 AND $2) calls,
+          (SELECT count(*)::int FROM crm_visits v WHERE v.by_user=u.id AND v.status<>'scheduled' AND v.visit_at::date BETWEEN $1 AND $2) visits,
+          (SELECT count(*)::int FROM crm_bookings b WHERE b.owner_user_id=u.id AND b.status<>'cancelled' AND b.booked_on BETWEEN $1 AND $2) bookings,
+          (SELECT COALESCE(sum(b.price-b.discount),0)::float FROM crm_bookings b WHERE b.owner_user_id=u.id AND b.status<>'cancelled' AND b.booked_on BETWEEN $1 AND $2) booked_value
+          FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE u.is_active AND (EXISTS (SELECT 1 FROM crm_leads l WHERE l.owner_user_id=u.id) OR EXISTS (SELECT 1 FROM crm_bookings b WHERE b.owner_user_id=u.id)) ORDER BY 5 DESC, 4 DESC`, [from, to]);
+        return { title: 'Sales team performance', rows: rows.map(money('booked_value')) }; }
+      case 'upcoming_dues': { need('crm.receipts', 'crm.leads.all'); if (!f.payments) throw new ForbiddenException('You cannot see payment details');
+        return { title: 'Upcoming instalments (next 30 days)', rows: await this.db.q(`SELECT s.due_date, pr.name project, x.label unit, b.buyer_name, s.stage, s.amount::float amount
+          FROM crm_booking_schedule s JOIN crm_bookings b ON b.id=s.booking_id JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id
+          WHERE b.status='active' AND s.due_date BETWEEN $1::date AND $1::date + 30 ${pw} ORDER BY s.due_date, pr.name`, [today]) }; }
+      case 'collection': { need('crm.receipts', 'crm.leads.all'); if (!f.payments) throw new ForbiddenException('You cannot see payment details');
+        const rows = await this.db.q(`SELECT r.paid_on, r.receipt_no, pr.name project, x.label unit, b.buyer_name, r.mode, r.amount::float amount
+          FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id WHERE r.paid_on BETWEEN $1 AND $2 ${pw} ORDER BY r.paid_on DESC, r.id DESC`, [from, to]);
+        return { title: 'Collection list', rows, total: rows.reduce((a: number, r: any) => a + r.amount, 0) }; }
+      case 'collection_summary': { need('crm.receipts', 'crm.leads.all'); if (!f.payments) throw new ForbiddenException('You cannot see payment details');
+        return { title: 'Collection summary (project × mode)', rows: await this.db.q(`SELECT pr.name project, r.mode, count(*)::int receipts, sum(r.amount)::float amount
+          FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id WHERE r.paid_on BETWEEN $1 AND $2 ${pw} GROUP BY 1, 2 ORDER BY 1, 4 DESC`, [from, to]) }; }
+      case 'associates': { need('crm.leads.all');
+        const rows = await this.db.q(`SELECT cp.name associate, cp.designation, sp.name sponsor, (SELECT count(*)::int FROM crm_partners c WHERE c.sponsor_id=cp.id) direct_team,
+          (SELECT count(*)::int FROM crm_leads l WHERE l.partner_id=cp.id) leads, (SELECT count(*)::int FROM crm_bookings b WHERE b.partner_id=cp.id AND b.status='active') bookings,
+          (SELECT COALESCE(sum(b.price-b.discount),0)::float FROM crm_bookings b WHERE b.partner_id=cp.id AND b.status='active') business
+          FROM crm_partners cp LEFT JOIN crm_partners sp ON sp.id=cp.sponsor_id WHERE cp.is_active ORDER BY 7 DESC, 1`);
+        return { title: 'Associate / broker performance', rows: rows.map(money('business')) }; }
+      default: throw new NotFoundException('Unknown report');
+    }
+  }
+
   // ------------------------------------------------------------------ dashboard: month strip + counts
   @Get('crm/dashboard/month') async month(@Query('m') m: string, @User() u: AuthUser) {
     if (!['crm.leads.own', 'crm.leads.all', 'crm.bookings'].some(p => can(u, p))) throw new ForbiddenException();
@@ -158,6 +216,16 @@ export class SalesMastersController {
         (SELECT count(*)::int FROM crm_visits v WHERE v.status<>'scheduled' AND v.visit_at >= $1::date AND v.visit_at < $1::date + interval '1 month' ${all ? '' : `AND v.by_user=${Number(u.userId)}`}) visits,
         (SELECT count(*)::int FROM crm_bookings b WHERE b.booked_on BETWEEN ${range} AND b.status <> 'cancelled' AND ${own}) bookings`, [from]).catch(() => null);
     const mon = (k: string, show: boolean) => show ? { value: money[k], change_pct: pct(money[k], before[k]) } : null;
-    return { month, counts, revenue: mon('revenue', f.price || f.payments), received: mon('received', f.payments), due: mon('due', f.payments), commission: mon('commission', f.commission) };
+    const totals = await this.db.one(`SELECT (SELECT count(*)::int FROM crm_partners WHERE is_active) associates,
+        (SELECT count(DISTINCT b.phone)::int FROM crm_bookings b WHERE b.status='active' AND ${own}) customers, (SELECT count(*)::int FROM projects WHERE for_sale) projects,
+        (SELECT count(*)::int FROM crm_leads l WHERE l.status NOT IN ('booked','lost') AND ${ownL}) leads,
+        (SELECT count(*)::int FROM crm_visits v WHERE v.status<>'scheduled' ${all ? '' : `AND v.by_user=${Number(u.userId)}`}) visits,
+        (SELECT count(*)::int FROM crm_bookings b WHERE b.status='active' AND ${own}) bookings`);
+    // star of the week: most bookings, then most visits done, in the last 7 days (sales staff only)
+    const star = await this.db.one(`SELECT u.id, COALESCE(NULLIF(trim(e.first_name || ' ' || COALESCE(e.last_name,'')),''), u.email) name,
+        (SELECT count(*)::int FROM crm_bookings b WHERE b.owner_user_id=u.id AND b.status<>'cancelled' AND b.booked_on >= (now() AT TIME ZONE 'Asia/Kolkata')::date - 6) bookings,
+        (SELECT count(*)::int FROM crm_visits v WHERE v.by_user=u.id AND v.status<>'scheduled' AND v.visit_at > now() - interval '7 days') visits
+      FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE u.is_active ORDER BY 3 DESC, 4 DESC LIMIT 1`).catch(() => null);
+    return { month, counts, totals, star: star && (star.bookings || star.visits) ? star : null, revenue: mon('revenue', f.price || f.payments), received: mon('received', f.payments), due: mon('due', f.payments), commission: mon('commission', f.commission) };
   }
 }

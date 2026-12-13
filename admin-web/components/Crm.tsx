@@ -15,7 +15,7 @@ import { LoginShare, PartnerDetail, PostSales, StagesAndUpdates } from '@/compon
 
 /* ============================================================ helpers */
 export const ST_LABEL: Record<string, string> = { new: 'New', very_interested: 'Very interested', warm: 'Warm', cold: 'Cold', in_followup: 'In follow-up', ready_to_visit: 'Ready to visit', visit_done: 'Visit done', negotiation: 'Negotiation', booked: 'Booked', lost: 'Lost',
-  scheduled: 'Scheduled', done_good: 'Visit done – good client', not_interested: 'Not interested', cancelled: 'Cancelled', available: 'Available', hold: 'Hold', sold: 'Sold', blocked: 'Blocked' };
+  scheduled: 'Scheduled', done_good: 'Visit done – good client', not_interested: 'Not interested', cancelled: 'Cancelled', available: 'Available', hold: 'Hold', sold: 'Sold (registry)', blocked: 'Blocked' };
 const ST_C: Record<string, string> = { new: 'b-blue', very_interested: 'b-orange', warm: 'b-amber', cold: 'plain', in_followup: 'b-amber', ready_to_visit: 'b-green', visit_done: 'b-green', negotiation: 'b-navy', booked: 'b-green', lost: 'b-red',
   scheduled: 'plain', done_good: 'b-green', not_interested: 'b-red', cancelled: 'plain', available: 'b-green', hold: 'b-amber', sold: 'plain', blocked: 'b-red' };
 export const St = ({ s }: { s: string }) => <Badge c={ST_C[s] ?? ''}>{ST_LABEL[s] ?? s}</Badge>;
@@ -139,7 +139,7 @@ export function NewLead({ onClose, onDone }: { onClose: () => void; onDone: (l: 
         <Fld label="Possession needed">{chip('possession', ['Ready', '6 months', '1 year', 'Any time'])}</Fld>
         <Fld label="Home loan needed?">{chip('loan', ['Yes', 'No', 'Not sure'])}</Fld>
         <Fld label="Preferred facing / floor"><input list="m-facing" value={d.facing ?? ''} onChange={sd('facing')} placeholder="e.g. East facing, 2nd floor" /><datalist id="m-facing">{(m?.masters?.facing ?? []).map((x: string) => <option key={x} value={x} />)}</datalist></Fld>
-        <Fld label="Preferred location"><input list="m-locality" value={d.location_pref ?? ''} onChange={sd('location_pref')} /><datalist id="m-locality">{(m?.masters?.locality ?? []).map((x: string) => <option key={x} value={x} />)}</datalist></Fld>
+        <Fld label="Preferred location"><input list="m-locality" value={d.location_pref ?? ''} onChange={sd('location_pref')} /><datalist id="m-locality">{[...(m?.masters?.locality ?? []), ...(m?.masters?.sublocality ?? []), ...(m?.masters?.street ?? [])].map((x: string) => <option key={x} value={x} />)}</datalist></Fld>
         <Fld label="Family members"><input type="number" min={0} value={d.family ?? ''} onChange={sd('family')} /></Fld></div></div>
       <div className="nl-sec"><h4><span>📣</span>3. Source</h4><div className="form f3">
         <Fld label="Lead source" req><select value={v.source} onChange={sv('source')}>{m.sources.map((x: string) => <option key={x}>{x}</option>)}</select></Fld>
@@ -254,16 +254,33 @@ export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: 
 }
 
 /* ============================================================ pages */
-/** This month at a glance: booked value, due, received, commission (with change from last month) and counts. Money tiles follow the field rights. */
-function MonthStrip() {
-  const [m, setM] = useState(() => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7)); const M = useLoad<any>(`/crm/dashboard/month?m=${m}`); const d = M.data;
-  const tile = (label: string, x: any, href: string, upGood = true) => x && <a className="month-tile" href={href} style={{ color: 'inherit', textDecoration: 'none' }}><div className="small muted">{label}</div><div className="v">{inr(Math.round(x.value))}</div>
-    {x.change_pct !== 0 && <div className={`ch ${(x.change_pct > 0) === upGood ? 'up' : 'down'}`}>{x.change_pct > 0 ? '▲' : '▼'} {Math.abs(x.change_pct)}% vs last month</div>}</a>;
-  const n = (label: string, v: any, href: string) => <a className="month-tile" href={href} style={{ color: 'inherit', textDecoration: 'none' }}><div className="small muted">{label}</div><div className="v">{v ?? '—'}</div></a>;
-  return <div className="card mt"><div className="card-h"><h3>This month</h3><input type="month" value={m} onChange={e => e.target.value && setM(e.target.value)} style={{ maxWidth: 170 }} /></div>
-    <div className="card-b">{!d ? <div className="muted">{M.error ? <ErrorBox e={M.error} /> : 'Loading…'}</div> : <>
-      <div className="month-strip">{tile('Booked value', d.revenue, '/crm/bookings/')}{tile('Due this month', d.due, '/crm/dues/', false)}{tile('Received', d.received, '/crm/dues/')}{tile('Partner commission', d.commission, '/crm/partners/', false)}</div>
-      {d.counts && <div className="month-strip mt">{n('Leads', d.counts.leads, '/crm/leads/')}{n('Site visits', d.counts.visits, '/crm/visits/')}{n('Bookings', d.counts.bookings, '/crm/bookings/')}{n('Active customers', d.counts.customers, '/crm/clients/')}{n('Projects for sale', d.counts.projects, '/crm/overview/')}{n('Channel partners', d.counts.partners, '/crm/partners/')}</div>}</>}</div></div>;
+/** SellXpert-style overview: six count tiles, today / pending work on the right, star of the week, and a month slider with
+ *  booked value, due, received and commission (each with change from the month before). Money follows the field rights; every tile opens its list. */
+const MONTHS = (n = 12) => { const out: string[] = []; const d = new Date(Date.now() + 330 * 60000); d.setUTCDate(1); for (let i = 0; i < n; i++) { out.unshift(d.toISOString().slice(0, 7)); d.setUTCMonth(d.getUTCMonth() - 1); } return out; };
+const mLabel = (m: string) => new Date(m + '-01T00:00:00Z').toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+function SalesOverview({ d }: { d: any }) {
+  const months = MONTHS().reverse(); const [m, setM] = useState(months[0]); const M = useLoad<any>(`/crm/dashboard/month?m=${m}`, [m]); const x = M.data; const t = x?.totals;
+  const tile = (label: string, v: any, href: string, color: string, Ic: any) => <a className="sx-tile" href={href}><i style={{ background: color }}><Ic size={24} /></i><div><small>{label}</small><b>{v ?? '—'}</b></div></a>;
+  const side = (label: string, v: any, href: string, bg: string, Ic: any) => <a href={href} style={{ background: bg }}><span className="row" style={{ gap: 10 }}><Ic size={20} />{label}</span><b>{v ?? 0}</b></a>;
+  const money = (label: string, v: any, href: string, upGood = true) => v && <a className="month-tile" href={href} style={{ color: 'inherit', textDecoration: 'none' }}><div className="small muted">{label}</div><div className="v">{inr(Math.round(v.value))}</div>
+    <div className={`ch ${v.change_pct === 0 ? '' : (v.change_pct > 0) === upGood ? 'up' : 'down'}`}>{v.change_pct > 0 ? '▲' : v.change_pct < 0 ? '▼' : '•'} {Math.abs(v.change_pct)}% vs last month</div></a>;
+  return <>
+    {x?.star && <div className="sx-star"><I.Trophy size={18} color="#F2A33A" /><div className="mq">Star of the week – <b>{x.star.name}</b> · {x.star.bookings} booking(s) · {x.star.visits} site visit(s) in the last 7 days</div></div>}
+    <div className="sx-grid">
+      <div className="sx-tiles">
+        {tile('Associates', t?.associates, '/crm/partners/', '#0ea5b7', I.Handshake)}{tile('Customers', t?.customers, '/crm/clients/', '#0ea5b7', I.Briefcase)}{tile('Projects', t?.projects, '/crm/overview/', '#0ea5b7', I.Building2)}
+        {tile('Open leads', t?.leads, '/crm/leads/', '#F2A33A', I.Contact)}{tile('Site visits', t?.visits, '/crm/visits/', '#F2A33A', I.MapPinned)}{tile('Bookings', t?.bookings, '/crm/bookings/', '#F2A33A', I.CalendarCheck)}
+      </div>
+      <div className="sx-side">
+        {side('Today visit', d.visits.today, '/crm/visits/', 'linear-gradient(135deg,#F2A33A,#E06A37)', I.MapPin)}{side('Today follow-up', d.leads.followups_today, '/crm/leads/?tab=today', 'linear-gradient(135deg,#F2A33A,#E06A37)', I.PhoneCall)}
+        {side('Pending visit', d.visits.pending, '/crm/visits/', 'linear-gradient(135deg,#14264B,#23407a)', I.Clock)}{side('Pending follow-up', d.leads.followups_pending, '/crm/leads/?tab=pending', 'linear-gradient(135deg,#14264B,#23407a)', I.AlarmClock)}
+      </div>
+    </div>
+    <div className="card mt"><div className="card-h"><h3>Month view</h3><span className="small muted">{x?.counts ? `${x.counts.leads} leads · ${x.counts.visits} visits · ${x.counts.bookings} bookings in ${mLabel(m)}` : ''}</span></div>
+      <div className="card-b"><div className="sx-months">{months.map(k => <button key={k} className={k === m ? 'on' : ''} onClick={() => setM(k)}>{mLabel(k)}</button>)}</div>
+        {!x ? <div className="muted mt">{M.error ? <ErrorBox e={M.error} /> : 'Loading…'}</div> : <div className="month-strip mt">{money('Booked value', x.revenue, '/crm/bookings/')}{money('Due amount', x.due, '/crm/dues/', false)}{money('Received amount', x.received, '/crm/reports/?r=collection')}{money('Partner commission', x.commission, '/crm/partners/', false)}
+          {!x.revenue && !x.due && !x.received && !x.commission && <div className="muted small">Amounts are hidden for your login.</div>}</div>}</div></div>
+  </>;
 }
 export function CrmDashboard() {
   const D = useLoad<any>('/crm/dashboard'); const meta = useMeta(); const [lead, setLead] = useState<number | null>(null); const [visit, setVisit] = useState(false); const [nl, setNl] = useState(false); const d = D.data;
@@ -272,16 +289,8 @@ export function CrmDashboard() {
     <PageHead title="Sales CRM" sub="Pre-sales → Sales → Post-sales · leads from Facebook, Instagram, WhatsApp, website & portals">
       <button className="btn" onClick={() => setVisit(true)}><I.MapPin size={15} />Add site visit</button><button className="btn primary" onClick={() => setNl(true)}><I.UserPlus size={15} />New lead</button></PageHead>
     {!d ? <div className="empty">{D.error ? <ErrorBox e={D.error} /> : 'Loading…'}</div> : <>
-      <div className="crm-hero rise"><div><small>Today</small><h2>{d.leads.followups_today + d.visits.today} things to do</h2><div className="row wrap" style={{ gap: 8 }}>
-        <span onClick={() => go('/crm/visits/')}>📍 <b>{d.visits.today}</b> site visits</span><span onClick={() => go('/crm/leads/?tab=today')}>⟳ <b>{d.leads.followups_today}</b> follow-ups</span><span onClick={() => go('/crm/leads/?tab=pending')}>⏰ <b>{d.leads.followups_pending}</b> missed</span><span onClick={() => go('/crm/leads/?status=new')}>✨ <b>{d.leads.fresh}</b> fresh leads</span></div></div>
-        {meta.data?.me.telecall && <a className="btn primary" href="/crm/telecall/"><I.Headphones size={15} />Start calling</a>}</div>
-      <MonthStrip />
-      <div className="grid g4 mt">
-        <Stat icon={<I.Sparkles size={18} />} label="New leads (7 days)" value={d.leads.new_7d} sub={`${d.leads.open} open · ${d.leads.total} total`} color="#2563eb" onClick={() => go('/crm/leads/')} />
-        <Stat icon={<I.MapPin size={18} />} label="Site visits (30 days)" value={d.visits.done_30d} sub={`${d.visits.pending} not updated`} color="#E4773C" onClick={() => go('/crm/visits/')} />
-        <Stat icon={<I.BadgeCheck size={18} />} label="Bookings (30 days)" value={d.bookings.bookings_30d} sub={`${cr(d.bookings.value_30d)} sale value`} color="#16a34a" onClick={() => go('/crm/bookings/')} />
-        <Stat icon={<I.Wallet size={18} />} label="Collected (30 days)" value={cr(d.bookings.collected_30d)} sub={`${d.bookings.bookings} active bookings`} color="#7c3aed" />
-      </div>
+      <SalesOverview d={d} />
+      {meta.data?.me.telecall && <div className="row mt"><a className="btn primary" href="/crm/telecall/"><I.Headphones size={15} />Start calling</a></div>}
       <div className="grid g3 mt">
         <div className="card"><div className="card-h"><h3>🔥 Call first (lead score)</h3></div><div className="card-b">{d.hot.map((l: any) => <div key={l.id} className="kv click" style={{ cursor: 'pointer' }} onClick={() => setLead(l.id)}><span><b>{l.name}</b><br /><span className="muted small">{l.project ?? '—'} · {ST_LABEL[l.status]}</span></span><Score v={l.score} /></div>)}{!d.hot.length && <div className="muted">No open leads</div>}</div></div>
         <div className="card"><div className="card-h"><h3>Lead sources</h3></div><div className="card-b">{d.sources.map((s: any) => <div key={s.source} className="crm-bar"><span>{s.source}</span><div><i style={{ width: `${s.n / Math.max(1, d.sources[0].n) * 100}%` }} /></div><b>{s.n}<small className="muted"> / {s.booked}✓</small></b></div>)}{!d.sources.length && <div className="muted">No leads yet – connect Facebook / website in Lead sources</div>}</div></div>

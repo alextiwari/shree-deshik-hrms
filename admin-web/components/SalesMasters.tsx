@@ -10,9 +10,10 @@ import { useApp } from '@/lib/ctx';
 
 const KINDS: [string, string, any][] = [
   ['interest', 'Flat / unit types', I.Home], ['facing', 'Facing / direction', I.Compass], ['document_type', 'Document types', I.FileText],
-  ['bank', 'Banks', I.Landmark], ['locality', 'Localities', I.MapPin], ['charges', 'Charge library', I.Receipt],
+  ['bank', 'Banks', I.Landmark], ['locality', 'Localities', I.MapPin], ['sublocality', 'Sub-localities', I.Map], ['street', 'Streets / roads', I.Route],
+  ['direction', 'Directions', I.Navigation], ['amenity', 'Amenities', I.Trees], ['cp_designation', 'Associate designations', I.Award], ['charges', 'Charge library', I.Receipt],
 ];
-const LINKS: [string, string][] = [['/designations/', 'Designations'], ['/crm/sources/', 'Lead sources'], ['/crm/charges/', 'Project charges'], ['/crm/plans/', 'Payment plans'], ['/crm/partners/', 'Channel partners'], ['/permission-center/', 'Permission center']];
+const LINKS: [string, string][] = [['/designations/', 'Staff designations'], ['/users/', 'User types (roles)'], ['/crm/sources/', 'Lead sources'], ['/crm/charges/', 'Project charges'], ['/crm/plans/', 'Payment plans'], ['/crm/partners/', 'Channel partners'], ['/permission-center/', 'Permission center']];
 const CALC: Record<string, string> = { pct: '% of agreement value', fixed: 'Fixed ₹', per_sqft: '₹ per sq ft' };
 
 export function SalesMasters() {

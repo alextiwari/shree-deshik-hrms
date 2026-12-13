@@ -180,6 +180,8 @@ export function leadDetails(x: any): Record<string, any> {
   return o;
 }
 
+const PARTNER_EXTRA = { sponsor_id: 'int', designation: { type: 'string', maxLen: 60 }, joined_on: 'date', whatsapp: { type: 'string', maxLen: 20 }, address: { type: 'text', maxLen: 300 },
+  nominee_name: { type: 'string', maxLen: 80 }, nominee_relation: { type: 'string', maxLen: 30 }, nominee_phone: { type: 'string', maxLen: 20 }, rera_valid_till: 'date' } as const;
 @Controller()
 export class CrmController {
   constructor(private db: Db, private audit: Audit, private notify: Notify, private core: CrmCore) {}
@@ -678,17 +680,30 @@ export class CrmController {
   }
 
   // ---------------------------------------------------------------- channel partners
+  /** Who brought whom (sponsor line) with each partner's own and team business. Commission per level is not calculated here. */
+  @Perm('crm.leads.all', 'crm.bookings') @Get('crm/partners/tree') async partnerTree(@User() u: AuthUser) {
+    const rows = await this.db.q(`SELECT cp.id, cp.name, cp.contact_person, cp.designation, cp.sponsor_id, cp.is_active, cp.commission_pct::float, cp.joined_on,
+      (SELECT count(*)::int FROM crm_bookings b WHERE b.partner_id=cp.id AND b.status='active') bookings,
+      (SELECT COALESCE(sum(b.price-b.discount),0)::float FROM crm_bookings b WHERE b.partner_id=cp.id AND b.status='active') business FROM crm_partners cp ORDER BY cp.name`);
+    return guardRows(u, rows, { money: false });
+  }
   @Perm('crm.leads.own', 'crm.leads.all', 'crm.bookings') @Get('crm/partners') async partners(@User() u: AuthUser) {
     return guardRows(u, await this.db.q(`SELECT cp.*, cp.commission_pct::float, (SELECT count(*)::int FROM crm_leads l WHERE l.partner_id=cp.id) leads, (SELECT count(*)::int FROM crm_bookings b WHERE b.partner_id=cp.id AND b.status='active') bookings,
       (SELECT COALESCE(sum((b.price-b.discount)*cp.commission_pct/100),0)::float FROM crm_bookings b WHERE b.partner_id=cp.id AND b.status='active') commission FROM crm_partners cp ORDER BY cp.is_active DESC, cp.name`), { money: false });
   }
   @Perm('crm.leads.all') @Post('crm/partners') async addPartner(@Body() b: any, @User() u: AuthUser) {
-    const d = pick(b, { name: { type: 'string', required: true }, contact_person: 'string', phone: 'string', email: 'email', rera_no: 'string', commission_pct: { type: 'number', min: 0, max: 20 }, commission_basis: { type: 'string', enum: ['booking', 'collection'] } });
-    const r = (await this.db.q('INSERT INTO crm_partners(name, contact_person, phone, email, rera_no, commission_pct, commission_basis) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *', [d.name, d.contact_person ?? null, d.phone ?? null, d.email ?? null, d.rera_no ?? null, d.commission_pct ?? 0, d.commission_basis ?? 'collection']))[0];
+    const d = pick(b, { name: { type: 'string', required: true }, contact_person: 'string', phone: 'string', email: 'email', rera_no: 'string', commission_pct: { type: 'number', min: 0, max: 20 }, commission_basis: { type: 'string', enum: ['booking', 'collection'] }, ...PARTNER_EXTRA });
+    if (d.sponsor_id && !(await this.db.one('SELECT 1 FROM crm_partners WHERE id=$1', [d.sponsor_id]))) throw new BadRequestException('Sponsor not found');
+    const r = (await this.db.q(`INSERT INTO crm_partners(name, contact_person, phone, email, rera_no, commission_pct, commission_basis, sponsor_id, designation, joined_on, whatsapp, address, nominee_name, nominee_relation, nominee_phone, rera_valid_till)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,COALESCE($10::date, (now() AT TIME ZONE 'Asia/Kolkata')::date),$11,$12,$13,$14,$15,$16) RETURNING *`, [d.name, d.contact_person ?? null, d.phone ?? null, d.email ?? null, d.rera_no ?? null, d.commission_pct ?? 0, d.commission_basis ?? 'collection',
+      d.sponsor_id ?? null, d.designation ?? null, d.joined_on ?? null, d.whatsapp ?? null, d.address ?? null, d.nominee_name ?? null, d.nominee_relation ?? null, d.nominee_phone ?? null, d.rera_valid_till ?? null]))[0];
     await this.audit.log(u, 'crm.partner.create', 'crm_partner', r.id, {}); return r;
   }
   @Perm('crm.leads.all') @Patch('crm/partners/:id') async updPartner(@Param('id') id: string, @Body() b: any) {
-    const d = pick(b, { name: 'string', contact_person: 'string', phone: 'string', email: 'email', rera_no: 'string', commission_pct: { type: 'number', min: 0, max: 20 }, commission_basis: { type: 'string', enum: ['booking', 'collection'] }, is_active: 'bool' }, true); const k = Object.keys(d); if (!k.length) throw new BadRequestException('Nothing to update');
+    const d = pick(b, { name: 'string', contact_person: 'string', phone: 'string', email: 'email', rera_no: 'string', commission_pct: { type: 'number', min: 0, max: 20 }, commission_basis: { type: 'string', enum: ['booking', 'collection'] }, is_active: 'bool', ...PARTNER_EXTRA }, true); const k = Object.keys(d); if (!k.length) throw new BadRequestException('Nothing to update');
+    if (d.sponsor_id) { // a partner cannot sit under himself or under his own team (that would make a loop)
+      const loop = await this.db.one(`WITH RECURSIVE up AS (SELECT id, sponsor_id, 1 lvl FROM crm_partners WHERE id=$1 UNION ALL SELECT p.id, p.sponsor_id, up.lvl+1 FROM crm_partners p JOIN up ON p.id=up.sponsor_id WHERE up.lvl < 50) SELECT 1 x FROM up WHERE id=$2 LIMIT 1`, [d.sponsor_id, idParam(id)]);
+      if (loop) throw new BadRequestException('This sponsor is in the partner\'s own team – choose someone above'); }
     return (await this.db.q(`UPDATE crm_partners SET ${k.map((x, i) => `"${x}"=$${i + 2}`).join(',')} WHERE id=$1 RETURNING *`, [idParam(id), ...k.map(x => d[x])]))[0];
   }
 
