@@ -44,6 +44,7 @@ So after every finished change tell Alex: *"Website par Settings → Updates →
   - App: wrap every visible text with `L.t('…')` and add it to `android-app/lib/core/lang.dart` (`_m` labels, `_h` Hindi→en/gu, `_e` English→hi/gu). No duplicate keys inside one map (compile error).
   - Website: DOM translator `admin-web/lib/i18n.ts` + `lib/i18n-dict.json` (`en_hi`, `hi_en`; `{n}` = any number).
 - Android 15 is edge-to-edge: the app has a global bottom SafeArea in `main.dart`. Buttons in `ListTile.trailing` must have a fixed `SizedBox` width (the theme makes buttons full-width).
+- Tests must not depend on the calendar day: pick dates relative to today (`tests/e2e/_dates.mjs`, `workDay` / `freeDay` / `ensureBal` in the leave test), skip holidays, and grant next year's balance (HR adjust) when a date falls in next year. To check other days locally, run the server, seed and tests under `faketime -f "+<seconds>s"` (Postgres too, `TZ=UTC`). Still to do: the demo seed and several tests are fixed to the year 2026 (seed balances, Nov-2026 payroll/attendance, year-end 2026) and will fail from 1 Jan 2027.
 - Commit messages: clear English summary of what changed for the user.
 
 ## 4. Decisions the owner has made (do not change without asking him)

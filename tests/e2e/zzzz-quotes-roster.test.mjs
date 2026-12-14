@@ -48,7 +48,10 @@ test('#12 demand letter share link works when something is due', async () => {
 });
 
 test('#14 roster: off day / other shift for a day, bulk, employee sees it, attendance uses it, team-only', async () => {
-  const sid = ok(await api('sunita', 'GET', '/auth/me')).employee.id; const d1 = day(2), d2 = day(3);
+  const sid = ok(await api('sunita', 'GET', '/auth/me')).employee.id;
+  // d1 must be a normal working day (a holiday would show as "holiday", not as the roster off day): skip Sundays and holidays
+  const yr = Number(day(0).slice(0, 4)), hol = new Set(); for (const y of [yr, yr + 1]) for (const h of ok(await api('sunita', 'GET', `/me/holidays?year=${y}`))) hol.add(String(h.holiday_date).slice(0, 10));
+  let n1 = 2; while (n1 < 5 && (new Date(day(n1) + 'T00:00:00Z').getUTCDay() === 0 || hol.has(day(n1)))) n1++; const d1 = day(n1), d2 = day(n1 + 1);
   const r = ok(await api('hr', 'GET', `/roster?from=${day(0)}&to=${day(6)}`)); assert.ok(r.employees.some(e => e.id === sid)); assert.ok(r.shifts.length > 0);
   ok(await api('hr', 'PUT', '/roster', { entries: [{ employee_id: sid, work_date: d1, is_off: true, note: 'Comp off' }, { employee_id: sid, work_date: d2, shift_id: r.shifts[0].id }] }));
   const mine = ok(await api('sunita', 'GET', '/me/roster?days=7'));
