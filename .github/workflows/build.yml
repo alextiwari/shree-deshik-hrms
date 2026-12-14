@@ -45,6 +45,15 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: subosito/flutter-action@v2
         with: { flutter-version: "3.27.4", channel: stable }
+      - name: Use Google's Maven Central mirror first (Maven Central sometimes answers 429 to CI)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle <<'EOG'
+          def MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def first = { handler -> def m = handler.maven { url MIRROR; name 'centralMirror' }; handler.remove(m); handler.addFirst(m) }
+          beforeSettings { s -> first(s.pluginManagement.repositories) }
+          allprojects { first(buildscript.repositories); first(repositories) }
+          EOG
       - run: ./tool/setup_android.sh && flutter pub get
         working-directory: android-app
       # Stable signing key so new versions install over old ones. Add repo secret ANDROID_KEYSTORE_BASE64 (the .jks file, base64).
