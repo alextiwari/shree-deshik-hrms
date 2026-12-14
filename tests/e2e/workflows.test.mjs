@@ -1,8 +1,9 @@
 // End-to-end API tests against a running backend + PostgreSQL seeded with demo data.
 // Run: API_URL=http://localhost:4000/api DEMO_PASSWORD=... node --test tests/e2e/
-import { test, before } from 'node:test';
+import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
+import { istToday, addDays, yearOf, workDayFrom, workRunFrom } from './_dates.mjs';
 
 const API = process.env.API_URL || 'http://localhost:4000/api';
 const PW = process.env.DEMO_PASSWORD;
@@ -17,6 +18,16 @@ async function api(who, method, path, body, raw = false) {
   return { status: r.status, body: json };
 }
 const ok = (r, msg) => { assert.ok(r.status >= 200 && r.status < 300, `${msg ?? ''} → HTTP ${r.status}: ${JSON.stringify(r.body).slice(0, 400)}`); return r.body; };
+// holidays of this year and next (for the employee) as a Set of 'YYYY-MM-DD'
+async function holidaySet(who, from = 0) { const y = yearOf(istToday()); const out = new Set();
+  for (const yr of [y + from, y, y + 1]) for (const h of ok(await api(who, 'GET', `/me/holidays?year=${yr}`))) out.add(String(h.holiday_date).slice(0, 10)); return out; }
+// a leave date in next year has no balance yet (it is credited on 1 January) → HR grants it so date-relative tests also pass in late December
+async function ensureNextYear(who, eid, code, date, days) {
+  if (yearOf(date) <= yearOf(istToday())) return;
+  const b = ok(await api(who, 'GET', `/me/leave/balances?year=${yearOf(date)}`)).find(x => x.code === code);
+  if (b && Number(b.usable ?? b.available) >= days) return;
+  ok(await api('hr', 'POST', '/leave/balances/adjust', { employee_id: eid, leave_type_id: b?.leave_type_id ?? (ok(await api(who, 'GET', '/me/leave/balances'))).find(x => x.code === code).leave_type_id, year: yearOf(date), days, entry_type: 'grant', reason: 'e2e: next year balance for a date-relative test' }), 'grant next-year balance');
+}
 
 function png(w, h, rgb) {
   const crc = b => { const c = Buffer.alloc(4); c.writeUInt32BE(zlib.crc32(b) >>> 0); return c; };
@@ -38,6 +49,14 @@ before(async () => {
   for (const e of emps) ids[e.first_name.toLowerCase()] = e.id;
   // these tests punch at any time of day → the late / early "reason first" rules are tested separately (last test)
   await punchRules(false);
+  // These tests punch in "today". When the run day is a company holiday (e.g. 25 Dec) it is taken out for the run and put back afterwards.
+  for (const h of ok(await api('admin', 'GET', '/m/holidays')).filter(x => String(x.holiday_date).slice(0, 10) === istToday())) {
+    parkedHolidays.push(h); ok(await api('admin', 'DELETE', `/m/holidays/${h.id}`), 'park today\'s holiday');
+  }
+});
+const parkedHolidays = [];
+after(async () => {
+  for (const h of parkedHolidays) ok(await api('admin', 'POST', '/m/holidays', Object.fromEntries(Object.entries({ holiday_date: String(h.holiday_date).slice(0, 10), name: h.name, scope: h.scope, holiday_type: h.holiday_type, is_paid: h.is_paid, is_compulsory: h.is_compulsory, department_id: h.department_id, site_id: h.site_id, employee_id: h.employee_id }).filter(([, v]) => v != null))), 'restore holiday');
 });
 async function punchRules(on) {
   const cur = ok(await api('admin', 'GET', '/settings')).find(s => s.key === 'punch_out_reminder').value;
@@ -158,7 +177,8 @@ test('attendance correction request → manager approval updates attendance', as
 test('multi-level sequential leave approval, balance, attendance calendar, notifications', async () => {
   const bal0 = ok(await api('ravi', 'GET', '/me/leave/balances')).find(b => b.code === 'CL');
   // two working days (no Sunday) in the last week – emergency leave may be applied up to 7 days later
-  const ist = (n) => new Date(Date.now() + 330 * 60000 - n * 864e5); let k = 2; while (ist(k).getUTCDay() === 0 || ist(k + 1).getUTCDay() === 0) k++;
+  const hol = await holidaySet('ravi', -1); const off = n => { const d = ist(n); return d.getUTCDay() === 0 || hol.has(d.toISOString().slice(0, 10)); };
+  const ist = (n) => new Date(Date.now() + 330 * 60000 - n * 864e5); let k = 2; while (off(k) || off(k + 1)) k++;
   const D1 = ist(k + 1).toISOString().slice(0, 10), D2 = ist(k).toISOString().slice(0, 10);
   const l = ok(await api('ravi', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal0.leave_type_id, from_date: D1, to_date: D2, reason: 'Family function', is_emergency: true }));
   assert.equal(l.days, 2); assert.equal(l.workflow.mode, 'sequential');
@@ -179,22 +199,27 @@ test('multi-level sequential leave approval, balance, attendance calendar, notif
 
 test('half-day, hourly permission, late-arrival permission, rejection, insufficient balance', async () => {
   const bal = ok(await api('mohit', 'GET', '/me/leave/balances'));
-  const half = ok(await api('mohit', 'POST', '/me/leave', { request_kind: 'half_day', leave_type_id: bal.find(b => b.code === 'SL').leave_type_id, from_date: '2026-12-07', half_day_session: 'second_half', reason: 'Doctor visit' })); assert.equal(half.days, 0.5);
-  const perm = ok(await api('mohit', 'POST', '/me/leave', { request_kind: 'late_arrival', from_date: '2026-12-08', hours: 2, reason: 'Bank work' })); assert.equal(perm.hours, 2);
-  const hourly = ok(await api('mohit', 'POST', '/me/leave', { request_kind: 'hourly', from_date: '2026-12-09', from_time: '13:00', to_time: '16:00', reason: 'Personal' })); assert.equal(hourly.hours, 3);
-  assert.equal((await api('mohit', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal.find(b => b.code === 'EMG').leave_type_id, from_date: '2026-12-14', to_date: '2026-12-31', reason: 'long' })).status, 400, 'insufficient balance');
+  // dates a few working days ahead (relative to today, so the test does not depend on the run date)
+  const hol = await holidaySet('mohit'); const d1 = workDayFrom(addDays(istToday(), 3), [0], hol), d2 = workDayFrom(addDays(d1, 1), [0], hol), d3 = workDayFrom(addDays(d2, 1), [0], hol);
+  await ensureNextYear('mohit', ids.mohit, 'SL', d1, 1);
+  const half = ok(await api('mohit', 'POST', '/me/leave', { request_kind: 'half_day', leave_type_id: bal.find(b => b.code === 'SL').leave_type_id, from_date: d1, half_day_session: 'second_half', reason: 'Doctor visit' })); assert.equal(half.days, 0.5);
+  const perm = ok(await api('mohit', 'POST', '/me/leave', { request_kind: 'late_arrival', from_date: d2, hours: 2, reason: 'Bank work' })); assert.equal(perm.hours, 2);
+  const hourly = ok(await api('mohit', 'POST', '/me/leave', { request_kind: 'hourly', from_date: d3, from_time: '13:00', to_time: '16:00', reason: 'Personal' })); assert.equal(hourly.hours, 3);
+  const e0 = addDays(d3, 7); assert.equal((await api('mohit', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal.find(b => b.code === 'EMG').leave_type_id, from_date: e0, to_date: addDays(e0, 17), reason: 'long' })).status, 400, 'insufficient balance');
   const t = ok(await api('pm', 'GET', '/approvals/inbox')).find(x => x.request_type === 'leave' && x.request_id === hourly.id);
   ok(await api('pm', 'POST', `/approvals/${t.id}/decide`, { decision: 'reject', comment: 'Concrete pour scheduled that afternoon' }));
   const mine = ok(await api('mohit', 'GET', '/me/leave')); assert.equal(mine.find(x => x.id === hourly.id).status, 'rejected');
-  ok(await api('anjali', 'POST', '/me/leave', { request_kind: 'emergency', from_date: (() => { let d = new Date(Date.now() + 330 * 60000 - 2 * 864e5); while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d = new Date(d - 864e5); return d.toISOString().slice(0, 10); })(), reason: 'Child unwell – emergency' })); // stays pending for preview
+  const ah = await holidaySet('anjali', -1);
+  ok(await api('anjali', 'POST', '/me/leave', { request_kind: 'emergency', from_date: (() => { let d = new Date(Date.now() + 330 * 60000 - 2 * 864e5); while (d.getUTCDay() === 0 || d.getUTCDay() === 6 || ah.has(d.toISOString().slice(0, 10))) d = new Date(d - 864e5); return d.toISOString().slice(0, 10); })(), reason: 'Child unwell – emergency' })); // stays pending for preview
 });
 
 test('parallel approval workflow (configurable)', async () => {
   const wf = ok(await api('admin', 'POST', '/m/approval_workflows', { request_type: 'leave', name: 'Sales – parallel', scope_department_id: 5, mode: 'parallel', steps: [{ approver: 'reporting_manager' }, { approver: 'hr' }] }));
   const bal = ok(await api('anjali', 'GET', '/me/leave/balances'));
-  // EL needs 15 days' notice: two weekdays ~16 days ahead
-  const d0 = new Date(Date.now() + 16 * 864e5); while ([0, 6].includes(d0.getUTCDay())) d0.setUTCDate(d0.getUTCDate() + 1); const elFrom = d0.toISOString().slice(0, 10); d0.setUTCDate(d0.getUTCDate() + 1); const elTo = d0.toISOString().slice(0, 10);
-  const l = ok(await api('anjali', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal.find(b => b.code === (elTo.slice(0, 4) > new Date().toISOString().slice(0, 4) ? 'LWP' : 'EL')).leave_type_id, from_date: elFrom, to_date: elTo, reason: 'Travel' }));  // late December: next year's EL is not credited yet
+  // EL needs 15 days' notice: two working days (Anjali: Sat + Sun off) ~16 days ahead; in late December that is next year → HR credits next year's EL first
+  const elFrom = workRunFrom(addDays(istToday(), 16), 2, [0, 6], await holidaySet('anjali')), elTo = addDays(elFrom, 1);
+  await ensureNextYear('anjali', ids.anjali, 'EL', elTo, 2);
+  const l = ok(await api('anjali', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal.find(b => b.code === 'EL').leave_type_id, from_date: elFrom, to_date: elTo, reason: 'Travel' }));
   assert.equal(l.workflow.mode, 'parallel'); assert.equal(l.workflow.pending_approvers, 2, 'both approvers notified at once');
   const a = ok(await api('admin', 'GET', '/approvals/inbox')).find(t => t.request_type === 'leave' && t.request_id === l.id);
   ok(await api('admin', 'POST', `/approvals/${a.id}/decide`, { decision: 'approve', comment: 'ok' }));

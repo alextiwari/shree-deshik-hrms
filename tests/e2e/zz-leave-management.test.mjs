@@ -10,7 +10,7 @@ import bcrypt from 'bcryptjs';
 const API = process.env.API_URL || 'http://localhost:4000/api';
 const PW = process.env.DEMO_PASSWORD;
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL || 'postgres://hrms:hrms@127.0.0.1:54329/hrms' });
-const T = {}; const ids = {}; let types = {};
+const T = {}; const ids = {}; let types = {}; let sunitaWeek, arjunThu; let parked = [];
 const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const addDays = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 // first date on/after `from` that is a working day for this employee (not a weekly off, not a holiday) – keeps the tests independent of today's date
@@ -20,6 +20,13 @@ async function workDay(eid, from) { const e = (await sql('SELECT weekly_off_days
 async function freeDay(eid, from) { let d = await workDay(eid, from);
   for (let i = 0; i < 30 && (await sql(`SELECT 1 FROM leave_requests WHERE employee_id=$1 AND $2::date BETWEEN from_date AND to_date AND status NOT IN ('cancelled','rejected')`, [eid, d])).length; i++) d = await workDay(eid, addDays(d, 1));
   return d; }
+const Y = Number(today.slice(0, 4)); const yearOf = d => Number(d.slice(0, 4)); const dow = d => new Date(d + 'T00:00:00Z').getUTCDay();
+// a date in next year has no balance yet (credited on 1 January) → HR grants it, so the date-relative tests also pass in late December
+async function ensureBal(eid, code, date, days) { const y = yearOf(date); if (y <= Y) return; const have = await ledgerSum(eid, code, y); if (have >= days) return;
+  ok(await api('hr', 'POST', '/leave/balances/adjust', { employee_id: eid, leave_type_id: types[code], year: y, days: days - have, entry_type: 'grant', reason: 'e2e: next year balance for a date-relative test' }), `grant ${code} ${y}`); }
+const holSet = async () => new Set((await sql('SELECT holiday_date::text d FROM holidays')).map(r => r.d));
+const madeHolidays = [];  // test holidays added in future weeks (removed again in after())
+async function addHoliday(d, name = 'E2E test holiday') { madeHolidays.push((await sql(`INSERT INTO holidays(holiday_date, name, holiday_type, is_compulsory) VALUES ($1,$2,'other',false) RETURNING id`, [d, name]))[0].id); return name; }
 const nextWeekday = (from, wd) => { let d = from; while (new Date(d + 'T00:00:00Z').getUTCDay() !== wd) d = addDays(d, 1); return d; };
 
 async function api(who, method, path, body, raw = false) {
@@ -57,8 +64,12 @@ before(async () => {
   for (const e of await sql(`SELECT id, lower(first_name) n FROM employees`)) ids[e.n] = e.id;
   types = Object.fromEntries((await sql(`SELECT code, id FROM leave_types`)).map(r => [r.code, r.id]));
   await sql(`UPDATE system_settings SET value = value || '{"late_reason_required": false, "early_reason_required": false}'::jsonb WHERE key='punch_out_reminder'`);
+  // tests punch in "today": when the run day is a holiday (e.g. 25 Dec) it is moved out of the way and restored in after()
+  parked = await sql(`DELETE FROM holidays WHERE holiday_date=$1 RETURNING *`, [today]);
 });
-after(async () => { await db.end(); });
+after(async () => {
+  for (const h of parked) await sql(`INSERT INTO holidays(id, holiday_date, name, scope, department_id, site_id, employee_id, is_paid, holiday_type, is_compulsory) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING`, [h.id, h.holiday_date, h.name, h.scope, h.department_id, h.site_id, h.employee_id, h.is_paid, h.holiday_type, h.is_compulsory]);
+  if (madeHolidays.length) await sql('DELETE FROM holidays WHERE id = ANY($1)', [madeHolidays]); await db.end(); });
 
 // ------------------------------------------------------------------ policy configuration
 test('policy defaults match the Shree Deshik Infra policy and are editable only by Admin/HR', async () => {
@@ -89,43 +100,54 @@ test('notice periods, emergency exception, holidays & weekly offs excluded, uniq
   assert.match(em.request_no, /^LV-\d{4}-\d{6}$/); assert.equal(em.status, 'pending');
   ok(await api('sunita', 'POST', `/me/leave/${em.id}/cancel`, { reason: 'Recovered' }));
   fails(await api('sunita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.EL, from_date: addDays(today, 5), reason: 'Trip' }), 400, 'EL needs 15 days notice');
-  // Sunita: weekly off Sunday. Mon 21 → Sun 27 Dec 2026 with Christmas (25th) holiday = 5 working days
-  const w = ok(await api('sunita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.CL, from_date: '2026-12-21', to_date: '2026-12-27', reason: 'Native place' }));
-  assert.equal(w.days, 5, 'Sunday and holiday are not counted');
-  assert.deepEqual(w.year_split, { 2026: 5 });
-  fails(await api('sunita', 'POST', '/me/leave', { request_kind: 'half_day', leave_type_id: types.SL, from_date: '2026-12-22', half_day_session: 'first_half', reason: 'x' }), 409, 'overlap with existing request blocked');
+  // Sunita: weekly off Sunday. A whole Mon → Sun week ≥ 3 days ahead, inside one leave year, with a holiday (one is added if the week has none)
+  let mon = nextWeekday(addDays(today, 3), 1); if (yearOf(mon) !== yearOf(addDays(mon, 6))) mon = addDays(mon, 7);
+  let hol = await holSet(); const weekDays = () => Array.from({ length: 6 }, (_, i) => addDays(mon, i)).filter(d => !hol.has(d));
+  if (weekDays().length === 6) { await addHoliday(addDays(mon, 3)); hol = await holSet(); }
+  const expect = weekDays().length; sunitaWeek = mon;
+  await ensureBal(ids.sunita, 'CL', mon, 7);
+  const w = ok(await api('sunita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.CL, from_date: mon, to_date: addDays(mon, 6), reason: 'Native place' }));
+  assert.ok(expect < 6); assert.equal(w.days, expect, 'Sunday and holiday are not counted');
+  assert.deepEqual(w.year_split, { [yearOf(mon)]: expect });
+  fails(await api('sunita', 'POST', '/me/leave', { request_kind: 'half_day', leave_type_id: types.SL, from_date: addDays(mon, 1), half_day_session: 'first_half', reason: 'x' }), 409, 'overlap with existing request blocked');
 });
 
 test('pending requests reserve balance; cross-year leave is charged to each year', async () => {
-  const b = await bal('sunita', 'CL');
-  assert.ok(b.pending >= 5, 'pending visible'); assert.equal(b.usable, b.available - b.pending);
-  const r = await api('sunita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.CL, from_date: '2026-12-28', to_date: '2026-12-29', reason: 'more' });
-  if (b.usable >= 2) ok(r); else fails(r, 400, 'insufficient after reservation');
-  // 30 Dec 2026 → 2 Jan 2027 spans two leave years; 2027 CL is not credited yet → refused with the year in the message
-  const x = fails(await api('sunita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.SL, from_date: '2026-12-30', to_date: '2027-01-02', reason: 'travel' }), 400, '2027 part has no balance yet');
-  assert.match(x.message, /2027/);
+  const b = await bal('sunita', 'CL', yearOf(sunitaWeek));
+  assert.ok(b.pending >= 4, 'pending visible'); assert.equal(b.usable, b.available - b.pending);
+  // Mon + Tue of the following week (inside one leave year)
+  let m2 = addDays(sunitaWeek, 7); if (yearOf(m2) !== yearOf(addDays(m2, 1))) m2 = addDays(m2, 7);
+  const b2 = yearOf(m2) === yearOf(sunitaWeek) ? b : await bal('sunita', 'CL', yearOf(m2)); const hol = await holSet(); const need = [m2, addDays(m2, 1)].filter(d => !hol.has(d)).length;
+  const r = await api('sunita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.CL, from_date: m2, to_date: addDays(m2, 1), reason: 'more' });
+  if ((b2?.usable ?? 0) >= need) ok(r); else fails(r, 400, 'insufficient after reservation');
+  // 30 Dec → 2 Jan spans two leave years; next year's SL is not credited yet → refused with the year in the message
+  const ny = await sql(`SELECT 1 FROM leave_ledger WHERE employee_id=$1 AND leave_type_id=$2 AND year=$3`, [ids.sunita, types.SL, Y + 1]); const y0 = ny.length ? Y + 1 : Y;
+  const x = fails(await api('sunita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.SL, from_date: `${y0}-12-30`, to_date: `${y0 + 1}-01-02`, reason: 'travel' }), 400, 'next year part has no balance yet');
+  assert.match(x.message, new RegExp(String(y0 + 1)));
 });
 
 test('approval debits the balance exactly once; cancellation reverses exactly once', async () => {
-  const before = await ledgerSum(ids.sunita, 'SL', 2026);
-  const r = ok(await api('sunita', 'POST', '/me/leave', { request_kind: 'half_day', leave_type_id: types.SL, from_date: await workDay(ids.sunita, addDays(today, 3)), half_day_session: 'second_half', reason: 'Doctor' }));
+  const sd = await freeDay(ids.sunita, addDays(today, 3)), sy = yearOf(sd); await ensureBal(ids.sunita, 'SL', sd, 1);
+  const before = await ledgerSum(ids.sunita, 'SL', sy);
+  const r = ok(await api('sunita', 'POST', '/me/leave', { request_kind: 'half_day', leave_type_id: types.SL, from_date: sd, half_day_session: 'second_half', reason: 'Doctor' }));
   assert.equal(r.days, 0.5);
-  assert.equal(await ledgerSum(ids.sunita, 'SL', 2026), before, 'nothing deducted while pending');
+  assert.equal(await ledgerSum(ids.sunita, 'SL', sy), before, 'nothing deducted while pending');
   await approveAll('leave', r.id);
   assert.equal(ok(await api('sunita', 'GET', '/me/leave')).find(x => x.id === r.id).status, 'approved');
-  assert.equal(await ledgerSum(ids.sunita, 'SL', 2026), before - 0.5, 'half day deducts 0.5');
+  assert.equal(await ledgerSum(ids.sunita, 'SL', sy), before - 0.5, 'half day deducts 0.5');
   const done = (await sql(`SELECT id FROM approval_tasks WHERE request_type='leave' AND request_id=$1 AND status='approved'`, [r.id]))[0];
   fails(await api('admin', 'POST', `/approvals/${done.id}/decide`, { decision: 'approve', comment: 'again' }), 400, 'cannot approve twice');
   assert.equal((await sql(`SELECT count(*)::int n FROM leave_ledger WHERE ref_type='leave_request' AND ref_id=$1 AND entry_type='debit'`, [r.id]))[0].n, 1, 'single debit row');
   ok(await api('hr', 'POST', `/leave-requests/${r.id}/cancel`, { reason: 'Clinic closed' }));
-  assert.equal(await ledgerSum(ids.sunita, 'SL', 2026), before, 'restored');
+  assert.equal(await ledgerSum(ids.sunita, 'SL', sy), before, 'restored');
   fails(await api('hr', 'POST', `/leave-requests/${r.id}/cancel`, { reason: 'again' }), 400, 'cannot cancel twice');
-  const b = (await sql(`SELECT b.allocated - b.used - b.lapsed - b.encashed - b.carried_out av FROM leave_balances b WHERE employee_id=$1 AND leave_type_id=$2 AND year=2026`, [ids.sunita, types.SL]))[0];
+  const b = (await sql(`SELECT b.allocated - b.used - b.lapsed - b.encashed - b.carried_out av FROM leave_balances b WHERE employee_id=$1 AND leave_type_id=$2 AND year=$3`, [ids.sunita, types.SL, sy]))[0];
   assert.equal(Number(b.av), before, 'cache equals ledger');
 });
 
 test('parallel duplicate submissions create exactly one request', async () => {
   const d = await freeDay(ids.kavita, addDays(today, 3)); // CL needs 2 days' notice
+  await ensureBal(ids.kavita, 'CL', d, 1);
   const res = await Promise.all(Array.from({ length: 6 }, () => api('kavita', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.CL, from_date: d, reason: 'double tap' })));
   assert.equal(res.filter(r => r.status === 201 || r.status === 200).length, 1, d + ' ' + res.map(r => r.status + JSON.stringify(r.body).slice(0, 160)).join(','));
   assert.ok(res.filter(r => r.status === 409).length === 5);
@@ -134,13 +156,15 @@ test('parallel duplicate submissions create exactly one request', async () => {
 // ------------------------------------------------------------------ approval hierarchy (policy §7)
 test('approval chain follows staff category: labour → site supervisor → project manager; senior management → management → director', async () => {
   const ramesh = ids.ramesh; // site labour at Ayodhya Villa, supervisor Ravi, project manager Vikram
-  const l = ok(await api('hr', 'POST', '/leave-requests', { employee_id: ramesh, request_kind: 'full_day', leave_type_id: types.CL, from_date: await workDay(ramesh, addDays(today, 20).slice(0, 4) === today.slice(0, 4) ? addDays(today, 20) : addDays(today, 4)), reason: 'Village function' }));
+  const pick = async (eid, far, near) => { const d = await workDay(eid, yearOf(addDays(today, far)) === Y ? addDays(today, far) : addDays(today, near)); await ensureBal(eid, 'CL', d, 1); return d; };
+  const rd = await pick(ramesh, 20, 4), md0 = await pick(ids.rajesh, 22, 6);
+  const l = ok(await api('hr', 'POST', '/leave-requests', { employee_id: ramesh, request_kind: 'full_day', leave_type_id: types.CL, from_date: rd, reason: 'Village function' }));
   const trail = ok(await api('hr', 'GET', `/leave-requests/${l.id}/trail`));
   assert.deepEqual(trail.map(t => t.approver_kind), ['site_supervisor', 'project_manager']);
   assert.equal(trail[0].approver_email, 'ravi@shreedeshik.demo'); assert.equal(trail[1].approver_email, 'pm@shreedeshik.demo');
   assert.equal(trail[0].status, 'pending'); assert.equal(trail[1].status, 'waiting');
   const pmDash = ok(await api('pm', 'GET', '/leave/team/dashboard')); assert.ok(pmDash.team.some(t => t.id === ramesh), 'project manager sees project staff');
-  const md = ok(await api('hr', 'POST', '/leave-requests', { employee_id: ids.rajesh, request_kind: 'full_day', leave_type_id: types.CL, from_date: await workDay(ids.rajesh, addDays(today, 22).slice(0, 4) === today.slice(0, 4) ? addDays(today, 22) : addDays(today, 6)), reason: 'Board meeting travel' }));
+  const md = ok(await api('hr', 'POST', '/leave-requests', { employee_id: ids.rajesh, request_kind: 'full_day', leave_type_id: types.CL, from_date: md0, reason: 'Board meeting travel' }));
   const t2 = ok(await api('hr', 'GET', `/leave-requests/${md.id}/trail`)); assert.ok(t2.length >= 1 && ['management', 'director', 'super_admin', 'hr'].includes(t2[0].approver_kind), JSON.stringify(t2));
   assert.ok(!t2.some(t => t.approver_email === 'admin@shreedeshik.demo'), 'nobody approves own leave');
 });
@@ -153,7 +177,8 @@ test('approved paid leave → no salary deduction; approved LWP → loss of pay 
   // Make 16 & 17 Nov plain absences first, so the comparison is clean
   await sql(`DELETE FROM attendance WHERE employee_id=$1 AND work_date IN ('2026-11-16','2026-11-17')`, [ids.sunita]);
   const base = await preview();
-  // (Sunita's CL is fully reserved by earlier tests → insufficient-balance rule; SL is used for the paid day)
+  // (Sunita's 2026 CL is used up first → insufficient-balance rule; SL is used for the paid day)
+  const cl26 = await bal('sunita', 'CL', 2026); if (cl26.usable > 0) ok(await api('hr', 'POST', '/leave/balances/adjust', { employee_id: ids.sunita, leave_type_id: types.CL, year: 2026, days: -cl26.usable, reason: 'e2e: use up CL' }));
   fails(await api('hr', 'POST', '/leave-requests', { employee_id: ids.sunita, request_kind: 'full_day', leave_type_id: types.CL, from_date: '2026-11-16', reason: 'x', direct_approve: true, approve_comment: 'x' }), 400, 'HR cannot exceed balance either');
   const cl = ok(await api('hr', 'POST', '/leave-requests', { employee_id: ids.sunita, request_kind: 'full_day', leave_type_id: types.SL, from_date: '2026-11-16', reason: 'Called in sick', direct_approve: true, approve_comment: 'Informed on phone' }));
   assert.equal(cl.status, 'approved');
@@ -349,24 +374,30 @@ test('all leave reports open as JSON, Excel and PDF', async () => {
 // ------------------------------------------------------------------ easy apply: preview + popups
 test('preview shows working days, skipped holidays, balance left and approver names – and saves nothing', async () => {
   const before = (await sql(`SELECT count(*)::int n FROM leave_requests`))[0].n;
-  const p = ok(await api('arjun', 'POST', '/me/leave/preview', { request_kind: 'full_day', leave_type_id: types.CL, from_date: '2026-12-24', to_date: '2026-12-28' }), 'preview without reason');
-  assert.equal(p.days, 3, '24, 26, 28 – Christmas and Sunday skipped');
-  assert.deepEqual(p.excluded.map(x => x.why).sort(), ['Christmas', 'Weekly off']);
+  // Thursday → Monday ≥ 3 days ahead with a holiday on Friday (added if there is none) and Sunday off: Thu, Sat, Mon are counted
+  const hol = await holSet(); let thu = nextWeekday(addDays(today, 3), 4);
+  for (let i = 0; i < 20 && ([0, 2, 4].some(k => hol.has(addDays(thu, k))) || yearOf(thu) !== yearOf(addDays(thu, 4))); i++) thu = addDays(thu, 7);
+  const fri = addDays(thu, 1); const holName = hol.has(fri) ? (await sql(`SELECT name FROM holidays WHERE holiday_date=$1 LIMIT 1`, [fri]))[0].name : await addHoliday(fri);
+  arjunThu = thu; await ensureBal(ids.arjun, 'CL', thu, 7);
+  const p = ok(await api('arjun', 'POST', '/me/leave/preview', { request_kind: 'full_day', leave_type_id: types.CL, from_date: thu, to_date: addDays(thu, 4) }), 'preview without reason');
+  assert.equal(p.days, 3, 'Thu, Sat, Mon – holiday and Sunday skipped');
+  assert.deepEqual(p.excluded.map(x => x.why).sort(), [holName, 'Weekly off'].sort());
   assert.equal(p.balance_after, 4); assert.equal(p.leave_type.code, 'CL');
   assert.ok(p.approvers.length >= 1 && p.approvers[0].names.length, JSON.stringify(p.approvers));
   assert.equal((await sql(`SELECT count(*)::int n FROM leave_requests`))[0].n, before, 'nothing saved');
-  fails(await api('arjun', 'POST', '/me/leave/preview', { request_kind: 'full_day', leave_type_id: types.CL, from_date: '2026-12-24', to_date: '2027-01-30' }), 400, 'same validation as submit');
+  fails(await api('arjun', 'POST', '/me/leave/preview', { request_kind: 'full_day', leave_type_id: types.CL, from_date: thu, to_date: addDays(thu, 37) }), 400, 'same validation as submit');
 });
 
 test('employee gets each approval / rejection once (popup feed)', async () => {
   const old = ok(await api('arjun', 'GET', '/me/leave/updates'));
   assert.ok(old.leave.some(l => l.status === 'approved'), 'earlier HR regularisation (LWP) is also reported');
   ok(await api('arjun', 'POST', '/me/leave/updates/seen', { leave_ids: old.leave.map(l => l.id) }));
-  const a = ok(await api('arjun', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.CL, from_date: '2026-12-24', reason: 'Christmas eve' }));
+  const a = ok(await api('arjun', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: types.CL, from_date: arjunThu, reason: 'Day before the holiday' }));
   assert.ok(a.approvers?.length && a.approvers[0].name, 'submit response names the approver');
   assert.equal((ok(await api('arjun', 'GET', '/me/leave/updates'))).leave.length, 0, 'nothing while pending');
   await approveAll('leave', a.id);
-  const b = ok(await api('arjun', 'POST', '/me/leave', { request_kind: 'half_day', leave_type_id: types.SL, from_date: '2026-12-22', half_day_session: 'first_half', reason: 'Dentist' }));
+  const sat = addDays(arjunThu, 2); await ensureBal(ids.arjun, 'SL', sat, 1);
+  const b = ok(await api('arjun', 'POST', '/me/leave', { request_kind: 'half_day', leave_type_id: types.SL, from_date: sat, half_day_session: 'first_half', reason: 'Dentist' }));
   const t = (await sql(`SELECT t.id, u.email FROM approval_tasks t JOIN users u ON u.id=t.approver_user_id WHERE request_type='leave' AND request_id=$1 AND status='pending'`, [b.id]))[0];
   const who = Object.entries(LOGINS).find(([, e]) => e === t.email)?.[0] ?? 'admin';
   ok(await api(who, 'POST', `/approvals/${t.id}/decide`, { decision: 'reject', comment: 'Site inspection that day' }));
