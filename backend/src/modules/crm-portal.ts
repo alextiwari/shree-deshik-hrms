@@ -68,12 +68,14 @@ export class CrmPostSalesController {
     if (!this.all(u) && b.owner_user_id !== u.userId) throw new ForbiddenException('Not your booking'); return b;
   }
 
-  @Perm('crm.bookings', 'crm.receipts', 'crm.inventory', 'crm.leads.own') @Get('crm/plans') plans() { return this.db.q('SELECT * FROM crm_payment_plans WHERE is_active ORDER BY id'); }
+  @Perm('crm.bookings', 'crm.receipts', 'crm.inventory', 'crm.leads.own') @Get('crm/plans') plans(@Query('project_id') pid?: string) { return pid ? this.db.q('SELECT pl.*, p.name project FROM crm_payment_plans pl LEFT JOIN projects p ON p.id=pl.project_id WHERE pl.is_active AND (pl.project_id IS NULL OR pl.project_id=$1) ORDER BY pl.project_id NULLS LAST, pl.id', [idParam(pid)]) : this.db.q('SELECT pl.*, p.name project FROM crm_payment_plans pl LEFT JOIN projects p ON p.id=pl.project_id WHERE pl.is_active ORDER BY pl.id'); }
   @Perm('crm.inventory.manage') @Post('crm/plans') async addPlan(@Body() b: any, @User() u: AuthUser) {
-    const d = pick(b, { name: { type: 'string', required: true }, stages: { type: 'json', required: true } }); const st = JSON.parse(d.stages);
+    const d = pick(b, { name: { type: 'string', required: true }, stages: { type: 'json', required: true }, project_id: 'int' }); const st = JSON.parse(d.stages);
+    if (d.project_id && !(await this.db.one('SELECT 1 FROM projects WHERE id=$1', [d.project_id]))) throw new BadRequestException('Project not found');
+    if (await this.db.one('SELECT 1 FROM crm_payment_plans WHERE COALESCE(project_id,0)=$1 AND lower(name)=lower($2)', [d.project_id ?? 0, d.name])) throw new BadRequestException(`A plan named "${d.name}" already exists`);
     if (!Array.isArray(st) || !st.length || st.some((s: any) => !s.name || !(s.pct > 0) || !['booking', 'days', 'stage'].includes(s.when))) throw new BadRequestException('Each stage needs name, pct > 0 and when = booking / days / stage');
     const tot = st.reduce((a: number, s: any) => a + Number(s.pct), 0); if (Math.abs(tot - 100) > 0.01) throw new BadRequestException(`Stages must add up to 100% (now ${tot}%)`);
-    const r = (await this.db.q('INSERT INTO crm_payment_plans(name, stages) VALUES ($1,$2) RETURNING *', [d.name, JSON.stringify(st)]))[0]; await this.audit.log(u, 'crm.plan.create', 'crm_plan', r.id); return r;
+    const r = (await this.db.q('INSERT INTO crm_payment_plans(name, stages, project_id) VALUES ($1,$2,$3) RETURNING *', [d.name, JSON.stringify(st), d.project_id ?? null]))[0]; await this.audit.log(u, 'crm.plan.create', 'crm_plan', r.id); return r;
   }
 
   /** Everything after the sale for one booking: instalments, documents, buyer login, requests. */

@@ -43,3 +43,5 @@ export const fmtDT = (d: any) => d ? new Date(d).toLocaleString('en-IN', { day: 
 export const hm = (m: number) => m == null ? '—' : `${Math.floor(m / 60)}h ${String(Math.abs(m % 60)).padStart(2, '0')}m`;
 export const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 export const thisPeriod = () => today().slice(0, 7);
+/** App / website version name from the build number: up to 110 → 1.1.N, then 1.2.1, 1.2.2 … (1.2.99 → 1.3.1). Same rule as the server. */
+export function verName(b: number) { b = Number(b); if (!b || b <= 110) return `1.1.${b}`; const i = b - 111; return `1.${2 + Math.floor(i / 99)}.${(i % 99) + 1}`; }

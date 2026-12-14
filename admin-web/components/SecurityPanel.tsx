@@ -4,6 +4,7 @@ import * as I from 'lucide-react';
 import { Badge, Tabs, useLoad, useToast } from '@/components/ui';
 import { DataTable } from '@/components/DataTable';
 import { post, put, fmtDT } from '@/lib/api';
+import { verName } from '@/lib/api';
 
 /** Settings → Security: one phone per employee, fake-GPS / other-phone alerts, login history, letter signatory. */
 export function SecurityPanel() {
@@ -40,7 +41,7 @@ export function SecurityPanel() {
     {t === 'logins' && <DataTable rows={s.data?.logins} loading={s.loading} cols={[{ key: 'at', label: 'When', render: r => fmtDT(r.at) }, { key: 'name', label: 'Who', render: r => r.name?.trim() || r.email || r.identifier },
       { key: 'method', label: 'How' }, { key: 'success', label: 'Result', render: r => <Badge c={r.success ? 'var(--c-success)' : 'var(--c-danger)'}>{r.success ? 'OK' : 'Wrong password'}</Badge> },
       { key: 'device_name', label: 'Phone / browser', render: r => r.device_name ?? (r.user_agent?.includes('Dart') ? 'App' : r.user_agent?.match(/(Chrome|Firefox|Safari|Edg)\/[\d.]+/)?.[0] ?? '—') },
-      { key: 'app_build', label: 'App', render: r => r.app_build ? `v1.1.${r.app_build}` : '' }, { key: 'ip', label: 'IP' }]} />}
+      { key: 'app_build', label: 'App', render: r => r.app_build ? `v${verName(r.app_build)}` : '' }, { key: 'ip', label: 'IP' }]} />}
   </>;
 }
 
@@ -49,7 +50,7 @@ export function PhoneVersions({ latest }: { latest?: number }) {
   const ph = useLoad<any[]>('/updates/phones');
   return <div className="card mt"><div className="card-h"><h3><I.Smartphone size={16} /> App version on each phone</h3><span className="muted small">updates when the person opens the app</span></div>
     <DataTable rows={ph.data} loading={ph.loading} search cols={[{ key: 'name', label: 'Person', render: r => r.name?.trim() || r.email }, { key: 'employee_code', label: 'ID' },
-      { key: 'last_app_build', label: 'App version', render: r => !r.last_app_build ? <span className="muted">old app / not opened</span> : <Badge c={latest && r.last_app_build < latest ? 'var(--c-warning)' : 'var(--c-success)'}>v1.1.{r.last_app_build}{latest && r.last_app_build < latest ? ' · update pending' : ' ✓'}</Badge> },
+      { key: 'last_app_build', label: 'App version', render: r => !r.last_app_build ? <span className="muted">old app / not opened</span> : <Badge c={latest && r.last_app_build < latest ? 'var(--c-warning)' : 'var(--c-success)'}>v{verName(r.last_app_build)}{latest && r.last_app_build < latest ? ' · update pending' : ' ✓'}</Badge> },
       { key: 'last_device_name', label: 'Phone' }, { key: 'last_seen_at', label: 'Last seen', render: r => fmtDT(r.last_seen_at) }]} />
   </div>;
 }

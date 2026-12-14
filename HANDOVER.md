@@ -408,3 +408,11 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 ## Project location pin + Google Maps, front-camera selfie (migration 052, Dec 2026)
 - `projects.latitude / longitude` (052). `PATCH crm/projects/:id` takes both together (range-checked). Website: map-pin button next to the project in Projects & inventory and in Projects & units setup (`components/ProjectLocation.tsx`) – opens Google Maps; **Set location** = tap the Leaflet map / drag the pin / **Use my current location** (browser GPS at the site). WhatsApp kit location uses the exact pin. App: project cards in Sales show a map icon → Google Maps (`openProjectMap` in `sales.dart`).
 - Punch selfie: `lib/core/selfie_camera.dart` (`camera` 0.11.0+2) opens the app's own FRONT camera screen (image_picker's front-camera hint is ignored by many phones); falls back to image_picker if no front camera.
+
+## v1.2.1 — Project Command Center (Dec 2026)
+- Version names: build ≤110 = 1.1.N; from build 111 → 1.2.1, 1.2.2 … (`verName` in backend/src/modules/updates.ts, admin-web/lib/api.ts, android updater.dart, CI step "Version name", deployment/auto-update.sh). Every push to main = next number.
+- Sidebar "Projects" → All projects (/projects-hub/) and Create project (/projects-hub/?new=1). One project = one Command Center (/projects-hub/view/?id=N&tab=…): Overview, Details, About, Project by, Inventory, JV & ownership, Charges, Payment plans, Amenities, Documents & media, Construction, Sales, Custom sections.
+- Backend: backend/src/modules/project-hub.ts, migration 053 (projects.profile jsonb, is_jv; project_partners, jv_deals, unit ownership + unit_owner_history, project_docs, project-scoped payment plans; units construction_sqft/jantri_rate).
+- Jantri: agreement value = area × rate. Area = construction (row house/villa), saleable (apartment/mixed), plot (others) – changeable per project. Unit's own jantri_rate wins.
+- JV: partners, deals with any basis and shares (active deal must total 100%), units assigned to owners by hand or Excel column "OWNERSHIP / ALLOCATED TO"; contract % vs actual % shown; history kept. JV visible only to crm.inventory.manage / settings.manage.
+- Charges tab reuses /crm/projects/:id/charges with a live cost sheet. Still to do: charge dependencies/formula engine, JV report PDF/Excel, project templates, mobile-app Command Center.

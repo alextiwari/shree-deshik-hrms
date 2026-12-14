@@ -86,9 +86,13 @@ jobs:
           path: android-app/test/goldens/*.png
           if-no-files-found: ignore
       # Server URL: set repo variable API_URL (Settings → Secrets and variables → Actions → Variables). Users can also change it on the login screen.
-      - run: flutter build apk --release --build-name=1.1.${{ github.run_number }} --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --dart-define=API_URL=${{ vars.API_URL || 'https://sdihrms.com' }}
+      - name: Version name (1.2.1, 1.2.2 … from build 111)
+        run: |
+          B=${{ github.run_number }}; if [ "$B" -gt 110 ]; then I=$((B-111)); V="1.$((2+I/99)).$((I%99+1))"; else V="1.1.$B"; fi
+          echo "VER=$V" >> "$GITHUB_ENV"; echo "App version $V (build $B)"
+      - run: flutter build apk --release --build-name=${{ env.VER }} --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --dart-define=API_URL=${{ vars.API_URL || 'https://sdihrms.com' }}
         working-directory: android-app
-      - run: flutter build appbundle --release --build-name=1.1.${{ github.run_number }} --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --dart-define=API_URL=${{ vars.API_URL || 'https://sdihrms.com' }}
+      - run: flutter build appbundle --release --build-name=${{ env.VER }} --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --dart-define=API_URL=${{ vars.API_URL || 'https://sdihrms.com' }}
         working-directory: android-app
       - run: |
           mkdir -p ../dist-android

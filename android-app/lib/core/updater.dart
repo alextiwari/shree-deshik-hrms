@@ -11,7 +11,9 @@ import 'theme.dart';
 /// If the admin made the new version mandatory, the dialog cannot be closed.
 class Updater {
   static const int appBuild = int.fromEnvironment('APP_BUILD', defaultValue: 0);
-  static String get appVersion => appBuild == 0 ? 'dev' : '1.1.$appBuild';
+  static String get appVersion => appBuild == 0 ? 'dev' : verName(appBuild);
+  /// Same rule as the server (updates.ts verName): up to build 110 → 1.1.N, then 1.2.1, 1.2.2 … (1.2.99 → 1.3.1).
+  static String verName(int b) { if (b <= 110) return '1.1.$b'; final i = b - 111; return '1.${2 + i ~/ 99}.${i % 99 + 1}'; }
   static DateTime? _lastCheck; static bool _open = false;
 
   /// [manual] = from the "Check for update" button (also says "You are up to date").

@@ -85,7 +85,8 @@ if [ -n "$BUILD" ] && [ "$BUILD" != "${CUR:-}" ]; then
   say "Downloading app build $BUILD ($TAG)"
   if curl -4 -fL --retry 5 --retry-delay 5 --connect-timeout 20 -o /tmp/SDI-Employee.apk "https://github.com/$REPO/releases/download/$TAG/SDI-Employee.apk" && [ "$(stat -c%s /tmp/SDI-Employee.apk)" -gt 5000000 ]; then
     dc cp /tmp/SDI-Employee.apk api:/data/storage/public/SDI-Employee.apk
-    printf '{"build":%s,"version":"1.1.%s","tag":"%s","published_at":"%s"}' "$BUILD" "$BUILD" "$TAG" "$PUB" > /tmp/app-version.json
+    if [ "$BUILD" -gt 110 ]; then I=$((BUILD-111)); VER="1.$((2+I/99)).$((I%99+1))"; else VER="1.1.$BUILD"; fi   # 1.2.1, 1.2.2 … (same rule as updates.ts verName)
+    printf '{"build":%s,"version":"%s","tag":"%s","published_at":"%s"}' "$BUILD" "$VER" "$TAG" "$PUB" > /tmp/app-version.json
     dc cp /tmp/app-version.json api:/data/storage/public/app-version.json
     say "App build $BUILD published – phones will be offered the update"
   else say "App download failed – will retry next run"; fi

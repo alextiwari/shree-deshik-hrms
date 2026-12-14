@@ -13,7 +13,7 @@ const ALLOWED: Record<Purpose, string[]> = {
   marketing: [...IMG, 'application/pdf'],
   receipt: [...IMG, 'application/pdf'], selfie: IMG, photo: IMG, audio: ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/webm'],
   logo: IMG, favicon: ['image/png', 'image/x-icon'], document: [...IMG, 'application/pdf'], payslip: ['application/pdf'],
-  task: [...IMG, 'application/pdf'], asset_invoice: [...IMG, 'application/pdf'], resume: ['application/pdf'], material: [...IMG, 'application/pdf'], crm: [...IMG, 'application/pdf'], project: [...IMG, 'application/pdf'], model3d: ['model/gltf-binary', 'model/gltf+json'], loan: [...IMG, 'application/pdf'], construction: [...IMG, 'application/pdf'], accounts: [...IMG, 'application/pdf'],
+  task: [...IMG, 'application/pdf'], asset_invoice: [...IMG, 'application/pdf'], resume: ['application/pdf'], material: [...IMG, 'application/pdf'], crm: [...IMG, 'application/pdf'], project: [...IMG, 'application/pdf', 'video/mp4'], model3d: ['model/gltf-binary', 'model/gltf+json'], loan: [...IMG, 'application/pdf'], construction: [...IMG, 'application/pdf'], accounts: [...IMG, 'application/pdf'],
 };
 const MAX: Partial<Record<Purpose, number>> = { construction: 15 << 20, accounts: 15 << 20, project: 40 << 20, model3d: 100 << 20, loan: 15 << 20, audio: 5 << 20, logo: 2 << 20, favicon: 512 << 10, selfie: 3 << 20 };
 
@@ -27,6 +27,7 @@ export function sniff(buf: Buffer): string | null {
   if (buf.subarray(0, 4).toString() === 'glTF' && buf.readUInt32LE(4) === 2) return 'model/gltf-binary';
   if (buf[0] === 0x7b && /"asset"\s*:/.test(buf.subarray(0, 4096).toString('utf8'))) return 'model/gltf+json';
   if (buf[0] === 0 && buf[1] === 0 && buf[2] === 1 && buf[3] === 0) return 'image/x-icon';
+  if (buf.subarray(4, 8).toString() === 'ftyp' && /^(isom|iso2|mp41|mp42|avc1|M4V |dash)/.test(buf.subarray(8, 12).toString())) return 'video/mp4';
   return sniffAudio(new Uint8Array(buf));
 }
 
@@ -40,7 +41,7 @@ export class Files {
     const max = MAX[purpose] ?? (10 << 20);
     if (file.buffer.length > max) throw new BadRequestException(`File too large (max ${Math.round(max / 1048576 * 10) / 10} MB)`);
     const now = new Date(); const rel = path.join(String(now.getUTCFullYear()), String(now.getUTCMonth() + 1).padStart(2, '0'));
-    const stored = `${crypto.randomUUID()}${{ 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'application/pdf': '.pdf', 'image/x-icon': '.ico', 'model/gltf-binary': '.glb', 'model/gltf+json': '.gltf' }[mime] ?? '.bin'}`;
+    const stored = `${crypto.randomUUID()}${{ 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'application/pdf': '.pdf', 'image/x-icon': '.ico', 'model/gltf-binary': '.glb', 'model/gltf+json': '.gltf', 'video/mp4': '.mp4' }[mime] ?? '.bin'}`;
     fs.mkdirSync(path.join(config.storageDir, rel), { recursive: true });
     fs.writeFileSync(path.join(config.storageDir, rel, stored), file.buffer, { flag: 'wx' });
     const sha = crypto.createHash('sha256').update(file.buffer).digest('hex');

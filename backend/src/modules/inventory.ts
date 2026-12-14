@@ -219,7 +219,7 @@ export class InventoryController {
     if (!ws) throw new BadRequestException('No sheet with a "Unit no." column was found – use the template');
     const col = (...k: RegExp[]) => { const key = Object.keys(h).find(x => k.some(y => y.test(x))); return key ? h[key] : 0; };
     const C = { project: col(/^PROJECT/), unit: col(/^(UNIT|FLAT|SHOP|PLOT)\b/), cat: col(/CATEGORY/), type: col(/^TYPE|BHK|CONFIG/), block: col(/BLOCK|WING|TOWER/), floor: col(/FLOOR/), carpet: col(/CARPET/), sale: col(/SALEABLE|SUPER|BUILT/),
-      area: col(/^AREA|PLOT AREA/), rate: col(/PRICE|RATE|VALUE|COST/), facing: col(/FACING/), status: col(/STATUS/), note: col(/REMARK|NOTE/) };
+      area: col(/^AREA|PLOT AREA/), rate: col(/^(?!.*(JANTRI|AGREEMENT)).*(PRICE|RATE|VALUE|COST)/), facing: col(/FACING/), status: col(/STATUS/), note: col(/REMARK|NOTE/) };
     const projects = await this.db.q('SELECT id, name, archived_at FROM projects'); const byName = new Map(projects.map((p: any) => [p.name.trim().toLowerCase(), p]));
     const rows: any[] = []; const seen = new Set<string>();
     for (let r = hr + 1; r <= ws.rowCount; r++) {

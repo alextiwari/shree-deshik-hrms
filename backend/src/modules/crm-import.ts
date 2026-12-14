@@ -113,7 +113,13 @@ export class CrmBookingImportController {
     for (const w of wb.worksheets) { for (let r = 1; r <= Math.min(w.rowCount, 15) && !hr; r++) { const t: string[] = []; w.getRow(r).eachCell((c: any, i: number) => { t[i] = String(c.text ?? '').trim().toUpperCase(); }); if (t.some(x => /^(UNIT|FLAT|SHOP|PLOT)\b/.test(x ?? '')) && t.filter(Boolean).length >= 2) { hr = r; t.forEach((x, i) => { if (x) h[x] = i; }); } } if (hr) { ws = w; break; } }
     if (!ws) throw new BadRequestException('No sheet with a "Unit no." column was found – use the sample file');
     const col = (...k: RegExp[]) => { const key = Object.keys(h).find(x => k.some(y => y.test(x))); return key ? h[key] : 0; };
-    const C = { unit: col(/^(UNIT|FLAT|SHOP|PLOT)\b/), cat: col(/CATEGORY/), type: col(/^TYPE|BHK|CONFIG/), block: col(/BLOCK|WING|TOWER/), floor: col(/FLOOR/), carpet: col(/CARPET/), sale: col(/SALEABLE|SUPER|BUILT/), area: col(/^AREA|PLOT AREA/), rate: col(/PRICE|RATE|VALUE|COST/), facing: col(/FACING/), status: col(/STATUS/) };
+    const C = { unit: col(/^(UNIT|FLAT|SHOP|PLOT)\b/), cat: col(/CATEGORY/), type: col(/^TYPE|BHK|CONFIG/), block: col(/BLOCK|WING|TOWER/), floor: col(/FLOOR/), carpet: col(/CARPET/), sale: col(/SALEABLE|SUPER|BUILT/), area: col(/^AREA|PLOT AREA/), rate: col(/^(?!.*(JANTRI|AGREEMENT)).*(PRICE|RATE|VALUE|COST)/), facing: col(/FACING/), status: col(/STATUS/), cons: col(/CONSTRUCTION/), jantri: col(/JANTRI/), owner: col(/OWNER|ALLOCATED/) };
+    // JV: "Ownership / Allocated to" = Builder, Land Owner, Joint, Unallocated or a partner's name of this project
+    const partners = (await this.db.q('SELECT id, name, kind FROM project_partners WHERE project_id=$1 AND is_active', [p.id])) as any[];
+    const ownerOf = (t: string): { kind: string | null; partner_id: number | null; name: string } | null | 'unknown' => { const x = t.trim(); if (!x) return null; const pp = partners.find(q => q.name.toLowerCase() === x.toLowerCase());
+      if (pp) return { kind: pp.kind === 'land_owner' ? 'land_owner' : pp.kind === 'builder' ? 'builder' : 'partner', partner_id: pp.id, name: pp.name };
+      if (/^unalloc|^none$|^-$/i.test(x)) return { kind: null, partner_id: null, name: 'Unallocated' }; if (/joint/i.test(x)) return { kind: 'joint', partner_id: null, name: 'Joint' };
+      if (/land\s*owner/i.test(x)) return { kind: 'land_owner', partner_id: null, name: 'Land owner' }; if (/builder|developer/i.test(x)) return { kind: 'builder', partner_id: null, name: 'Builder' }; return 'unknown'; };
     const FAC = ['East', 'West', 'North', 'South', 'North-East', 'North-West', 'South-East', 'South-West'];
     const out: any[] = []; const seen = new Set<string>(); let added = 0, updated = 0;
     const work = async (cx: any) => {
@@ -123,16 +129,20 @@ export class CrmBookingImportController {
         if (seen.has(label.toLowerCase())) { out.push({ row: r, unit: label, action: 'skip', why: 'unit number twice in the file' }); continue; } seen.add(label.toLowerCase());
         const type = g(C.type); const catTxt = g(C.cat) || type; const fl = g(C.floor); const floor = /^-?\d+$/.test(fl) ? Number(fl) : /ground|^g$/i.test(fl) ? 0 : null;
         const fc = FAC.find(f => f.toLowerCase() === g(C.facing).toLowerCase().replace(/\s+/g, '-')) ?? null; const st = g(C.status).toLowerCase();
-        const v = { category: CAT(catTxt), config: CFG(type) ?? (type && !/shop|plot/i.test(type) ? type.slice(0, 60) : null), block: g(C.block) || null, floor, carpet_sqft: num(g(C.carpet)), saleable_sqft: num(g(C.sale)), area_sqft: num(g(C.area)) ?? num(g(C.sale)) ?? num(g(C.carpet)), rate: num(g(C.rate)), facing: fc,
+        const ow = ownerOf(g(C.owner)); const ownNote = ow === 'unknown' ? `owner "${g(C.owner)}" is not a partner of this project – add the partner first` : undefined;
+        const v = { construction_sqft: num(g(C.cons)), jantri_rate: num(g(C.jantri)), category: CAT(catTxt), config: CFG(type) ?? (type && !/shop|plot/i.test(type) ? type.slice(0, 60) : null), block: g(C.block) || null, floor, carpet_sqft: num(g(C.carpet)), saleable_sqft: num(g(C.sale)), area_sqft: num(g(C.area)) ?? num(g(C.sale)) ?? num(g(C.carpet)), rate: num(g(C.rate)), facing: fc,
           status: /hold/.test(st) ? 'hold' : /block|not for sale/.test(st) ? 'blocked' : /avail|^$/.test(st) ? 'available' : null };
         const cur = (await cx.query(`SELECT x.id, EXISTS (SELECT 1 FROM crm_bookings k WHERE k.unit_id=x.id AND k.status='active') booked FROM crm_units x WHERE x.project_id=$1 AND lower(x.label)=lower($2)`, [p.id, label])).rows[0];
         const note = /book|sold/.test(st) && !cur?.booked ? 'status "booked" needs a booking – add it in Bookings (or Import bookings)' : undefined;
-        out.push({ row: r, unit: label, ...v, action: cur ? 'update' : 'add', note });
+        out.push({ row: r, unit: label, ...v, owner: ow && ow !== 'unknown' ? ow.name : null, action: cur ? 'update' : 'add', note: [note, ownNote].filter(Boolean).join(' · ') || undefined });
         if (dry) continue;
         const direct = can(u, 'crm.price.approve');
-        const ks = ['category', 'config', 'block', 'floor', 'carpet_sqft', 'saleable_sqft', 'area_sqft', 'rate', 'facing'].filter(k => (v as any)[k] != null && (k !== 'rate' || direct));
+        const ks = ['category', 'config', 'block', 'floor', 'carpet_sqft', 'saleable_sqft', 'area_sqft', 'construction_sqft', 'jantri_rate', 'rate', 'facing'].filter(k => (v as any)[k] != null && (k !== 'rate' || direct));
         if (cur) { const sets = ks.map((k, i) => `"${k}"=$${i + 2}`); if (v.status && !cur.booked) sets.push(`status='${v.status}'`); if (sets.length) await cx.query(`UPDATE crm_units SET ${sets.join(',')}, updated_at=now() WHERE id=$1`, [cur.id, ...ks.map(k => (v as any)[k])]); updated++; }
         else { await cx.query(`INSERT INTO crm_units(project_id, label, status${ks.map(k => `,"${k}"`).join('')}) VALUES ($1,$2,$3${ks.map((_, i) => `,$${i + 4}`).join('')})`, [p.id, label, v.status ?? 'available', ...ks.map(k => (v as any)[k])]); added++; }
+        if (ow && ow !== 'unknown') { const x = (await cx.query('SELECT id, owner_kind, owner_partner_id FROM crm_units WHERE project_id=$1 AND lower(label)=lower($2)', [p.id, label])).rows[0];
+          if (x && ((x.owner_kind ?? null) !== ow.kind || (x.owner_partner_id ?? null) !== ow.partner_id)) { await cx.query('UPDATE crm_units SET owner_kind=$2, owner_partner_id=$3, owner_note=$4, owner_at=now() WHERE id=$1', [x.id, ow.kind, ow.partner_id, 'Excel upload']);
+            await cx.query('INSERT INTO unit_owner_history(unit_id, project_id, old_kind, old_partner_id, new_kind, new_partner_id, reason, by_user) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [x.id, p.id, x.owner_kind, x.owner_partner_id, ow.kind, ow.partner_id, 'Excel upload', u.userId]); } }
         if (!direct && v.rate != null) { const uid = cur?.id ?? (await cx.query('SELECT id FROM crm_units WHERE project_id=$1 AND lower(label)=lower($2)', [p.id, label])).rows[0].id; const old = cur ? (await cx.query('SELECT rate FROM crm_units WHERE id=$1', [uid])).rows[0].rate : null; await priceChange(cx, u, uid, old, v.rate, 'Excel upload'); }
       }
     };

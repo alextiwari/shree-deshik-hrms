@@ -13,6 +13,11 @@ import { pick } from '../core/validate';
  *    rebuilds, health-checks (rolls back on failure), then places the newest APK + app-version.json in storage/public;
  *  • the mobile app reads /public/app-version and offers "Update" (or forces it when the admin marks the update as required).
  */
+/** Version names: builds up to 110 were 1.1.<build>; from build 111 the owner asked for 1.2.1, 1.2.2 … (1.2.99 → 1.3.1).
+ *  The build number itself (GitHub run number) stays the one that decides "newer", so phones keep updating correctly. */
+export const VER_BASE = 110;
+export function verName(build: number) { if (!build || build <= VER_BASE) return `1.1.${build}`; const i = build - VER_BASE - 1; return `1.${2 + Math.floor(i / 99)}.${(i % 99) + 1}`; }
+
 @Controller()
 export class UpdatesController {
   constructor(private db: Db, private audit: Audit) {}
@@ -22,7 +27,7 @@ export class UpdatesController {
     const v = this.read('public/app-version.json');
     const s = (await this.db.one(`SELECT value FROM system_settings WHERE key='app_update'`))?.value ?? {};
     if (!v?.build) return { available: false };
-    return { available: true, build: Number(v.build), version: v.version ?? `1.1.${v.build}`, notes: s.notes ?? v.notes ?? '', apk_url: '/download/SDI-Employee.apk', published_at: v.published_at ?? null,
+    return { available: true, build: Number(v.build), version: v.version ?? verName(Number(v.build)), notes: s.notes ?? v.notes ?? '', apk_url: '/download/SDI-Employee.apk', published_at: v.published_at ?? null,
       min_build: Number(s.min_build ?? 0), mandatory: s.force_latest === true || Number(s.min_build ?? 0) > 0 };
   }
 
@@ -30,7 +35,7 @@ export class UpdatesController {
   private static builds = new Map<string, number | null>();
   private async serverVersion() {
     const v = this.read('server-version.json'); if (!v?.commit) return v;
-    if (v.build) return { ...v, version: v.version ?? `1.1.${v.build}` };
+    if (v.build) return { ...v, version: v.version ?? verName(Number(v.build)) };
     let n = UpdatesController.builds.get(v.commit);
     if (n === undefined) {
       const repo = process.env.UPDATE_REPO || 'alextiwari/shree-deshik-hrms';
@@ -39,7 +44,7 @@ export class UpdatesController {
       catch { n = null; }
       if (n != null) UpdatesController.builds.set(v.commit, n);   // failures are retried next time
     }
-    return n ? { ...v, build: n, version: `1.1.${n}` } : v;
+    return n ? { ...v, build: n, version: verName(n) } : v;
   }
   @Public() @Get('public/server-version') async publicServer() { const v = await this.serverVersion(); return { version: v?.version ?? null, build: v?.build ?? null, commit: v?.commit ?? null, updated_at: v?.updated_at ?? null }; }
 
