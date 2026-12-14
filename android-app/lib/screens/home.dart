@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import '../core/api.dart';
 import '../core/location.dart';
@@ -16,6 +15,7 @@ import 'construction.dart';
 import 'insurance.dart';
 import 'checklists.dart';
 import '../core/lang.dart';
+import '../core/selfie_camera.dart';
 import '../core/offline.dart';
 import '../core/greet.dart';
 
@@ -160,7 +160,7 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
       String? selfieId; final mode = (today?['selfie_mode'] ?? (today?['selfie_required'] == true ? 'required' : 'optional')) as String;
       // GPS starts now, while the camera is open → no waiting after the selfie
       final posF = Tracker.accurate(goodEnoughM: ((today?['reminder']?['min_accuracy_m'] ?? 50) as num).toDouble().clamp(10, 100) * .6, onProgress: (a) { if (mounted && busy) setState(() => busyText = 'Location accuracy ±${a.round()} m…'); });
-      final x = mode == 'off' ? null : await ImagePicker().pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, imageQuality: 55, maxWidth: 800);
+      final x = mode == 'off' ? null : await takeSelfie(context); // always the FRONT camera (own camera screen)
       if (x == null && mode == 'required') throw ApiException(0, 'Selfie is required to punch ${goingIn ? 'in' : 'out'}');
       final consent = today?['gps']?['consent'] == true;
       final consentF = consent ? Future.value(null) : Api.I.post('/me/gps-consent', {'granted': true});

@@ -663,3 +663,11 @@ h1 { font-weight: 800; letter-spacing: -0.02em; } h2, h3 { font-weight: 700; }
 .wa-item span { display: flex; align-items: center; gap: 6px; } .wa-item small { margin-left: auto; color: var(--c-text-muted); font-weight: 500; }
 .wa-item.on { border-color: #25D366; background: color-mix(in srgb, #25D366 8%, var(--c-surface)); }
 .wa-preview { white-space: pre-wrap; background: color-mix(in srgb, #25D366 7%, var(--c-surface-alt)); border: 1px solid var(--c-border); border-radius: 12px 12px 12px 2px; padding: 12px; font-size: 13.5px; max-height: 220px; overflow-y: auto; word-break: break-word; }
+/* project location */
+.ploc { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.ploc-pin { display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--c-border); background: var(--c-surface); color: #ea4335; font-weight: 700; font-size: 13px; }
+.ploc-pin.exact { background: color-mix(in srgb, #ea4335 9%, var(--c-surface)); border-color: color-mix(in srgb, #ea4335 35%, transparent); }
+.ploc-pin:hover { border-color: #ea4335; }
+.ploc-map { height: 420px; border-radius: 12px; border: 1px solid var(--c-border); overflow: hidden; }
+.ploc-marker { width: 30px; height: 30px; background: var(--c-primary); border: 3px solid #fff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 6px 14px rgba(0,0,0,.35); }
+@media (max-width: 600px) { .ploc-map { height: 320px; } }

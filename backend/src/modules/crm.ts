@@ -196,7 +196,7 @@ export class CrmController {
 
   // ---------------------------------------------------------------- meta & dashboard
   @Perm('crm.leads.own', 'crm.leads.all', 'crm.inventory', 'crm.bookings') @Get('crm/meta') async meta(@User() u: AuthUser) {
-    const projects = await this.db.q(`SELECT id, name, code, crm_type, location, for_sale, progress_pct FROM projects WHERE status <> 'completed' OR for_sale ORDER BY for_sale DESC, name`);
+    const projects = await this.db.q(`SELECT id, name, code, crm_type, location, latitude, longitude, for_sale, progress_pct FROM projects WHERE status <> 'completed' OR for_sale ORDER BY for_sale DESC, name`);
     return { sources: await this.core.sourceNames(), statuses: LEAD_STATUSES, visit_statuses: VISIT_STATUSES, call_outcomes: CALL_OUTCOMES, pay_modes: PAY_MODES, project_types: PTYPES, projects,
       staff: (await this.core.sellers()).map(s => ({ id: s.id, name: s.name })), partners: await this.db.q('SELECT id, name, commission_pct FROM crm_partners WHERE is_active ORDER BY name'),
       masters: (await this.db.q(`SELECT kind, array_agg(name ORDER BY sort, lower(name)) names FROM crm_masters WHERE is_active GROUP BY kind`)).reduce((a: any, r: any) => ({ ...a, [r.kind]: r.names }), {}),
@@ -530,14 +530,15 @@ export class CrmController {
 
   // ---------------------------------------------------------------- projects & units
   @Perm('crm.inventory', 'crm.leads.own', 'crm.leads.all') @Get('crm/projects') async projects() {
-    return this.db.q(`SELECT p.id, p.name, p.code, p.crm_type, p.location, p.for_sale, p.progress_pct, p.logo_file_id, p.cover_file_id, count(x.id)::int total, count(x.id) FILTER (WHERE x.status='available')::int available, count(x.id) FILTER (WHERE x.status='hold')::int hold,
+    return this.db.q(`SELECT p.id, p.name, p.code, p.crm_type, p.location, p.latitude, p.longitude, p.for_sale, p.progress_pct, p.logo_file_id, p.cover_file_id, count(x.id)::int total, count(x.id) FILTER (WHERE x.status='available')::int available, count(x.id) FILTER (WHERE x.status='hold')::int hold,
       count(x.id) FILTER (WHERE x.status='booked')::int booked, count(x.id) FILTER (WHERE x.status='sold')::int sold, count(x.id) FILTER (WHERE x.status='blocked')::int blocked, min(x.rate) FILTER (WHERE x.status='available')::float price_from
       FROM projects p LEFT JOIN crm_units x ON x.project_id=p.id WHERE p.for_sale OR x.id IS NOT NULL GROUP BY p.id ORDER BY p.name`);
   }
-  @Perm('crm.inventory.manage') @Get('crm/all-projects') allProjects() { return this.db.q('SELECT id, name, code, crm_type, location, for_sale, progress_pct FROM projects ORDER BY name'); }
+  @Perm('crm.inventory.manage') @Get('crm/all-projects') allProjects() { return this.db.q('SELECT id, name, code, crm_type, location, latitude, longitude, for_sale, progress_pct FROM projects ORDER BY name'); }
   @Perm('crm.inventory.manage') @Patch('crm/projects/:id') async updProject(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
-    const d = pick(b, { crm_type: { type: 'string', enum: PTYPES }, location: 'string', for_sale: 'bool', progress_pct: { type: 'int', min: 0, max: 100 } }, true); const k = Object.keys(d); if (!k.length) throw new BadRequestException('Nothing to update');
-    const r = (await this.db.q(`UPDATE projects SET ${k.map((x, i) => `"${x}"=$${i + 2}`).join(',')} WHERE id=$1 RETURNING id, name, crm_type, location, for_sale, progress_pct`, [idParam(id), ...k.map(x => d[x])]))[0]; if (!r) throw new NotFoundException('Project not found');
+    const d = pick(b, { crm_type: { type: 'string', enum: PTYPES }, location: 'string', latitude: { type: 'number', min: -90, max: 90 }, longitude: { type: 'number', min: -180, max: 180 }, for_sale: 'bool', progress_pct: { type: 'int', min: 0, max: 100 } }, true);
+    if (('latitude' in d) !== ('longitude' in d)) throw new BadRequestException('Send both latitude and longitude'); const k = Object.keys(d); if (!k.length) throw new BadRequestException('Nothing to update');
+    const r = (await this.db.q(`UPDATE projects SET ${k.map((x, i) => `"${x}"=$${i + 2}`).join(',')} WHERE id=$1 RETURNING id, name, crm_type, location, latitude, longitude, for_sale, progress_pct`, [idParam(id), ...k.map(x => d[x])]))[0]; if (!r) throw new NotFoundException('Project not found');
     await this.audit.log(u, 'crm.project.update', 'project', r.id, d); return r;
   }
   @Perm('crm.inventory', 'crm.leads.own', 'crm.leads.all') @Get('crm/projects/:id/units') async units(@Param('id') id: string) {

@@ -8,6 +8,7 @@ import '../core/lang.dart';
 import '../core/location.dart';
 import '../core/session.dart';
 import 'common.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'crm.dart';
 
 /// Sales CRM – premium dark navy + gold app (own bottom menu: Home · Leads · Tasks · Projects · Reports · More).
@@ -158,7 +159,7 @@ Widget projectMini(BuildContext c, Map p, VoidCallback on) {
   return InkWell(onTap: on, child: Container(width: 300, margin: const EdgeInsets.only(right: 10), padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(18), border: Border.all(color: kLine)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     Row(crossAxisAlignment: CrossAxisAlignment.start, children: [ClipRRect(borderRadius: BorderRadius.circular(12), child: Container(width: 104, height: 84, color: kCard2, child: img == null ? const Icon(Icons.apartment, color: kGold) : Image(image: img, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.apartment, color: kGold)))),
       const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${p['name']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
-        if (p['location'] != null) Row(children: [const Icon(Icons.location_on, size: 13, color: kGold), Flexible(child: Text(' ${p['location']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: kMuted)))]),
+        if (p['location'] != null || p['latitude'] != null) InkWell(onTap: () => openProjectMap(p), child: Row(children: [const Icon(Icons.location_on, size: 13, color: kGold), Flexible(child: Text(' ${p['location'] ?? L.t('Location')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: kMuted))), const SizedBox(width: 4), const Icon(Icons.map_outlined, size: 16, color: Color(0xFFEA4335))])),
         const SizedBox(height: 5), Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2), decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: kGold), color: kGold.withValues(alpha: .12)), child: Text(L.t(typeLabel(p['crm_type'])), style: const TextStyle(color: kGold, fontSize: 11.5, fontWeight: FontWeight.w700)))]))]),
     const Spacer(),
     Row(children: [Expanded(child: _mini(Icons.home_outlined, 'Total', total)), Expanded(child: _mini(Icons.check_box_outlined, 'Booked', booked)), Expanded(child: _mini(Icons.layers_outlined, 'Available', avail))]),
@@ -279,7 +280,7 @@ class _SalesProjectsS extends State<SalesProjects> {
           itemBuilder: (_) => [PopupMenuItem(value: 'logo', child: Text(L.t('Upload / change logo'))), PopupMenuItem(value: 'cover', child: Text(L.t('Upload / change project photo')))]))])),
       Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [Expanded(child: Text('${p['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18))), Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2), decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: kGold)), child: Text(L.t(typeLabel(p['crm_type'])), style: const TextStyle(color: kGold, fontSize: 11.5, fontWeight: FontWeight.w700)))]),
-        if (p['location'] != null) Row(children: [const Icon(Icons.location_on, size: 14, color: kGold), Flexible(child: Text(' ${p['location']}', style: const TextStyle(color: kMuted, fontSize: 12.5)))]),
+        if (p['location'] != null || p['latitude'] != null) InkWell(onTap: () => openProjectMap(p), child: Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [const Icon(Icons.location_on, size: 14, color: kGold), Flexible(child: Text(' ${p['location'] ?? L.t('Location')}', style: const TextStyle(color: kMuted, fontSize: 12.5))), const SizedBox(width: 6), const Icon(Icons.map_outlined, size: 18, color: Color(0xFFEA4335))]))),
         const SizedBox(height: 10), Row(children: [Expanded(child: _mini(Icons.home_outlined, 'Total', total)), Expanded(child: _mini(Icons.check_box_outlined, 'Booked', booked)), Expanded(child: _mini(Icons.layers_outlined, 'Available', avail))]),
         const SizedBox(height: 8), Row(children: [Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(value: pc, minHeight: 8, backgroundColor: Colors.white12, color: kGold))), const SizedBox(width: 8), Text('${(pc * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w800))])]))])));
   }
@@ -344,4 +345,12 @@ class SalesMore extends StatelessWidget { final SalesAppState app; const SalesMo
         child: Container(decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF1C2438), Color(0xFF111827)]), border: Border.all(color: kGold.withValues(alpha: .4))),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(it.$1, color: kGold, size: 34), const SizedBox(height: 8), Text(L.t(it.$2), textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))])))]));
   }
+}
+
+
+/// Opens the project in Google Maps – exact pin when the project has one, otherwise the address.
+Future<void> openProjectMap(Map p) async {
+  final lat = p['latitude'], lng = p['longitude'];
+  final q = lat != null && lng != null ? '$lat,$lng' : Uri.encodeComponent('${p['location'] ?? p['name'] ?? ''}');
+  try { await launchUrl(Uri.parse('https://www.google.com/maps/search/?api=1&query=$q'), mode: LaunchMode.externalApplication); } catch (_) {}
 }

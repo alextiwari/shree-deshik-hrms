@@ -14,6 +14,7 @@ import { QuotationModal, shareOnWhatsApp } from '@/components/Quotes';
 import { BookingFormPanel, TemplatePick } from '@/components/BookingForm';
 import { LoginShare, PartnerDetail, PostSales, StagesAndUpdates } from '@/components/Crm2';
 import { CallBtns, WaSend } from '@/components/CallBtns';
+import { ProjectLocation } from '@/components/ProjectLocation';
 
 /* ============================================================ helpers */
 export const ST_LABEL: Record<string, string> = { new: 'New', very_interested: 'Very interested', warm: 'Warm', cold: 'Cold', in_followup: 'In follow-up', ready_to_visit: 'Ready to visit', visit_done: 'Visit done', negotiation: 'Negotiation', booked: 'Booked', lost: 'Lost',
@@ -415,6 +416,7 @@ export function CrmInventory() {
     <div className="crm-types">{Object.entries(PT).map(([k, [n, ic]]) => { const c = (P.data ?? []).filter(p => p.crm_type === k).length; return <button key={k} className={type === k ? 'on' : ''} onClick={() => { setType(type === k ? '' : k); setPid(null); }}><span>{ic}</span>{n}<small>{c ? `${c} project${c > 1 ? 's' : ''}` : '—'}</small></button>; })}</div>
     {!projs.length ? <div className="card empty" style={{ padding: 40 }}>No project for sale yet.{m?.me.manage_inventory ? ' Press “Projects & units setup” to add units.' : ''}</div> : <div className="card">
       <div className="toolbar"><select value={cur?.id ?? ''} onChange={e => setPid(Number(e.target.value))}>{projs.map(p => <option key={p.id} value={p.id}>{p.name}{p.location ? ' – ' + p.location : ''}</option>)}</select>
+        {cur && <ProjectLocation p={cur} canEdit={!!m?.me.manage_inventory} onSaved={P.reload} />}
         {mixCount.r.length > 0 && mixCount.c.length > 0 && <div className="seg">{([['', `All ${(U.data ?? []).length}`], ['r', `🏠 Residential ${mixCount.r.length} (${mixCount.r.filter(u => u.status === 'available').length} free)`], ['c', `🏬 Commercial ${mixCount.c.length} (${mixCount.c.filter(u => u.status === 'available').length} free)`]] as const).map(([k, l]) => <button key={k} className={use === k ? 'on' : ''} onClick={() => setUse(k)}>{l}</button>)}</div>}
         <select value={fs} onChange={e => setFs(e.target.value)}><option value="">All units</option>{['available', 'hold', 'booked', 'sold', 'blocked'].map(s => <option key={s} value={s}>{ST_LABEL[s]}</option>)}</select>
         <select value={face} onChange={e => setFace(e.target.value)}><option value="">All facing</option>{['East', 'West', 'North', 'South'].map(s => <option key={s}>{s}</option>)}</select>
@@ -443,7 +445,7 @@ function InventorySetup({ onClose }: { onClose: () => void }) {
     <ErrorBox e={err} /><div className="fld"><label>Project</label><select value={pid ?? ''} onChange={e => setPid(Number(e.target.value) || null)}><option value="">Choose…</option>{A.data?.map(x => <option key={x.id} value={x.id}>{x.name}{x.for_sale ? ' ✓' : ''}</option>)}</select></div>
     {p && <ProjectImages p={p} onDone={() => A.reload()} />}
     {p && <><div className="form mt"><Fld label="Type"><select value={p.crm_type ?? ''} onChange={async e => { await patch(`/crm/projects/${p.id}`, { crm_type: e.target.value || null }); A.reload(); }}><option value="">—</option>{Object.entries(PT).map(([k, [n]]) => <option key={k} value={k}>{n}</option>)}</select></Fld>
-      <Fld label="Location"><input defaultValue={p.location ?? ''} onBlur={async e => { await patch(`/crm/projects/${p.id}`, { location: e.target.value }); A.reload(); }} /></Fld>
+      <Fld label="Location"><div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}><input defaultValue={p.location ?? ''} onBlur={async e => { await patch(`/crm/projects/${p.id}`, { location: e.target.value }); A.reload(); }} /><ProjectLocation p={p} canEdit compact onSaved={A.reload} /></div></Fld>
       <Fld label="Construction done (%)"><input type="number" min={0} max={100} defaultValue={p.progress_pct} onBlur={async e => { await patch(`/crm/projects/${p.id}`, { progress_pct: Number(e.target.value) }); A.reload(); }} /></Fld>
       <Fld label="For sale"><label className="check"><input type="checkbox" checked={p.for_sale} onChange={async e => { await patch(`/crm/projects/${p.id}`, { for_sale: e.target.checked }); A.reload(); }} />Show in CRM</label></Fld></div>
       <h3>Add units</h3><p className="muted small">Plots / villas: prefix "Plot " from 1 to 51. Flats: floors 5 × from 1 to 8 → 101…508.</p>

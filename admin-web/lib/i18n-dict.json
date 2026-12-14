@@ -3602,7 +3602,13 @@
 "Remove the chosen sales data": "चुना हुआ सेल्स डेटा हटाएँ",
 "WhatsApp · brochure": "WhatsApp · ब्रोशर",
 "Open WhatsApp": "WhatsApp खोलें",
-"Preparing…": "तैयार हो रहा है…"
+"Preparing…": "तैयार हो रहा है…",
+"Set location": "लोकेशन सेट करें",
+"Change location": "लोकेशन बदलें",
+"Use my current location": "मेरी अभी की लोकेशन लें",
+"Save location": "लोकेशन सेव करें",
+"Location saved": "लोकेशन सेव हो गई",
+"Check in Google Maps": "Google मैप में देखें"
 },
 "hi_en": {
 "आज (Owner)": "Today (Owner)",
@@ -4190,7 +4196,13 @@
 "चुना हुआ सेल्स डेटा हटाएँ": "Remove the chosen sales data",
 "WhatsApp · ब्रोशर": "WhatsApp · brochure",
 "WhatsApp खोलें": "Open WhatsApp",
-"तैयार हो रहा है…": "Preparing…"
+"तैयार हो रहा है…": "Preparing…",
+"लोकेशन सेट करें": "Set location",
+"लोकेशन बदलें": "Change location",
+"मेरी अभी की लोकेशन लें": "Use my current location",
+"लोकेशन सेव करें": "Save location",
+"लोकेशन सेव हो गई": "Location saved",
+"Google मैप में देखें": "Check in Google Maps"
 },
 "hi_fix": {
 "आज (Owner)": "आज (मालिक)",

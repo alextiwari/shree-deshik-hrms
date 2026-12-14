@@ -182,7 +182,7 @@ export async function waItems(db: Db, projectId: number | null, req: any, lang?:
   const hi = lang === 'hi'; const T = (l: string) => hi ? (WA_LBL[l] ?? l) : l;
   const baseMsg = lang === 'hi' ? (kit.message_hi || WA_HI) : lang === 'en' ? (kit.message_en || WA_EN) : (kit.message || WA_DEFAULT);
   if (!projectId) return { message: baseMsg, items: [] as any[] };
-  const p = await db.one(`SELECT id, name, location, brochure_file_id, plan_file_id, cover_file_id, sale_info FROM projects WHERE id=$1`, [projectId]);
+  const p = await db.one(`SELECT id, name, location, latitude, longitude, brochure_file_id, plan_file_id, cover_file_id, sale_info FROM projects WHERE id=$1`, [projectId]);
   if (!p) return { message: baseMsg, items: [] };
   const c = kit.projects?.[String(p.id)] ?? { brochure: true, plan: true, cover: false, location: true };
   const items: { key: string; label: string; text: string; checked: boolean; file_id?: string; url?: string }[] = [];
@@ -191,7 +191,8 @@ export async function waItems(db: Db, projectId: number | null, req: any, lang?:
   if (c.cover && p.cover_file_id) items.push({ key: 'cover', label: 'Project photo', file_id: p.cover_file_id, text: `🏡 ${T('Photo')}: ${base}${shareToken(p.cover_file_id)}`, checked: false });
   for (const [i, f] of (c.files ?? []).entries()) items.push({ key: 'f' + i, label: f.label, file_id: f.file_id, text: `📎 ${f.label}: ${base}${shareToken(f.file_id)}`, checked: false });
   const addr = p.sale_info?.address || p.location;
-  if (c.location !== false && addr) items.push({ key: 'location', label: 'Location', text: `📍 ${T('Location')}: ${/^https?:\/\//.test(p.location ?? '') ? p.location : 'https://maps.google.com/?q=' + encodeURIComponent(addr)}`, checked: true });
+  const pin = p.latitude != null && p.longitude != null ? `https://maps.google.com/?q=${p.latitude},${p.longitude}` : null;
+  if (c.location !== false && (pin || addr)) items.push({ key: 'location', label: 'Location', text: `📍 ${T('Location')}: ${pin ?? (/^https?:\/\//.test(p.location ?? '') ? p.location : 'https://maps.google.com/?q=' + encodeURIComponent(addr))}`, checked: true });
   for (const [i, l] of (c.links ?? []).entries()) items.push({ key: 'l' + i, label: l.label, text: `🔗 ${l.label}: ${l.url}`, checked: false });
   if (c.note) items.push({ key: 'note', label: 'Note', text: c.note, checked: false });
   for (const x of items) if (x.file_id) x.url = base + shortToken(x.file_id); // the file itself (phones can share it as a PDF / photo)
@@ -247,7 +248,7 @@ export class WaKitController {
 export async function waShare(db: Db, req: any) {
   const kit = await waKit(db); const base = shareBase(req) + '/api/public/f/'; const L = (id: string) => base + shortToken(id);
   const inr = (n: number) => n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)} L` : `₹${Math.round(n).toLocaleString('en-IN')}`;
-  const ps = await db.q(`SELECT p.id, p.name, p.location, p.crm_type, p.brochure_file_id, p.plan_file_id, p.cover_file_id, p.logo_file_id, p.model_file_id, p.model_meta, p.sale_info,
+  const ps = await db.q(`SELECT p.id, p.name, p.location, p.latitude, p.longitude, p.crm_type, p.brochure_file_id, p.plan_file_id, p.cover_file_id, p.logo_file_id, p.model_file_id, p.model_meta, p.sale_info,
       count(x.id)::int total, count(x.id) FILTER (WHERE x.status='available')::int available, min(x.rate) FILTER (WHERE x.status='available')::float rate_from,
       string_agg(DISTINCT x.config, ', ') FILTER (WHERE x.status='available' AND x.config IS NOT NULL) configs,
       min(COALESCE(x.saleable_sqft, x.area_sqft)) FILTER (WHERE x.status='available')::float a_min, max(COALESCE(x.saleable_sqft, x.area_sqft)) FILTER (WHERE x.status='available')::float a_max
@@ -255,7 +256,7 @@ export async function waShare(db: Db, req: any) {
   const plans = await db.q(`SELECT name, stages FROM crm_payment_plans WHERE is_active ORDER BY id LIMIT 3`);
   return ps.map((p: any) => {
     const c = kit.projects?.[String(p.id)] ?? {}; const si = p.sale_info ?? {}; const links = c.links ?? []; const files = c.files ?? [];
-    const addr = si.address || p.location; const loc = addr ? (/^https?:\/\//.test(p.location ?? '') ? p.location : 'https://maps.google.com/?q=' + encodeURIComponent(addr)) : null;
+    const addr = si.address || p.location; const loc = p.latitude != null && p.longitude != null ? `https://maps.google.com/?q=${p.latitude},${p.longitude}` : addr ? (/^https?:\/\//.test(p.location ?? '') ? p.location : 'https://maps.google.com/?q=' + encodeURIComponent(addr)) : null;
     const vid = links.filter((l: any) => /video|youtube|youtu\.be|reel/i.test(l.label + l.url)); const tour = links.filter((l: any) => /tour|3d|360|walk/i.test(l.label + l.url));
     const otherLinks = links.filter((l: any) => !vid.includes(l) && !tour.includes(l));
     const docs = files.filter((f: any) => /rera|noc|approval|title|document|deed/i.test(f.label)); const priceFiles = files.filter((f: any) => /price|cost|payment|plan/i.test(f.label) && !docs.includes(f));

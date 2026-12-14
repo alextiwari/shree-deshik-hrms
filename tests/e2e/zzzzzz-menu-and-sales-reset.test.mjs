@@ -28,6 +28,19 @@ test('menu: hide items for myself; Super Admin hides items for another person; o
   ok(await api('admin', 'PUT', '/me/menu', { hidden: [] }));
 });
 
+test('project location: pin from the map / phone GPS; Google Maps link in the WhatsApp kit', async () => {
+  const P = ok(await api('admin', 'GET', '/crm/all-projects')).find(p => p.for_sale) ?? ok(await api('admin', 'GET', '/crm/all-projects'))[0];
+  assert.equal((await api('admin', 'PATCH', `/crm/projects/${P.id}`, { latitude: 20.39 })).status, 400, 'both needed');
+  assert.equal((await api('admin', 'PATCH', `/crm/projects/${P.id}`, { latitude: 120, longitude: 72.9 })).status, 400, 'range checked');
+  const r = ok(await api('admin', 'PATCH', `/crm/projects/${P.id}`, { latitude: 20.389312, longitude: 72.910645, location: 'Namdha, Vapi' }));
+  assert.equal(r.latitude, 20.389312); assert.equal(r.longitude, 72.910645);
+  assert.ok(ok(await api('admin', 'GET', '/crm/all-projects')).some(p => p.id === P.id && p.latitude === 20.389312));
+  ok(await api('admin', 'PATCH', `/crm/projects/${P.id}`, { for_sale: true }));
+  const l = ok(await api('admin', 'POST', '/crm/leads', { name: 'Pin Test', phone: '97' + String(Date.now()).slice(-8), project_id: P.id, source: 'Walk-in' }));
+  const k = ok(await api('admin', 'GET', `/crm/leads/${l.id}/wa-kit`)); const loc = k.items.find(x => x.key === 'location');
+  assert.ok(loc && loc.text.includes('maps.google.com/?q=20.389312,72.910645'), 'exact pin in the location message');
+});
+
 test('sales reset: only Super Admin, needs the typed confirmation, removes sales data, keeps HR', async () => {
   assert.equal((await api('acc', 'GET', '/admin/sales-reset')).status, 403);
   const pre = ok(await api('admin', 'GET', '/admin/sales-reset')); assert.ok(pre.parts.find(p => p.key === 'bookings').rows > 0, 'there is sales data to remove');
