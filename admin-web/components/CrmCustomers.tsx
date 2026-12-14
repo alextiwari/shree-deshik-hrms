@@ -1,6 +1,7 @@
 'use client';
 /** Issue #41 — bookings dashboard, customer edit (one / bulk), possession checklist, PDF maker with approval, digital handover, buyer side. */
 import { useEffect, useMemo, useState } from 'react';
+import { CallBtns, Pbar } from '@/components/CallBtns';
 import * as I from 'lucide-react';
 import { Badge, ErrorBox, Modal, PageHead, Stat, Tabs, useLoad, useToast } from '@/components/ui';
 import { del, download, fileUrl, fmtDate, fmtDT, inr, patch, post, put, upload } from '@/lib/api';
@@ -183,6 +184,7 @@ export function BookingsHub({ BookingModal, BookingImport }: { BookingModal: any
   return <>
     <PageHead title="Bookings & buyers" sub="Sale value, collections, dues, loans and possession of every booking. Customer details can be changed one by one or in bulk.">
       {can('crm.bookings') && <button className="btn" onClick={() => setImp(true)}><I.FileSpreadsheet size={15} />Import bookings</button>}
+      <a className="btn" href="/crm/collections/"><I.IndianRupee size={15} />Collections</a>
       <button className="btn primary" onClick={() => setBulk(true)}><I.Users size={15} />Update customers{sel.size ? ` (${sel.size})` : ''}</button></PageHead>
     <ErrorBox e={D.error} />
     <div className="row mb" style={{ gap: 6, flexWrap: 'wrap' }}><select value={pid} onChange={e => { setPid(e.target.value); setSel(new Set()); }}><option value="">All projects</option>{x?.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
@@ -197,9 +199,9 @@ export function BookingsHub({ BookingModal, BookingImport }: { BookingModal: any
     <div className="card mt"><div className="card-b">
       {tab === 'bookings' && <><div className="row mb" style={{ gap: 6 }}><input placeholder="Search buyer, mobile, unit" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 280 }} /><label className="row" style={{ gap: 6 }}><input type="checkbox" checked={due} onChange={e => setDue(e.target.checked)} />Only with dues now</label>
         <span className="right small muted">{sel.size ? `${sel.size} selected` : 'Tick rows to update many customers together'}</span></div>
-        <div className="tbl-wrap"><table className="tbl"><thead><tr><th><input type="checkbox" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(rows.map((r: any) => r.id)))} /></th><th>Buyer</th><th>Unit</th><th className="num">Sale value</th><th className="num">Received</th><th className="num">Outstanding</th><th>Due</th><th>Loan</th><th>Handover</th><th>Sales person</th></tr></thead><tbody>
+        <div className="tbl-wrap"><table className="tbl"><thead><tr><th><input type="checkbox" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(rows.map((r: any) => r.id)))} /></th><th>Buyer</th><th>Unit</th><th className="num">Sale value</th><th>Payment received</th><th className="num">Outstanding</th><th>Due</th><th>Loan</th><th>Handover</th><th>Sales person</th></tr></thead><tbody>
           {rows.map((r: any) => <tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => setId(r.id)}><td onClick={e => e.stopPropagation()}><input type="checkbox" checked={sel.has(r.id)} onChange={() => { const s = new Set(sel); s.has(r.id) ? s.delete(r.id) : s.add(r.id); setSel(s); }} /></td>
-            <td><b>{r.buyer_name}</b><div className="small muted">{r.phone}</div></td><td>{r.project} · {r.unit}</td><td className="num">{cr(r.net)}</td><td className="num">{cr(r.received)}</td><td className="num"><b style={{ color: r.outstanding > 0 ? 'var(--c-warning)' : 'var(--c-success)' }}>{cr(r.outstanding)}</b></td>
+            <td><div className="row" style={{ gap: 10, flexWrap: 'nowrap' }}><div><b>{r.buyer_name}</b><div className="small muted">{r.phone}</div></div><CallBtns phone={r.phone} /></div></td><td><b style={{ whiteSpace: 'nowrap' }}>{r.unit}</b><div className="small muted">{r.project}</div></td><td className="num">{cr(r.net)}</td><td style={{ minWidth: 150 }}>{r.received == null ? '—' : <><Pbar r={r} /><div className="small" style={{ marginTop: 4 }}><b>{cr(r.received)}</b> <span className="muted">{r.net ? Math.round(100 * r.received / r.net) : 0}% received</span></div></>}</td><td className="num"><b style={{ color: r.outstanding > 0 ? 'var(--c-warning)' : 'var(--c-success)' }}>{cr(r.outstanding)}</b></td>
             <td>{r.overdue > 0 ? <Badge c="b-red">{`${cr(r.overdue)} late`}</Badge> : r.due_now > 0 ? <Badge c="b-amber">{`${cr(r.due_now)} due`}</Badge> : r.next_due ? <span className="small muted">next {fmtDate(r.next_due)}</span> : <span className="small muted">—</span>}</td>
             <td className="small">{r.loan_bank ? `${r.loan_bank} · ${String(r.loan_status ?? '').replace('_', ' ')}` : '—'}</td><td><Badge c={HS[r.handover][0]}>{HS[r.handover][1]}</Badge></td><td className="small">{r.owner_name ?? '—'}</td></tr>)}
           {x && !rows.length && <tr><td colSpan={10} className="muted">No bookings.</td></tr>}</tbody></table></div></>}

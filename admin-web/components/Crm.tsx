@@ -12,6 +12,7 @@ import { SampleBtn } from '@/components/Sample';
 import { QuotationModal, shareOnWhatsApp } from '@/components/Quotes';
 import { BookingFormPanel, TemplatePick } from '@/components/BookingForm';
 import { LoginShare, PartnerDetail, PostSales, StagesAndUpdates } from '@/components/Crm2';
+import { CallBtns } from '@/components/CallBtns';
 
 /* ============================================================ helpers */
 export const ST_LABEL: Record<string, string> = { new: 'New', very_interested: 'Very interested', warm: 'Warm', cold: 'Cold', in_followup: 'In follow-up', ready_to_visit: 'Ready to visit', visit_done: 'Visit done', negotiation: 'Negotiation', booked: 'Booked', lost: 'Lost',
@@ -321,7 +322,7 @@ export function CrmLeads() {
         { key: 'project', label: 'Project' }, { key: 'source', label: 'Source', render: r => <>{r.source}{r.partner ? <div className="small muted">{r.partner}</div> : null}</> }, { key: 'budget', label: 'Budget', num: true, render: r => r.budget ? cr(r.budget) : '—' },
         { key: 'status', label: 'Status', render: r => <St s={r.status} /> }, { key: 'owner_name', label: 'Assigned to' },
         { key: 'next_followup_at', label: 'Next follow-up', render: r => r.next_followup_at && !['booked', 'lost'].includes(r.status) ? <span style={{ color: new Date(r.next_followup_at) < new Date() ? 'var(--c-danger)' : undefined, fontWeight: 600 }}>{fmtDT(r.next_followup_at)}</span> : '—' },
-        { key: 'a', label: '', sort: false, render: r => <a className="iconbtn" href={tel(r.phone)} onClick={e => e.stopPropagation()} title="Call"><I.Phone size={14} /></a> }]} /></div>
+        { key: 'a', label: 'Call / WhatsApp', sort: false, render: r => <CallBtns phone={r.phone} text={`Namaste ${String(r.name ?? '').split(' ')[0]} ji, Shree Deshik Infra se${r.project ? ' – ' + r.project : ''}.`} /> }]} /></div>
     {lead && <LeadModal id={lead} onClose={() => setLead(null)} onChanged={L.reload} />}{nl && <NewLead onClose={() => setNl(false)} onDone={l => { if (!l._more) setNl(false); toast(`Lead #${l.id} added${l._more ? ' – add the next one' : ''}`); L.reload(); }} />}
     {imp && <ImportLeads onClose={() => setImp(false)} onDone={() => L.reload()} />}
   </>;
@@ -366,7 +367,7 @@ export function CrmVisits() {
   const mark = async (id: number, status: string) => { const remark = prompt('Remark (what did the customer say?)') ?? undefined; await patch(`/crm/visits/${id}`, { status, remark }); toast('Visit updated'); V.reload(); };
   return <><PageHead title="Site visits" sub="Upcoming visits get a reminder 1 hour before. Mark each visit after it happens."><button className="btn primary" onClick={() => setAdd(true)}><I.Plus size={15} />Add New Site Visit</button></PageHead>
     <Tabs tabs={[['upcoming', 'Upcoming'], ['today', 'Today'], ['pending', 'Not updated'], ['', 'All visits']]} value={tab} onChange={setTab} />
-    <div className="card"><DataTable rows={V.data} loading={V.loading} exportName="site-visits" onRow={r => setLead(r.lead_id)} cols={[{ key: 'visit_at', label: 'When', render: r => <b>{fmtDT(r.visit_at)}</b> }, { key: 'lead_name', label: 'Customer', render: r => <div><b>{r.lead_name}</b><div className="small muted">{r.phone} · {r.source}</div></div> }, { key: 'project', label: 'Project' }, { key: 'by_name', label: 'Visited by' },
+    <div className="card"><DataTable rows={V.data} loading={V.loading} exportName="site-visits" onRow={r => setLead(r.lead_id)} cols={[{ key: 'visit_at', label: 'When', render: r => <b>{fmtDT(r.visit_at)}</b> }, { key: 'lead_name', label: 'Customer', render: r => <div className="row" style={{ gap: 10, flexWrap: 'nowrap' }}><div><b>{r.lead_name}</b><div className="small muted">{r.phone} · {r.source}</div></div><CallBtns phone={r.phone} /></div> }, { key: 'project', label: 'Project' }, { key: 'by_name', label: 'Visited by' },
       { key: 'status', label: 'Status', render: r => <St s={r.status} /> }, { key: 'remark', label: 'Remark' },
       { key: 'a', label: '', sort: false, render: r => r.status === 'scheduled' ? <div className="row" onClick={e => e.stopPropagation()}><button className="btn sm" style={{ color: 'var(--c-success)' }} onClick={() => mark(r.id, 'done_good')}>Done – good</button><button className="btn sm" onClick={() => mark(r.id, 'warm')}>Warm</button><button className="btn sm" onClick={() => mark(r.id, 'cold')}>Cold</button></div> : null }]} /></div>
     {add && <VisitForm onClose={() => setAdd(false)} onDone={() => { setAdd(false); toast('Site visit saved'); V.reload(); }} />}{lead && <LeadModal id={lead} onClose={() => setLead(null)} onChanged={V.reload} />}

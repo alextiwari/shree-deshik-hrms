@@ -9,7 +9,8 @@ const STATUS_COLOR: Record<string, string> = {
   on_leave: 'b-blue', holiday: 'plain', weekly_off: 'plain', draft: 'plain', superseded: 'plain', assigned: 'b-orange', unavailable: 'plain', off: 'plain', skipped: 'plain', upcoming: 'plain', inactive: 'plain', retired: 'plain', medium: 'b-blue', low: 'plain',
 };
 export function Badge({ s, children, c }: { s?: string; children?: ReactNode; c?: string }) {
-  return <span className={`badge ${c ?? STATUS_COLOR[s ?? ''] ?? ''}`}>{children ?? String(s ?? '').replace(/_/g, ' ')}</span>;
+  const t = String(s ?? '').replace(/_/g, ' '); // "pending_approval" → "Pending approval"
+  return <span className={`badge ${c ?? STATUS_COLOR[s ?? ''] ?? ''}`}>{children ?? (t ? t[0].toUpperCase() + t.slice(1) : t)}</span>;
 }
 export function Modal({ title, onClose, children, footer, size }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; size?: 'lg' | 'xl' }) {
   useEffect(() => { const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [onClose]);
@@ -18,7 +19,7 @@ export function Modal({ title, onClose, children, footer, size }: { title: React
     <div className="modal-b">{children}</div>{footer && <div className="modal-f">{footer}</div>}</div></div>;
 }
 export function Stat({ icon, label, value, sub, color = 'var(--c-primary)', onClick }: { icon: ReactNode; label: string; value: ReactNode; sub?: ReactNode; color?: string; onClick?: () => void }) {
-  return <div className={`card stat${onClick ? ' click' : ''}`} onClick={onClick} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? e => (e.key === 'Enter' || e.key === ' ') && onClick() : undefined} title={onClick ? 'Click to see the list' : undefined}><div className="ic" style={{ background: `linear-gradient(135deg, color-mix(in srgb, ${color} 78%, #fff), ${color})`, color: '#fff', boxShadow: `0 6px 14px -6px ${color}` }}>{icon}</div><div><div className="v">{value}</div><div className="l">{label}</div>{sub && <div className="sub">{sub}</div>}</div></div>;
+  return <div className={`card stat${onClick ? ' click' : ''}`} onClick={onClick} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? e => (e.key === 'Enter' || e.key === ' ') && onClick() : undefined} title={onClick ? 'Click to see the list' : undefined}><div className="ic" style={{ background: `color-mix(in srgb, ${color} 14%, transparent)`, color }}>{icon}</div><div><div className="v">{value}</div><div className="l">{label}</div>{sub && <div className="sub">{sub}</div>}</div></div>;
 }
 export function Tabs({ tabs, value, onChange }: { tabs: [string, string][]; value: string; onChange: (v: string) => void }) {
   return <div className="tabs">{tabs.map(([k, l]) => <button key={k} className={value === k ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>)}</div>;

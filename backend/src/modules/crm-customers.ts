@@ -75,22 +75,29 @@ export class CrmCustomersController {
         GREATEST(0, COALESCE((SELECT sum(s.amount) FROM crm_booking_schedule s WHERE s.booking_id=b.id AND (s.due_date <= $1::date OR s.demanded_at IS NOT NULL)),0) - rc.received)::float due_now,
         GREATEST(0, COALESCE((SELECT sum(s.amount) FROM crm_booking_schedule s WHERE s.booking_id=b.id AND s.due_date < $1::date),0) - rc.received)::float overdue,
         (SELECT min(s.due_date) FROM crm_booking_schedule s WHERE s.booking_id=b.id AND s.due_date >= $1::date) next_due,
+        GREATEST(0, COALESCE((SELECT sum(s.amount) FROM crm_booking_schedule s WHERE s.booking_id=b.id AND (s.due_date <= $1::date + 30 OR s.demanded_at IS NOT NULL)),0) - rc.received)::float upto30,
+        nx.next_stage, nx.next_stage_due, nx.next_amount, rc.receipts,
         COALESCE(h.status, 'not_started') handover
       FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id LEFT JOIN users ou ON ou.id=b.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id
         LEFT JOIN crm_handover h ON h.booking_id=b.id
-        CROSS JOIN LATERAL (SELECT COALESCE(sum(r.amount),0)::float received FROM crm_receipts r WHERE r.booking_id=b.id) rc
+        CROSS JOIN LATERAL (SELECT COALESCE(sum(r.amount),0)::float received, count(*)::int receipts FROM crm_receipts r WHERE r.booking_id=b.id) rc
+        LEFT JOIN LATERAL (SELECT z.stage next_stage, z.due_date next_stage_due, LEAST(z.amount, z.cum - rc.received)::float next_amount
+          FROM (SELECT s.stage, s.due_date, s.amount, sum(s.amount) OVER (ORDER BY s.due_date NULLS LAST, s.seq) cum FROM crm_booking_schedule s WHERE s.booking_id=b.id) z
+          WHERE z.cum > rc.received + 0.5 ORDER BY z.cum LIMIT 1) nx ON true
       WHERE ${w.join(' AND ')} ORDER BY pr.name, length(x.label), x.label LIMIT 2000`, p);
-    for (const r of rows) r.outstanding = Math.round((r.net - r.received) * 100) / 100;
+    // outstanding = due now (incl. late) + due in the next 30 days + later (schedule further out, milestones not raised, or no schedule)
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    for (const r of rows) { r.outstanding = r2(r.net - r.received); r.due_30 = r2(Math.max(0, Math.min(r.upto30, r.outstanding) - r.due_now)); r.later = r2(Math.max(0, r.outstanding - r.due_now - r.due_30)); delete r.upto30; }
     const group = (key: (r: any) => [string | number, string]) => {
       const m = new Map<string | number, any>();
-      for (const r of rows) { const [k, name] = key(r); const g = m.get(k) ?? { id: k, name, bookings: 0, sale_value: 0, received: 0, outstanding: 0, due_now: 0, overdue: 0 }; g.bookings++; for (const f of ['net', 'received', 'outstanding', 'due_now', 'overdue']) g[f === 'net' ? 'sale_value' : f] += r[f]; m.set(k, g); }
+      for (const r of rows) { const [k, name] = key(r); const g = m.get(k) ?? { id: k, name, bookings: 0, sale_value: 0, received: 0, outstanding: 0, due_now: 0, overdue: 0, due_30: 0, later: 0 }; g.bookings++; for (const f of ['net', 'received', 'outstanding', 'due_now', 'overdue', 'due_30', 'later']) g[f === 'net' ? 'sale_value' : f] += r[f]; m.set(k, g); }
       return [...m.values()].map(g => ({ ...g, collected_pct: g.sale_value ? Math.round(1000 * g.received / g.sale_value) / 10 : 0 })).sort((a, b) => b.sale_value - a.sale_value);
     };
     const sum = (f: string) => Math.round(rows.reduce((a: number, r: any) => a + r[f], 0) * 100) / 100;
     const projects = await this.db.q(`SELECT DISTINCT pr.id, pr.name FROM projects pr JOIN crm_units x ON x.project_id=pr.id JOIN crm_bookings b ON b.unit_id=x.id ORDER BY pr.name`);
     const people = this.all(u) || can(u, 'crm.receipts') ? await this.db.q(`SELECT DISTINCT u.id, COALESCE(e.first_name || ' ' || COALESCE(e.last_name,''), u.email) name FROM crm_bookings b JOIN users u ON u.id=b.owner_user_id LEFT JOIN employees e ON e.id=u.employee_id ORDER BY 2`) : [];
     const pay = fieldRights(u).payments;
-    return { payments_hidden: !pay, totals: { active: rows.length, sale_value: sum('net'), received: pay ? sum('received') : null, outstanding: pay ? sum('outstanding') : null, due_now: pay ? sum('due_now') : null, overdue: pay ? sum('overdue') : null,
+    return { payments_hidden: !pay, totals: { active: rows.length, sale_value: sum('net'), received: pay ? sum('received') : null, outstanding: pay ? sum('outstanding') : null, due_now: pay ? sum('due_now') : null, overdue: pay ? sum('overdue') : null, due_30: pay ? sum('due_30') : null, later: pay ? sum('later') : null,
       overdue_count: rows.filter((r: any) => r.overdue > 0).length, loans_pending: rows.filter((r: any) => r.loan_bank && r.loan_status !== 'disbursed').length },
       rows: guardRows(u, rows), by_project: pay ? group(r => [r.project_id, r.project]) : [], by_salesperson: pay ? group(r => [r.owner_user_id ?? 0, r.owner_name ?? 'Not set']) : [], projects, people };
   }

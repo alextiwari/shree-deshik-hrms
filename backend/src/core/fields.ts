@@ -7,7 +7,7 @@ import { AuthUser, can } from './auth';
 export const maskPhone = (s: any) => { const t = String(s ?? ''); return t.length < 6 ? (t ? '••••' : t) : `${t.slice(0, 2)}••••••${t.slice(-2)}`; };
 export const maskEmail = (s: any) => { const t = String(s ?? ''); const at = t.indexOf('@'); return at < 1 ? (t ? '••••' : t) : `${t[0]}•••${t.slice(at)}`; };
 const PHONE = ['phone', 'alt_phone', 'buyer_phone', 'login_phone'], EMAIL = ['email', 'buyer_email'];
-const MONEY = ['received', 'outstanding', 'due_now', 'overdue', 'receipts', 'balance', 'collected', 'cost_sheet'];
+const MONEY = ['received', 'outstanding', 'due_now', 'overdue', 'due_30', 'later', 'next_amount', 'receipts', 'balance', 'collected', 'cost_sheet'];
 const LOAN = ['loan_bank', 'loan_amount', 'loan_status'], COMMISSION = ['commission', 'commission_pct'];
 export const fieldRights = (u: AuthUser) => ({ contact: can(u, 'crm.field.contact'), payments: can(u, 'crm.field.payments'), loan: can(u, 'crm.field.loan'), commission: can(u, 'crm.field.commission'), price: can(u, 'crm.field.price') });
 export function guardRow<T extends Record<string, any>>(u: AuthUser, row: T, opts: { money?: boolean } = {}): T {

@@ -35,6 +35,10 @@ test('dashboard: totals reconcile with bookings and receipts; filters; staff onl
   const d = ok(await api('admin', 'GET', `/crm/bookings-dashboard?project_id=${P.id}`));
   const mine = d.rows.filter(r => [b1.id, b2.id, other.id].includes(r.id)); assert.equal(mine.length, 3);
   const r1 = mine.find(r => r.id === b1.id); assert.equal(r1.net, 2000000); assert.equal(r1.received, 500000); assert.equal(r1.outstanding, 1500000);
+  // collections split: due now + next 30 days + later = outstanding; next instalment named
+  for (const r of mine) { assert.ok(Math.abs(r.due_now + r.due_30 + r.later - r.outstanding) < 1, `split ${r.id}`); assert.ok(r.due_30 >= 0 && r.later >= 0); }
+  assert.ok(r1.next_amount > 0 && r1.next_stage, 'next instalment'); assert.equal(r1.receipts, 1);
+  assert.ok('due_30' in d.totals && 'later' in d.totals);
   assert.equal(d.totals.received, d.rows.reduce((a, r) => a + r.received, 0)); assert.equal(d.totals.outstanding, Math.round((d.totals.sale_value - d.totals.received) * 100) / 100);
   assert.ok(d.by_project.some(p => p.id === P.id)); assert.ok(d.by_salesperson.length >= 1);
   assert.equal((await api('sunita', 'GET', '/crm/bookings-dashboard')).status, 403);

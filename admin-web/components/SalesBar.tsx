@@ -3,11 +3,12 @@
 // and the pages of the open module, shown on top of every Sales page. Only what the user may open is shown.
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import { useApp } from '@/lib/ctx';
 import { SALES_MODULES, salesPlace } from '@/lib/sales-nav';
 
 export function SalesBar() {
-  const path = usePathname(); const { can } = useApp(); const here = salesPlace(path);
+  const path = usePathname(); const { can } = useApp(); const [search, setSearch] = useState(''); useEffect(() => { setSearch(location.search); }, [path]); const here = salesPlace(path, search);
   if (!here) return null;
   const mods = SALES_MODULES.map(m => ({ ...m, links: m.links.filter(l => can(...l.perm)) })).filter(m => m.links.length);
   const cur = mods.find(m => m.key === here.m.key);
