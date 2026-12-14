@@ -291,17 +291,18 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
   /// Punch-out was missed (closed automatically at shift end): give the real time – it goes for approval.
   Widget _missedCard(BuildContext c, Map m) {
     final d = DateTime.tryParse('${m['work_date']}'); final day = d == null ? '' : DateFormat('d MMM, EEE').format(d);
-    return Card(color: Brand.err.withValues(alpha: .08), child: Padding(padding: const EdgeInsets.all(14), child: Row(children: [
-      IconBox(Icons.alarm_off, Brand.err, size: 42), const SizedBox(width: 12),
+    // text on top, button below: the theme makes buttons full width, so a button next to the text squeezed it to one letter per line
+    return Card(color: Brand.err.withValues(alpha: .08), child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [IconBox(Icons.alarm_off, Brand.err, size: 42), const SizedBox(width: 12),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('$day – ${L.t('punch out missed')}', style: const TextStyle(fontWeight: FontWeight.w800)),
-        Text('${L.t('Closed at shift end')} (${m['punch_out_at'] == null ? '' : hhmm(m['punch_out_at'])}). ${L.t('Give the real time, else it may count as half day.')}', style: const TextStyle(fontSize: 12.5))])),
-      const SizedBox(width: 8),
-      FilledButton(style: FilledButton.styleFrom(backgroundColor: Brand.err), onPressed: () async {
+        Text('${L.t('Closed at shift end')} (${m['punch_out_at'] == null ? '' : hhmm(m['punch_out_at'])}). ${L.t('Give the real time, else it may count as half day.')}', style: const TextStyle(fontSize: 12.5))]))]),
+      const SizedBox(height: 10),
+      FilledButton.icon(icon: const Icon(Icons.schedule), style: FilledButton.styleFrom(backgroundColor: Brand.err, minimumSize: const Size.fromHeight(44)), onPressed: () async {
         final t = await showTimePicker(context: c, initialTime: const TimeOfDay(hour: 19, minute: 0), helpText: L.t('Real punch-out time')); if (t == null || !c.mounted) return;
         final r = await askReason(c, title: L.t('Why was punch out missed?'), hint: L.t('e.g. phone battery dead, forgot'), icon: Icons.alarm_off, chips: [L.t('Forgot'), L.t('Phone battery dead'), L.t('No internet'), L.t('Went to another site')]); if (r == null || r.isEmpty || !c.mounted) return;
         try { await Api.I.post('/me/attendance/missed-out', {'attendance_id': m['id'], 'out_time': '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}', 'reason': r}); if (c.mounted) toast(c, L.t('Sent for approval ✓')); load(); }
         catch (e) { if (c.mounted) toast(c, e.toString(), error: true); }
-      }, child: Text(L.t('Fill time')))]))); }
+      }, label: Text(L.t('Fill time')))]))); }
 
   Widget _workSummary(BuildContext c, Map a, Color muted) {
     final ss = List.from(today?['sessions'] ?? []); final ot = (num.tryParse('${a['overtime_minutes'] ?? 0}') ?? 0).toInt(); final early = (num.tryParse('${a['early_minutes'] ?? 0}') ?? 0).toInt();

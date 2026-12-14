@@ -651,7 +651,7 @@ class _DuesPageState extends State<DuesPage> {
             const SizedBox(width: 6),
             SizedBox(width: 40, height: 40, child: IconButton.filled(style: IconButton.styleFrom(backgroundColor: const Color(0xFF1D5FE8)), onPressed: () async { final sec = await callAndWait('${r['phone']}'); if (c.mounted && await payFollowUpSheet(c, r, sec: sec) == true) setState(() => k++); }, icon: const Icon(Icons.call, color: Colors.white, size: 20))),
             const Spacer(),
-            FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Brand.orange), onPressed: () async { if (await payFollowUpSheet(c, r) == true) setState(() => k++); }, icon: const Icon(Icons.edit_note, size: 18), label: Text(L.t('Follow-up')))]),
+            FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Brand.orange, minimumSize: const Size(0, 44)), onPressed: () async { if (await payFollowUpSheet(c, r) == true) setState(() => k++); }, icon: const Icon(Icons.edit_note, size: 18), label: Text(L.t('Follow-up')))]),
         ])))]));
     }));
 }

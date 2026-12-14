@@ -63,7 +63,7 @@ class _CampaignState extends State<CampaignPage> {
         Row(children: [
           if (p['lat'] != null) TextButton.icon(onPressed: () => launchUrl(Uri.parse('https://maps.google.com/?q=${p['lat']},${p['lng']}'), mode: LaunchMode.externalApplication), icon: const Icon(Icons.map_outlined), label: Text(L.t('Map'))),
           const Spacer(),
-          FilledButton.icon(onPressed: () async { final ok = await Navigator.push(ctx, MaterialPageRoute(builder: (_) => FieldCheckPage(p: Map<String, dynamic>.from(p)))); if (ok == true) setState(() => k++); },
+          FilledButton.icon(style: FilledButton.styleFrom(minimumSize: const Size(0, 44)), onPressed: () async { final ok = await Navigator.push(ctx, MaterialPageRoute(builder: (_) => FieldCheckPage(p: Map<String, dynamic>.from(p)))); if (ok == true) setState(() => k++); },
             icon: const Icon(Icons.add_a_photo_outlined), label: Text(L.t('Field check'))),
         ]),
       ]))),

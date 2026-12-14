@@ -43,7 +43,7 @@ class _OtState extends State<OvertimePage> {
         if (r['closed'] == true) Text(L.t('Salary final'), style: const TextStyle(color: Colors.grey))
         else Row(mainAxisAlignment: MainAxisAlignment.end, children: [
           TextButton.icon(icon: const Icon(Icons.close, color: Colors.red), label: Text(L.t('Not approve')), onPressed: () => _reject(c, r, reload)),
-          FilledButton.icon(icon: const Icon(Icons.check), label: Text(L.t('Approve')), onPressed: () => _decide(c, [r['id']], 'approved', null, reload)),
+          FilledButton.icon(style: FilledButton.styleFrom(minimumSize: const Size(0, 44)), icon: const Icon(Icons.check), label: Text(L.t('Approve')), onPressed: () => _decide(c, [r['id']], 'approved', null, reload)),
         ]),
       ]))),
     ]);
