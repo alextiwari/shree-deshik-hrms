@@ -1,5 +1,6 @@
 'use client';
 import { useMemo, useState } from 'react';
+import { WaIcon } from '@/components/CallBtns';
 import * as I from 'lucide-react';
 import { AdminPage } from '@/components/AdminPage';
 import { DataTable } from '@/components/DataTable';
@@ -57,7 +58,7 @@ function TaskView({ id, onClose, onChanged }: { id: number; onClose: () => void;
   const act = async (fn: () => Promise<any>, ok: string) => { try { await fn(); toast(ok); t.reload(); onChanged(); setErr(null); } catch (e) { setErr(e); } };
   if (!d) return <Modal title="Task" onClose={onClose}><div className="empty">Loading…</div></Modal>;
   return <Modal size="xl" title={<span>{d.is_private && <I.Lock size={14} />} {d.title}</span>} onClose={onClose} footer={<div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-      {d.whatsapp_url && <a className="btn" href={d.whatsapp_url} target="_blank" rel="noreferrer"><I.MessageCircle size={14} />WhatsApp</a>}
+      {d.whatsapp_url && <a className="btn" href={d.whatsapp_url} target="_blank" rel="noreferrer"><WaIcon size={14} />WhatsApp</a>}
       {d.can_manage && d.status === 'submitted' && [1, 2, 3, 4, 5].map(n => <button key={n} className="btn success" title={`Approve with ${n}★`} onClick={() => act(() => post(`/tasks/${id}/decide`, { decision: 'complete', rating: n }), 'Approved ✓')}>{'★'.repeat(n)}</button>)}
       {d.can_manage && ['submitted', 'completed'].includes(d.status) && <button className="btn" onClick={() => { const c = prompt('Reopen का कारण'); if (c) act(() => post(`/tasks/${id}/decide`, { decision: 'reopen', comment: c }), 'Reopened'); }}><I.RotateCcw size={14} />Reopen</button>}
       {d.can_manage && !['completed', 'cancelled'].includes(d.status) && <button className="btn" onClick={() => { if (confirm('Cancel this task?')) act(() => post(`/tasks/${id}/decide`, { decision: 'cancel' }), 'Cancelled'); }}>Cancel task</button>}

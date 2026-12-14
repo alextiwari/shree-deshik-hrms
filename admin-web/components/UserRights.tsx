@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { WaIcon } from '@/components/CallBtns';
 import * as I from 'lucide-react';
 import { Badge, ErrorBox, Modal, useLoad, useToast } from '@/components/ui';
 import { post, fmtDT } from '@/lib/api';
@@ -48,6 +49,6 @@ export function BulkLogins({ onClose, onDone }: { onClose: () => void; onDone: (
       : <><div className="note mb small">⚠️ Passwords are shown only now. Send each person their own message (not in a group).</div>
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Name</th><th>Login ID</th><th>Temporary password</th><th>Phone</th><th /></tr></thead><tbody>
           {res.users.map((u: any) => <tr key={u.employee_id}><td><b>{u.name}</b></td><td className="mono">{u.login}</td><td className="mono">{u.temporary_password}</td><td>{u.phone ?? '—'}</td>
-            <td>{u.phone ? <a className="btn sm" style={{ background: '#25D366', color: '#fff', borderColor: '#25D366' }} target="_blank" rel="noreferrer" href={`https://wa.me/${String(u.phone).replace(/\D/g, '').replace(/^(\d{10})$/, '91$1')}?text=${encodeURIComponent(msg(u))}`}><I.MessageCircle size={13} />WhatsApp</a> : <span className="muted small">no phone</span>}</td></tr>)}</tbody></table></div></>}
+            <td>{u.phone ? <a className="btn sm" style={{ background: '#25D366', color: '#fff', borderColor: '#25D366' }} target="_blank" rel="noreferrer" href={`https://wa.me/${String(u.phone).replace(/\D/g, '').replace(/^(\d{10})$/, '91$1')}?text=${encodeURIComponent(msg(u))}`}><WaIcon size={13} />WhatsApp</a> : <span className="muted small">no phone</span>}</td></tr>)}</tbody></table></div></>}
   </Modal>;
 }

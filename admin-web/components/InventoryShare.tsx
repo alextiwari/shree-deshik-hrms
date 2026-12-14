@@ -2,6 +2,7 @@
 // "What is still for sale" – a staff member makes a link for one project; a customer or broker opens it without login and sees only
 // the units still available (never buyers, bookings or payments). Links end after the chosen days and can be switched off.
 import { useEffect, useMemo, useState } from 'react';
+import { WaIcon } from '@/components/CallBtns';
 import * as I from 'lucide-react';
 import { ErrorBox, Modal, useLoad, useToast } from '@/components/ui';
 import { post, fmtDT } from '@/lib/api';
@@ -25,7 +26,7 @@ export function InventoryShareModal({ project, onClose }: { project: { id: numbe
       <button className="btn primary mt" onClick={make}><I.Link size={15} />Make link</button></> :
       <div className="card card-in"><b>{r.available} units available · link works till {fmtDT(r.expires_at)}</b>
         <div className="row mt" style={{ gap: 6 }}><input readOnly value={url(r.token)} onFocus={e => e.target.select()} style={{ flex: 1 }} /><button className="btn" onClick={() => copy(r.token)}><I.Copy size={14} />Copy</button></div>
-        <div className="row mt" style={{ gap: 6 }}><a className="btn primary" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(`${r.text}\n${url(r.token)}`)}`}><I.MessageCircle size={15} />Send on WhatsApp</a>
+        <div className="row mt" style={{ gap: 6 }}><a className="btn primary" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(`${r.text}\n${url(r.token)}`)}`}><WaIcon size={15} />Send on WhatsApp</a>
           <a className="btn" target="_blank" rel="noreferrer" href={url(r.token)}><I.Eye size={15} />Open</a><button className="btn ghost" onClick={() => setR(null)}>Make another</button></div></div>}
     {(L.data ?? []).length > 0 && <><h4 className="mt">Links made</h4>{L.data!.map((s: any) => { const live = !s.revoked && new Date(s.expires_at) > new Date();
       return <div key={s.token} className="kv"><span className="small">{fmtDT(s.created_at)} · {s.created_by}{s.show_price ? ' · with prices' : ''}<br /><span className="muted">opened {s.opened} time{s.opened === 1 ? '' : 's'}{s.last_opened_at ? `, last ${fmtDT(s.last_opened_at)}` : ''}</span></span>
@@ -64,7 +65,7 @@ export function PublicInventory() {
         <b>{u.label}</b><span>{u.config || u.category || ''}</span><small>{[u.area_sqft ? `${u.area_sqft} sq ft` : null, u.facing, u.floor != null ? `Floor ${u.floor}` : null].filter(Boolean).join(' · ')}</small>{u.rate > 0 && <em>{lakh(u.rate)}</em>}</button>)}</div>}</div>
     {sel && <div className="pinv-sheet" onClick={() => setSel(null)}><div className="pinv-card" onClick={e => e.stopPropagation()}><h3>{p.name} · {sel.label}</h3>
       {[['Type', sel.config || sel.category], ['Block / wing', sel.block], ['Floor', sel.floor], ['Facing', sel.facing], ['Area', sel.area_sqft ? `${sel.area_sqft} sq ft` : null], ['Carpet', sel.carpet_sqft ? `${sel.carpet_sqft} sq ft` : null], ['Price', sel.rate > 0 ? lakh(sel.rate) : null]].filter(x => x[1] != null && x[1] !== '').map(([k, v]) => <div key={k as string} className="kv"><span className="muted">{k}</span><b>{v}</b></div>)}
-      {d.contact && <a className="btn primary mt" style={{ width: '100%' }} href={`https://wa.me/91${String(d.contact.phone).replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(`I am interested in ${p.name} – unit ${sel.label}`)}`} target="_blank" rel="noreferrer"><I.MessageCircle size={15} />Ask about this unit</a>}
+      {d.contact && <a className="btn primary mt" style={{ width: '100%' }} href={`https://wa.me/91${String(d.contact.phone).replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(`I am interested in ${p.name} – unit ${sel.label}`)}`} target="_blank" rel="noreferrer"><WaIcon size={15} />Ask about this unit</a>}
       <button className="btn mt" style={{ width: '100%' }} onClick={() => setSel(null)}>Close</button></div></div>}
     <footer className="pinv-foot">{d.contact && <a className="btn primary" href={`tel:${d.contact.phone}`}><I.Phone size={15} />Call {d.contact.name ?? 'us'}</a>}
       <span className="small muted">Live list · link valid till {fmtDT(d.expires_at)}. Prices and availability can change; please confirm before booking.</span></footer>

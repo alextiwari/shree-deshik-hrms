@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { WaIcon } from '@/components/CallBtns';
 import * as I from 'lucide-react';
 import { Badge, ErrorBox, useLoad, useToast } from '@/components/ui';
 import { get, post, put, download, fmtDT, today } from '@/lib/api';
@@ -20,7 +21,7 @@ export function WhatsAppSettings() {
     } catch (e) { setErr(e); } finally { setBusy(false); }
   };
   return <div className="grid g2">
-    <div className="card"><div className="card-h"><h3><I.MessageCircle size={16} style={{ verticalAlign: -3, color: '#25D366' }} /> Daily attendance report on WhatsApp</h3>
+    <div className="card"><div className="card-h"><h3><WaIcon size={16} style={{ verticalAlign: -3, color: '#25D366' }} /> Daily attendance report on WhatsApp</h3>
       <label className="row small" style={{ gap: 6, marginLeft: 'auto' }}><input type="checkbox" checked={!!v.enabled} onChange={e => setV({ ...v, enabled: e.target.checked })} />Automatic sending ON</label></div>
       <div className="card-b"><ErrorBox e={err} />
         <p className="muted small" style={{ marginTop: 0 }}>At each time below, a PDF with every employee’s <b>photo, name, ID, phone, punch time and site</b> — Present / Absent / On leave / Late — goes to these WhatsApp numbers.</p>
@@ -52,7 +53,7 @@ export function WhatsAppSettings() {
         <button className="btn" onClick={async () => { try { setPv(await get(`/whatsapp-report/preview?date=${today()}`)); } catch (e: any) { toast(e.message, true); } }}><I.Eye size={15} />Today’s report</button>
         <button className="btn" onClick={() => download(`/whatsapp-report/pdf?date=${today()}`)}><I.FileDown size={15} />Download PDF</button></div>
       {pv && <><div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}><Badge c="b-green">Present {pv.counts.present}</Badge><Badge c="b-red">Absent {pv.counts.absent}</Badge><Badge c="b-blue">Leave {pv.counts.on_leave}</Badge><Badge c="b-amber">Late {pv.counts.late}</Badge></div>
-        <div className="mt">{pv.share.length ? pv.share.map((s: any) => <a key={s.phone} className="btn sm mb" style={{ marginRight: 6, background: '#25D366', color: '#fff', borderColor: '#25D366' }} href={s.url} target="_blank" rel="noreferrer"><I.MessageCircle size={14} />Send to {s.name || s.phone}</a>) : <span className="muted small">Save numbers first.</span>}</div>
+        <div className="mt">{pv.share.length ? pv.share.map((s: any) => <a key={s.phone} className="btn sm mb" style={{ marginRight: 6, background: '#25D366', color: '#fff', borderColor: '#25D366' }} href={s.url} target="_blank" rel="noreferrer"><WaIcon size={14} />Send to {s.name || s.phone}</a>) : <span className="muted small">Save numbers first.</span>}</div>
         <pre className="small" style={{ whiteSpace: 'pre-wrap', maxHeight: 260, overflow: 'auto', background: 'var(--c-bg)', padding: 10, borderRadius: 9 }}>{pv.text}</pre></>}
       <h4 className="mt mb">Sending history</h4>
       {(log.data ?? []).slice(0, 12).map(l => <div key={l.id} className="kv small"><span>{fmtDT(l.created_at)} · {l.slot} · {l.recipient_name || l.phone}</span><span><Badge s={l.status === 'sent' ? 'approved' : l.status === 'failed' ? 'rejected' : 'draft'}>{l.status}</Badge>{l.error && <span className="muted" title={l.error}> ⓘ</span>}</span></div>)}

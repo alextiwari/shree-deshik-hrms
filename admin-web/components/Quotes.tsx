@@ -1,6 +1,7 @@
 'use client';
 /** Old ideas batch C: unit quotation PDF + WhatsApp share (#12), demand letter share, shift roster (#14). */
 import { useMemo, useState } from 'react';
+import { WaIcon } from '@/components/CallBtns';
 import * as I from 'lucide-react';
 import { Badge, ErrorBox, Modal, PageHead, Tabs, useLoad, useToast } from '@/components/ui';
 import { apiBase, download, fmtDate, get, inr, post, put, today } from '@/lib/api';
@@ -26,7 +27,7 @@ export function QuotationModal({ lead, onClose, onDone }: { lead?: any; onClose:
     setDone(r); onDone?.(); toast(`Quotation ${r.quote_no} ready`); } catch (e: any) { toast(e.message); } };
   if (done) return <Modal title={`Quotation ${done.quote_no}`} onClose={onClose} footer={<>
     <button className="btn" onClick={() => download(`/crm/quotations/${done.id}.pdf`, `${done.quote_no}.pdf`)}><I.Download size={14} />PDF</button>
-    <button className="btn primary" style={{ background: '#25D366', borderColor: '#25D366' }} onClick={() => shareOnWhatsApp(`/crm/quotations/${done.id}/share`, toast)}><I.MessageCircle size={14} />Send on WhatsApp</button></>}>
+    <button className="btn primary" style={{ background: '#25D366', borderColor: '#25D366' }} onClick={() => shareOnWhatsApp(`/crm/quotations/${done.id}/share`, toast)}><WaIcon size={14} />Send on WhatsApp</button></>}>
     <div className="kv"><span>Total cost</span><b>{inr(done.total)}</b></div><div className="kv"><span>Valid till</span><b>{fmtDate(done.valid_until)}</b></div>
     <div className="small muted mt">The WhatsApp link opens the PDF without login and stops working after the validity date.</div></Modal>;
   return <Modal title="New quotation" onClose={onClose} footer={<button className="btn primary" disabled={!f.unit_id || !f.customer_name} onClick={save}><I.FileText size={14} />Make quotation</button>}>
@@ -52,7 +53,7 @@ export function QuotationsPage() {
     <div className="card"><div className="card-b"><div className="tbl-wrap"><table className="tbl"><thead><tr><th>No.</th><th>Customer</th><th>Unit</th><th>Total</th><th>Valid till</th><th>By</th><th /></tr></thead><tbody>
       {(l.data ?? []).map(q => { const expired = String(q.valid_until).slice(0, 10) < today(); return <tr key={q.id}><td><b>{q.quote_no}</b><div className="small muted">{fmtDate(q.created_at)}</div></td><td>{q.customer_name}<div className="small muted">{q.phone ?? ''}</div></td>
         <td>{`${q.project} · ${q.unit}`}</td><td><b>{inr(q.total)}</b>{q.discount > 0 && <div className="small muted">{`discount ${inr(q.discount)}`}</div>}</td><td>{expired ? <Badge c="b-gray">{`Expired ${fmtDate(q.valid_until)}`}</Badge> : fmtDate(q.valid_until)}</td><td className="small">{q.created_by_email}</td>
-        <td style={{ whiteSpace: 'nowrap' }}><button className="btn sm" onClick={() => download(`/crm/quotations/${q.id}.pdf`, `${q.quote_no}.pdf`)}><I.Download size={13} /></button>{!expired && <button className="btn sm" style={{ background: '#25D366', color: '#fff', borderColor: '#25D366' }} onClick={() => shareOnWhatsApp(`/crm/quotations/${q.id}/share`, toast)}><I.MessageCircle size={13} /></button>}</td></tr>; })}
+        <td style={{ whiteSpace: 'nowrap' }}><button className="btn sm" onClick={() => download(`/crm/quotations/${q.id}.pdf`, `${q.quote_no}.pdf`)}><I.Download size={13} /></button>{!expired && <button className="btn sm" style={{ background: '#25D366', color: '#fff', borderColor: '#25D366' }} onClick={() => shareOnWhatsApp(`/crm/quotations/${q.id}/share`, toast)}><WaIcon size={13} /></button>}</td></tr>; })}
       {l.data && !l.data.length && <tr><td colSpan={7} className="muted">No quotations yet.</td></tr>}
     </tbody></table></div></div></div>
     {neu && <QuotationModal onClose={() => setNeu(false)} onDone={l.reload} />}

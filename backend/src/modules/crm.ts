@@ -291,11 +291,11 @@ export class CrmController {
     return { phone: wa, first_name: String(l.name ?? '').split(' ')[0] || 'Sir', agent: me?.n ?? 'Shree Deshik Infra', lead_project_id: l.project_id, projects: await waShare(this.db, req) };
   }
   /** WhatsApp kit for one lead: greeting with his name + the project's brochure / plan / location links, ready to tick and send. */
-  @Perm('crm.leads.own', 'crm.leads.all') @Get('crm/leads/:id/wa-kit') async waKit(@Param('id') id: string, @User() u: AuthUser, @Req() req: any) {
-    const l = await this.lead(u, idParam(id)); const k = await waItems(this.db, l.project_id, req);
+  @Perm('crm.leads.own', 'crm.leads.all') @Get('crm/leads/:id/wa-kit') async waKit(@Param('id') id: string, @User() u: AuthUser, @Req() req: any, @Query('lang') lang?: string) {
+    const l = await this.lead(u, idParam(id)); const k = await waItems(this.db, l.project_id, req, ['en', 'hi'].includes(String(lang)) ? String(lang) : undefined);
     const p = l.project_id ? await this.db.one('SELECT name FROM projects WHERE id=$1', [l.project_id]) : null;
     const me = await this.db.one(`SELECT ${NAME_SQL('')} n FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [u.userId]);
-    const fill = (t: string) => t.replace(/\{name\}/g, String(l.name ?? '').split(' ')[0] || 'Sir').replace(/\{project\}/g, p?.name ?? 'hamare project').replace(/\{agent\}/g, me?.n ?? 'Shree Deshik Infra').replace(/\{company\}/g, 'Shree Deshik Infra');
+    const fill = (t: string) => t.replace(/\{name\}/g, String(l.name ?? '').split(' ')[0] || 'Sir').replace(/\{project\}/g, p?.name ?? (lang === 'hi' ? 'हमारे प्रोजेक्ट' : lang === 'en' ? 'our project' : 'hamare project')).replace(/\{agent\}/g, me?.n ?? 'Shree Deshik Infra').replace(/\{company\}/g, 'Shree Deshik Infra');
     const wa = String(l.details?.whatsapp ?? '').replace(/\D/g, '').slice(-10) || String(l.phone ?? '');
     return { phone: wa, message: fill(k.message), items: k.items };
   }

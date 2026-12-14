@@ -1,6 +1,7 @@
 'use client';
 /** Old ideas batch B: overtime approval (#16), incentives & bonus (#18), WhatsApp payslips + PF / ESI / PT / TDS (#10, #22), F&F statement (#20). */
 import { useState } from 'react';
+import { WaIcon } from '@/components/CallBtns';
 import * as I from 'lucide-react';
 import { Badge, ErrorBox, Modal, PageHead, Stat, Tabs, useLoad, useToast } from '@/components/ui';
 import { download, fmtDate, fmtDT, get, hm, inr, post, put, thisPeriod } from '@/lib/api';
@@ -179,7 +180,7 @@ function WaShare({ run }: { run: number }) {
       <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Employee</th><th>Mobile</th><th>Status</th><th /></tr></thead><tbody>
         {d.rows.map((r: any) => <tr key={r.item_id}><td><b>{r.name}</b> <span className="small muted">{r.employee_code}</span></td><td>{r.phone ?? <span className="muted">no mobile</span>}</td>
           <td>{r.wa_sent_at ? <><Badge c="b-green">Sent</Badge><div className="small muted">{`${fmtDT(r.wa_sent_at)} · ${r.sent_by ?? ''}`}</div></> : <Badge c="b-yellow">Not sent</Badge>}</td>
-          <td style={{ whiteSpace: 'nowrap' }}>{phone(r.phone).length === 10 && <button className="btn sm" style={{ background: '#25D366', color: '#fff', borderColor: '#25D366' }} onClick={() => send(r)}><I.MessageCircle size={13} />{r.wa_sent_at ? 'Send again' : 'Send'}</button>}
+          <td style={{ whiteSpace: 'nowrap' }}>{phone(r.phone).length === 10 && <button className="btn sm" style={{ background: '#25D366', color: '#fff', borderColor: '#25D366' }} onClick={() => send(r)}><WaIcon size={13} />{r.wa_sent_at ? 'Send again' : 'Send'}</button>}
             {r.wa_sent_at && <button className="btn sm" onClick={async () => { await post(`/payroll/items/${r.item_id}/whatsapp-sent`, { undo: true }); l.reload(); }}>Mark not sent</button>}</td></tr>)}
       </tbody></table></div></>}
   </div></div>;

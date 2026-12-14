@@ -1,5 +1,6 @@
 'use client';
 import { useMemo, useState } from 'react';
+import { WaIcon } from '@/components/CallBtns';
 import * as I from 'lucide-react';
 import { DataTable } from '@/components/DataTable';
 import { Badge, ErrorBox, Modal, PageHead, Stat, Tabs, useLoad, useToast } from '@/components/ui';
@@ -25,7 +26,7 @@ export function StatementShare({ bookingId, onClose }: { bookingId: number; onCl
       <div className="grid g2">{[['Sale value', r.summary.net], ['Received', r.summary.received], ['Balance', r.summary.balance], ['Due now', r.summary.overdue]].map(([k, v]) => <div key={k as string} className="kv"><span className="muted">{k}</span><b>{inr(v)}</b></div>)}</div>
       {r.summary.next && <div className="small mt">Next: {r.summary.next.stage} – {inr(r.summary.next.amount)}{r.summary.next.due_date ? ` (${fmtDate(r.summary.next.due_date)})` : ''}</div>}
       <textarea readOnly value={msg} rows={8} className="mt" style={{ width: '100%' }} />
-      <div className="row mt"><a className="btn primary" href={wa(String(r.phone ?? '').replace(/\D/g, '').slice(-10), msg)} target="_blank" rel="noreferrer"><I.MessageCircle size={15} />Send on WhatsApp</a>
+      <div className="row mt"><a className="btn primary" href={wa(String(r.phone ?? '').replace(/\D/g, '').slice(-10), msg)} target="_blank" rel="noreferrer"><WaIcon size={15} />Send on WhatsApp</a>
         <a className="btn" href={`${location.origin}${r.path}`} target="_blank" rel="noreferrer"><I.Eye size={15} />Open PDF</a></div></>}
   </Modal>;
 }
@@ -37,7 +38,7 @@ export function LoginShare({ r, name, onClose }: { r: any; name: string; onClose
     {r.error ? <div className="err">{r.error}</div> : !r.temporary_password ? <div className="note">This person already has a login (mobile <b>{r.login}</b>). Use “Reset password” only if they forgot it.</div> : <>
       <div className="warn">Shown only once. Send it only to <b>{name}</b>'s own WhatsApp – never in a group.</div>
       <div className="grid g2 mt"><div className="card card-in"><div className="small muted">Login (mobile)</div><div className="mono" style={{ fontSize: 20 }}>{r.login}</div></div><div className="card card-in"><div className="small muted">Temporary password</div><div className="mono" style={{ fontSize: 20 }}>{r.temporary_password}</div></div></div>
-      <div className="row mt"><a className="btn primary" href={wa(r.phone ?? r.login, r.whatsapp_text)} target="_blank" rel="noreferrer"><I.MessageCircle size={15} />Send on WhatsApp</a><button className="btn" onClick={() => navigator.clipboard?.writeText(r.whatsapp_text).then(() => toast('Copied'))}><I.Copy size={14} />Copy message</button></div>
+      <div className="row mt"><a className="btn primary" href={wa(r.phone ?? r.login, r.whatsapp_text)} target="_blank" rel="noreferrer"><WaIcon size={15} />Send on WhatsApp</a><button className="btn" onClick={() => navigator.clipboard?.writeText(r.whatsapp_text).then(() => toast('Copied'))}><I.Copy size={14} />Copy message</button></div>
       {r.link && <div className="small mt">Login link: <a href={r.link} target="_blank" rel="noreferrer">{r.link}</a></div>}
       <p className="small muted mt">They open {r.link ? 'the link' : 'the app or sdihrms.com'}, log in with this mobile number and password, and can change the password themselves.</p></>}
   </Modal>;

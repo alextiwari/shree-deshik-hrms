@@ -13,6 +13,7 @@ import { AskClaude } from './AskClaude';
 import { GlobalSearch } from './GlobalSearch';
 import { SALES_MODULES, salesPlace } from '@/lib/sales-nav';
 import { SalesBar } from './SalesBar';
+import { MenuEditor } from './MenuEditor';
 
 type Item = { href: string; label: string; icon: any; perm?: string[]; roles?: string[]; sales?: boolean };
 const OUTSIDE = ['channel_partner', 'customer', 'loan_agent', 'vendor'];
@@ -24,7 +25,7 @@ const NAV: [string, Item[]][] = [
   ['Construction', [{ href: '/construction/', label: 'Construction & cost control', icon: I.HardHat, perm: ['construction.view', 'construction.manage'] }, { href: '/project-register/', label: 'Project register (archive)', icon: I.Archive, perm: ['org.manage', 'construction.view', 'crm.inventory'] }, { href: '/projects/', label: 'Projects', icon: I.Building2, perm: ['org.manage', 'employees.read'] }, { href: '/sites/', label: 'Sites & geofences', icon: I.MapPin, perm: ['org.manage', 'employees.read'] }, { href: '/materials/', label: 'Material stock', icon: I.Boxes, perm: ['materials.read'] }, { href: '/operations/', label: 'Purchase & site ops', icon: I.Truck, perm: ['materials.read', 'purchase.manage', 'tasks.manage'] }, { href: '/assets/', label: 'Asset inventory', icon: I.Laptop, perm: ['assets.manage'] }, { href: '/expiring/', label: 'Ending soon (papers)', icon: I.AlarmClock, perm: ['hr.lifecycle', 'org.manage', 'assets.manage'] }, { href: '/documents/', label: 'Document centre', icon: I.FileStack, perm: ['construction.view', 'org.manage', 'hr.lifecycle'] }]],
   ['Home loans', [{ href: '/loan/', label: 'Loan dashboard', icon: I.Landmark, perm: ['loan.manage', 'loan.work', 'loan.view'] }, { href: '/loan/files/', label: 'Loan files (unit-wise)', icon: I.FolderKanban, perm: ['loan.manage', 'loan.work', 'loan.view'] }, { href: '/loan/reports/', label: 'Agent daily reports', icon: I.ClipboardList, perm: ['loan.manage', 'loan.work', 'loan.view'] }, { href: '/loan/agents/', label: 'Loan agents & commission', icon: I.UserCog, perm: ['loan.manage', 'loan.view'] }]],
   ['My account', [{ href: '/portal/', label: 'My portal', icon: I.Home, roles: ['channel_partner', 'customer'] }, { href: '/loan/my/', label: 'My loan files', icon: I.FolderKanban, roles: ['loan_agent'] }, { href: '/vendor/', label: 'My orders, bills & payments', icon: I.Truck, roles: ['vendor'] }]],
-  ['Administration', [{ href: '/reports/', label: 'Reports & analytics', icon: I.BarChart3, perm: ['reports.read'] }, { href: '/users/', label: 'Users, roles & permissions', icon: I.ShieldCheck, perm: ['roles.manage', 'audit.read'] }, { href: '/permission-center/', label: 'Permission center', icon: I.KeyRound, perm: ['roles.manage', 'audit.read'] }, { href: '/settings/', label: 'System settings', icon: I.Settings, perm: ['settings.manage', 'workflows.manage'] }, { href: '/audit/', label: 'Audit logs', icon: I.ScrollText, perm: ['audit.read'] }, { href: '/errors/', label: 'System errors', icon: I.AlertTriangle, perm: ['settings.manage'] }, { href: '/backups/', label: 'Backups', icon: I.DatabaseBackup, roles: ['super_admin'] }, { href: '/branding/', label: 'Branding & themes', icon: I.Palette, perm: ['branding.manage'] }, { href: '/audio/', label: 'Voice & ringtone studio', icon: I.Music, perm: ['audio.manage'] }]],
+  ['Administration', [{ href: '/reports/', label: 'Reports & analytics', icon: I.BarChart3, perm: ['reports.read'] }, { href: '/users/', label: 'Users, roles & permissions', icon: I.ShieldCheck, perm: ['roles.manage', 'audit.read'] }, { href: '/permission-center/', label: 'Permission center', icon: I.KeyRound, perm: ['roles.manage', 'audit.read'] }, { href: '/settings/', label: 'System settings', icon: I.Settings, perm: ['settings.manage', 'workflows.manage'] }, { href: '/audit/', label: 'Audit logs', icon: I.ScrollText, perm: ['audit.read'] }, { href: '/errors/', label: 'System errors', icon: I.AlertTriangle, perm: ['settings.manage'] }, { href: '/backups/', label: 'Backups', icon: I.DatabaseBackup, roles: ['super_admin'] }, { href: '/app-qr/', label: 'App download QR', icon: I.QrCode, perm: ['settings.manage', 'roles.manage'] }, { href: '/sales-reset/', label: 'Reset sales data', icon: I.Eraser, roles: ['super_admin'] }, { href: '/branding/', label: 'Branding & themes', icon: I.Palette, perm: ['branding.manage'] }, { href: '/audio/', label: 'Voice & ringtone studio', icon: I.Music, perm: ['audio.manage'] }]],
 ];
 
 const ALL_HREFS = NAV.flatMap(([, items]) => items.map(i => i.href.split('?')[0]));
@@ -38,7 +39,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { me, branding, loading, can, logout, mode, setMode } = useApp(); const path = usePathname(); const router = useRouter();
   const [notes, setNotes] = useState<any[]>([]); const [open, setOpen] = useState(false); const [pwOpen, setPwOpen] = useState(false); const [pending, setPending] = useState(0);
   const [collapsed, setCollapsed] = useState(false); const [search, setSearch] = useState(''); const [shut, setShut] = useState<string[]>([]);
-  const [mob, setMob] = useState(false);
+  const [mob, setMob] = useState(false); const [menuEd, setMenuEd] = useState(false);
   useEffect(() => { setSearch(location.search); setMob(false); }, [path]);
   useEffect(() => { try { setShut(JSON.parse(localStorage.getItem('sdi.navshut') ?? '[]')); } catch {} }, []);
   const toggleGroup = (g: string) => { const v = shut.includes(g) ? shut.filter(x => x !== g) : [...shut, g]; setShut(v); try { localStorage.setItem('sdi.navshut', JSON.stringify(v)); } catch {} };
@@ -58,12 +59,13 @@ export function Shell({ children }: { children: ReactNode }) {
   useEffect(() => { if (loading) return; if (!me) { router.replace('/login/'); return; } if (OUTSIDE.includes(me.role)) { const home = me.role === 'loan_agent' ? '/loan/my' : me.role === 'vendor' ? '/vendor' : '/portal'; if (!path.startsWith(home)) router.replace(home + '/'); return; } if (path === '/' && ['founder', 'director'].includes(me.role) && !sessionStorage.getItem('sdi.owner')) { sessionStorage.setItem('sdi.owner', '1'); router.replace('/owner/'); return; } if (!can('visitors.manage', 'meetings.request', 'employees.read', 'attendance.read', 'payroll.run', 'expenses.read_all', 'assets.manage', 'branding.manage', 'roles.manage', 'leave.manage', 'approvals.act')) router.replace('/m/'); }, [me, loading]);
   useEffect(() => { if (!me) return; const f = () => { get('/me/notifications').then(setNotes).catch(() => {}); get('/approvals/inbox').then(x => setPending(x.length)).catch(() => {}); }; f(); const t = setInterval(f, 30000); return () => clearInterval(t); }, [me, path]);
   if (loading || !me) return <div className="empty" style={{ paddingTop: 120 }}>Loading…</div>;
+  const hiddenMenu = new Set<string>((me as any).menu_hidden ?? []);
   const unread = notes.filter(n => !n.is_read).length; const name = me.employee ? `${me.employee.first_name} ${me.employee.last_name ?? ''}` : ((me as any).display_name ?? me.email);
   return <div className={`shell${collapsed && !mob ? ' collapsed' : ''}${mob ? ' mob-open' : ''}`}>
     <div className="nav-backdrop" onClick={() => setMob(false)} />
     <aside className="sidebar">
       <div className="brand"><img src={branding?.logo_url ? apiBase() + branding.logo_url.slice(4) : '/sdi-mark.png'} alt="" onError={e => ((e.target as HTMLImageElement).src = '/sdi-mark.png')} /><div><b>{(branding?.company_name ?? 'SHREE DESHIK INFRA').toUpperCase()}</b><small>{branding?.tagline ?? 'YOUR FUTURE, OUR FOUNDATION'}</small></div></div>
-      <nav className="nav">{NAV.map(([g, items]) => { const vis = items.filter(i => (i.roles ? i.roles.includes(me.role) : !OUTSIDE.includes(me.role)) && (!i.perm || can(...i.perm))); if (!vis.length) return null;
+      <nav className="nav">{NAV.map(([g, items]) => { const vis = items.filter(i => (i.roles ? i.roles.includes(me.role) : !OUTSIDE.includes(me.role)) && (!i.perm || can(...i.perm)) && !hiddenMenu.has(i.href)); if (!vis.length) return null;
         const here = salesPlace(path, search);
         const isAct = (i: Item) => i.sales && path.startsWith('/crm') ? here?.l.href === i.href : i.href === '/' ? path === '/' : path.startsWith(i.href) && !ALL_HREFS.some(h => h.length > i.href.length && h.startsWith(i.href) && path.startsWith(h)) && !here;
         const hasAct = vis.some(isAct); const open = collapsed || hasAct || !shut.includes(g); const GI = GROUP_ICON[g] ?? I.Circle;
@@ -71,6 +73,7 @@ export function Shell({ children }: { children: ReactNode }) {
           {open && vis.map(i => { const Ico = i.icon; const act = isAct(i);
           return <Link key={i.href} href={i.href} title={i.label} className={act ? 'active' : ''}><i className="ni"><Ico size={17} strokeWidth={1.9} /></i><span className="lbl">{i.label}</span>{i.href === '/approvals/' && pending > 0 && <span className="count">{pending}</span>}</Link>; })}</div>; })}
         {!OUTSIDE.includes(me.role) && <div className="nav-sec"><div className="nav-group"><I.Smartphone size={15} strokeWidth={2.2} /><span className="lbl">Employee</span></div><Link href="/m/" title="Employee app (preview)"><i className="ni"><I.Smartphone size={17} strokeWidth={1.9} /></i><span className="lbl">Employee app (preview)</span></Link></div>}
+        {!OUTSIDE.includes(me.role) && <button type="button" className="nav-custom" onClick={() => setMenuEd(true)} title="Customize menu"><I.SlidersHorizontal size={15} /><span className="lbl">Customize menu</span></button>}
         {ver && <div className="nav-group lbl" style={{ textTransform: 'none', opacity: .7, marginTop: 14 }}>Website {/^\d/.test(ver) ? `v${ver}` : ver}</div>}
       </nav>
     </aside>
@@ -96,6 +99,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {me?.employee && <LeaveNewsWatcher />}
       {!OUTSIDE.includes(me.role) && <Shree />}
     </div>
+    {menuEd && <MenuEditor groups={NAV.filter(([g]) => g !== 'My account').map(([g, items]) => [g, items.filter(i => !i.roles || i.roles.includes(me.role)).map(i => ({ href: i.href, label: i.label, icon: i.icon }))] as [string, any[]]).filter(([, it]) => it.length)} onClose={() => setMenuEd(false)} />}
     {(me.must_change_password || pwOpen) && <ChangePassword onDone={me.must_change_password ? undefined : () => setPwOpen(false)} forced={me.must_change_password} />}
   </div>;
 }

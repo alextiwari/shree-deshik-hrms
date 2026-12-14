@@ -2,6 +2,7 @@
 // Post-sales → Collections: project-wise money on top (received, late, due in the next 30 days, later), a filter box to
 // pick any number of projects, and the customer-wise list below – receive a payment and make the receipt from the same row.
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { WaIcon } from '@/components/CallBtns';
 import * as I from 'lucide-react';
 import { ErrorBox, Modal, PageHead, Tabs, useLoad, useToast } from './ui';
 import { post, inr, fmtDate } from '@/lib/api';
@@ -83,7 +84,7 @@ export function CrmCollections() {
         <h2 style={{ marginBottom: 4 }}>{inr(done.rc.amount)}</h2><div className="muted">{done.b.buyer_name} · {done.b.project} {done.b.unit}</div><div className="mt"><b>Receipt {done.rc.receipt_no}</b> · {fmtDate(done.rc.paid_on)} · {done.rc.mode}</div></div>
       <div className="row mt" style={{ gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
         <a className="btn primary" href={`/crm/letter/?kind=receipt&id=${done.b.id}&receipt=${done.rc.id}`} target="_blank" rel="noreferrer"><I.FileText size={15} />Open receipt (PDF)</a>
-        {p10(done.b.phone).length === 10 && <a className="btn" style={{ background: '#25D366', color: '#fff', borderColor: '#25D366' }} target="_blank" rel="noreferrer" href={`https://wa.me/91${p10(done.b.phone)}?text=${encodeURIComponent(`Namaste ${String(done.b.buyer_name).split(' ')[0]} ji, ₹${Number(done.rc.amount).toLocaleString('en-IN')} received with thanks for ${done.b.project} ${done.b.unit}. Receipt no. ${done.rc.receipt_no} – Shree Deshik Infra`)}`}><I.MessageCircle size={15} />Send on WhatsApp</a>}
+        {p10(done.b.phone).length === 10 && <a className="btn" style={{ background: '#25D366', color: '#fff', borderColor: '#25D366' }} target="_blank" rel="noreferrer" href={`https://wa.me/91${p10(done.b.phone)}?text=${encodeURIComponent(`Namaste ${String(done.b.buyer_name).split(' ')[0]} ji, ₹${Number(done.rc.amount).toLocaleString('en-IN')} received with thanks for ${done.b.project} ${done.b.unit}. Receipt no. ${done.rc.receipt_no} – Shree Deshik Infra`)}`}><WaIcon size={15} />Send on WhatsApp</a>}
       </div>
     </Modal>}
     {openId && <BookingModal id={openId} onClose={() => setOpenId(null)} onChanged={D.reload} />}

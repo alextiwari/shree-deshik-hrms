@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { WaIcon } from '@/components/CallBtns';
 import * as I from 'lucide-react';
 import { AdminPage } from '@/components/AdminPage';
 import { DataTable } from '@/components/DataTable';
@@ -35,7 +36,7 @@ function Team() {
         { key: 'status', label: 'आज', render: r => <Badge s={r.punch_in_at && !r.punch_out_at ? 'working' : r.status} /> }, { key: 'punch_in_at', label: 'In', render: r => <span style={{ color: r.late_minutes > 0 ? 'var(--c-warning)' : undefined }}>{fmtTime(r.punch_in_at)}{r.late_minutes > 0 ? ` (${r.late_minutes}m late)` : ''}</span> },
         { key: 'punch_out_at', label: 'Out', render: r => fmtTime(r.punch_out_at) }, { key: 'worked_minutes', label: 'काम', render: r => hm(r.worked_minutes) }, { key: 'in_within_geofence', label: 'Site', render: r => r.in_within_geofence === false ? <Badge c="b-red">बाहर</Badge> : r.in_within_geofence ? '✓' : '' },
         { key: 'open_tasks', label: 'Tasks', render: r => <span>{r.open_tasks}{r.overdue_tasks ? <b style={{ color: 'var(--c-danger)' }}> ({r.overdue_tasks} late)</b> : ''}</span> }, { key: 'work_logs_today', label: 'Work log', render: r => r.work_logs_today ? '✓' : '—' },
-        { key: 'x', label: '', sort: false, render: r => <div className="row" style={{ gap: 4 }}>{r.phone && <a className="btn sm ghost" href={`tel:${r.phone}`} title="Call"><I.Phone size={13} /></a>}{r.phone && <a className="btn sm ghost" target="_blank" rel="noreferrer" href={`https://wa.me/91${String(r.phone).replace(/\D/g, '').slice(-10)}`} title="WhatsApp"><I.MessageCircle size={13} /></a>}
+        { key: 'x', label: '', sort: false, render: r => <div className="row" style={{ gap: 4 }}>{r.phone && <a className="btn sm ghost" href={`tel:${r.phone}`} title="Call"><I.Phone size={13} /></a>}{r.phone && <a className="btn sm ghost" target="_blank" rel="noreferrer" href={`https://wa.me/91${String(r.phone).replace(/\D/g, '').slice(-10)}`} title="WhatsApp"><WaIcon size={13} /></a>}
           {can('attendance.manage') && !r.punch_in_at && <button className="btn sm" onClick={() => setMark(r)}>हाज़िरी लगाएँ</button>}</div> }]} /></div></>}
     {tab === 'reports' && <div className="card"><DataTable rows={reps.data} loading={reps.loading} exportName="site-daily-reports" empty="अभी कोई site report नहीं। Supervisor app से भेजेंगे।" cols={[{ key: 'report_date', label: 'Date', render: r => fmtDate(r.report_date) }, { key: 'site', label: 'Site', render: r => <b>{r.site}</b> },
       { key: 'work_done', label: 'काम', render: r => <div>{r.work_stopped ? <Badge c="b-red">⛔ काम बंद – {r.stop_reason}</Badge> : null}<div style={{ whiteSpace: 'pre-wrap' }}>{r.work_done}</div>{r.issues && <div className="small" style={{ color: 'var(--c-danger)' }}>समस्या: {r.issues}</div>}{r.tomorrow_plan && <div className="small muted">कल: {r.tomorrow_plan}</div>}

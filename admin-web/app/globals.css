@@ -634,3 +634,32 @@ h1 { font-weight: 800; letter-spacing: -0.02em; } h2, h3 { font-weight: 700; }
 @media (max-width: 860px) { .pcs { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; } .pc { min-width: 80%; scroll-snap-align: start; } }
 .nav a.active { background: var(--c-primary); }
 .tbl td.num { white-space: nowrap; }
+/* customize menu, app QR, reset */
+.nav-custom { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 14px; padding: 9px 10px; border-radius: 9px; border: 1px dashed rgba(255,255,255,.18); background: none; color: var(--c-sidebar-text); opacity: .75; cursor: pointer; font-size: 13px; }
+.nav-custom:hover { opacity: 1; background: rgba(255,255,255,.05); }
+.shell.collapsed .nav-custom { justify-content: center; } .shell.collapsed .nav-custom .lbl { display: none; }
+.menu-ed { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; max-height: 58vh; overflow-y: auto; padding: 2px; }
+.menu-ed-g { border: 1px solid var(--c-border); border-radius: 12px; padding: 8px; }
+.menu-ed-h { display: flex; align-items: center; gap: 8px; padding: 6px; border-bottom: 1px solid var(--c-border); margin-bottom: 4px; } .menu-ed-h .small { margin-left: auto; }
+.menu-ed-i { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 8px; font-size: 13px; cursor: pointer; } .menu-ed-i:hover { background: var(--c-surface-alt); } .menu-ed-i svg { color: var(--c-text-muted); }
+.qr-wrap { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.qr-card { padding: 22px; display: flex; flex-direction: column; gap: 14px; align-items: stretch; }
+.qr-brand { display: flex; align-items: center; gap: 10px; } .qr-brand img { width: 40px; height: 40px; border-radius: 10px; } .qr-brand b { display: block; } .qr-brand small { color: var(--c-text-muted); } .qr-brand .badge { margin-left: auto; }
+.qr-img { width: 100%; max-width: 340px; margin: 0 auto; border-radius: 14px; border: 1px solid var(--c-border); background: #fff; padding: 10px; }
+.qr-steps { padding-left: 20px; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.chk-row { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border: 1px solid var(--c-border); border-radius: 10px; margin-bottom: 8px; cursor: pointer; } .chk-row span { display: flex; flex-direction: column; } .chk-row input { margin-top: 3px; }
+@media (max-width: 860px) { .qr-wrap { grid-template-columns: 1fr; } }
+/* WhatsApp send */
+.wa-btn { background: #25D366 !important; color: #fff !important; border-color: #25D366 !important; }
+.wa-send { max-width: 620px; }
+.wa-send-h { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--c-border); }
+.wa-send-h b { display: block; font-size: 16px; } .wa-send-h small { color: var(--c-text-muted); }
+.wa-send-ic { width: 40px; height: 40px; border-radius: 12px; background: #25D366; color: #fff; display: grid; place-items: center; flex: none; }
+.seg2 { margin-left: auto; display: inline-flex; border: 1px solid var(--c-border); border-radius: 10px; overflow: hidden; }
+.seg2 button { border: 0; background: none; padding: 7px 12px; font-weight: 600; cursor: pointer; font-size: 13px; }
+.seg2 button.on { background: var(--c-primary); color: var(--c-primary-text); }
+.wa-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin: 12px 0; }
+.wa-item { display: flex; align-items: center; gap: 8px; border: 1px solid var(--c-border); border-radius: 10px; padding: 10px; cursor: pointer; font-weight: 600; font-size: 13.5px; }
+.wa-item span { display: flex; align-items: center; gap: 6px; } .wa-item small { margin-left: auto; color: var(--c-text-muted); font-weight: 500; }
+.wa-item.on { border-color: #25D366; background: color-mix(in srgb, #25D366 8%, var(--c-surface)); }
+.wa-preview { white-space: pre-wrap; background: color-mix(in srgb, #25D366 7%, var(--c-surface-alt)); border: 1px solid var(--c-border); border-radius: 12px 12px 12px 2px; padding: 12px; font-size: 13.5px; max-height: 220px; overflow-y: auto; word-break: break-word; }

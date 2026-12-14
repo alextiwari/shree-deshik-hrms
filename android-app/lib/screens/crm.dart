@@ -31,8 +31,8 @@ String crs(dynamic v) { final x = num.tryParse('${v ?? 0}') ?? 0; if (x >= 10000
 String dts(dynamic d) => d == null ? '—' : DateFormat('d MMM, hh:mm a').format(DateTime.parse('$d').toLocal());
 Future<void> callNo(String p) async { try { await launchUrl(Uri.parse('tel:+91$p')); } catch (_) {} }
 /// WhatsApp-style mark (round chat bubble with a phone inside) – Flutter has no built-in WhatsApp icon.
-Widget waIcon({double size = 22, Color color = Colors.white}) => SizedBox(width: size, height: size, child: Stack(alignment: Alignment.center, children: [
-  Transform.flip(flipX: true, child: Icon(Icons.mode_comment_outlined, size: size, color: color)), Padding(padding: EdgeInsets.only(bottom: size * .1), child: Icon(Icons.call, size: size * .42, color: color))]));
+/// WhatsApp's own logo (assets/whatsapp.png, tinted), so people recognise it at once.
+Widget waIcon({double size = 22, Color color = Colors.white}) => Image.asset('assets/whatsapp.png', width: size, height: size, color: color, colorBlendMode: BlendMode.srcIn, filterQuality: FilterQuality.medium);
 Future<void> waNo(String p, [String text = '']) async { try { await launchUrl(Uri.parse('https://wa.me/${p.isEmpty ? '' : '91$p'}${text.isEmpty ? '' : '?text=${Uri.encodeComponent(text)}'}'), mode: LaunchMode.externalApplication); } catch (_) {} }
 Future<T?> open<T>(BuildContext c, Widget w) => Navigator.push<T>(c, MaterialPageRoute(builder: (_) => w));
 const _budgets = {1000000: '10 Lacs', 2000000: '20 Lacs', 3000000: '30 Lacs', 4000000: '40 Lacs', 5000000: '50 Lacs', 7500000: '75 Lacs', 10000000: '1 Cr+'};

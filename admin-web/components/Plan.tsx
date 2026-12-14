@@ -2,6 +2,7 @@
 /* Projects 3D: clickable site plan (2D on the real layout image, 3D generated from it) or building view, plus the setup wizard
    that reads a brochure / layout PDF in the browser (pdf.js) and lets the manager check every unit before it goes live. */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { WaIcon } from '@/components/CallBtns';
 import * as I from 'lucide-react';
 import { ErrorBox, Modal, PageHead, useLoad, useToast } from '@/components/ui';
 import { get, put, patch, post, upload, inr, apiBase } from '@/lib/api';
@@ -101,7 +102,7 @@ export function ProjectsPlan() {
           <div className="row wrap mt" style={{ gap: 6 }}>{s.status === 'available' && <button className="btn sm" onClick={() => act({ status: 'hold', hold_hours: 48 }, 'On hold for 48 hours')}>Hold 48 h</button>}
             {['available', 'hold'].includes(s.status) && m?.me?.bookings && <button className="btn sm primary" onClick={() => setBook({ ...s, project_id: cur })}>Book now</button>}
             {s.status === 'hold' && <button className="btn sm" onClick={() => act({ status: 'available' }, 'Released')}>Release</button>}
-            <a className="btn sm" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(`${p.name} – ${s.label}${s.config ? ' · ' + s.config : ''}${s.saleable_sqft || s.area_sqft ? ' · ' + (s.saleable_sqft || s.area_sqft) + ' sq ft' : ''}${s.rate ? ' · ' + cr(s.rate) : ''}`)}`}><I.MessageCircle size={13} />Share</a></div></>}</div>
+            <a className="btn sm" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(`${p.name} – ${s.label}${s.config ? ' · ' + s.config : ''}${s.saleable_sqft || s.area_sqft ? ' · ' + (s.saleable_sqft || s.area_sqft) + ' sq ft' : ''}${s.rate ? ' · ' + cr(s.rate) : ''}`)}`}><WaIcon size={13} />Share</a></div></>}</div>
         <div className="card pl-info">{(logo || cover) && <div className="row" style={{ gap: 10, marginBottom: 8 }}>{logo && <img src={logo} alt="" style={{ height: 44, maxWidth: 140, objectFit: 'contain' }} />}{cover && <img src={cover} alt="" style={{ height: 64, borderRadius: 10, objectFit: 'cover', flex: 1, minWidth: 0 }} />}</div>}
           <b>{p.name}</b><div className="muted small">{[info.type, p.location].filter(Boolean).join(' · ')}</div>
           <div className="pl-kv" style={{ gridTemplateColumns: '1fr', marginTop: 8 }}>{[['Address', info.address], ['Developer', info.developer], ['Architect', info.architect], ['RERA', info.rera], ['Roads', info.roads], ['Note', info.notes], ['Booking contact', info.contacts]].filter(x => x[1]).map(([k, v]: any) => <span key={k}>{k}<b>{v}</b></span>)}</div>

@@ -97,9 +97,9 @@ export class AuthController {
 
   @Get('auth/me') async me(@User() u: AuthUser) {
     const emp = u.employeeId ? await this.db.one(`SELECT e.id, e.employee_code, e.first_name, e.last_name, e.photo_file_id, e.gps_consent_at, e.gps_consent_revoked_at, d.name department, g.name designation, s.name site FROM employees e LEFT JOIN departments d ON d.id=e.department_id LEFT JOIN designations g ON g.id=e.designation_id LEFT JOIN sites s ON s.id=e.site_id WHERE e.id=$1`, [u.employeeId]) : null;
-    const row = await this.db.one(`SELECT must_change_password, nickname, login_phone, COALESCE((SELECT COALESCE(p.contact_person, p.name) FROM crm_partners p WHERE p.id=users.crm_partner_id),
+    const row = await this.db.one(`SELECT must_change_password, nickname, login_phone, menu_hidden, COALESCE((SELECT COALESCE(p.contact_person, p.name) FROM crm_partners p WHERE p.id=users.crm_partner_id),
       (SELECT b.buyer_name FROM crm_bookings b WHERE b.phone=users.login_phone AND users.login_phone IS NOT NULL ORDER BY b.id DESC LIMIT 1)) outside_name FROM users WHERE id=$1`, [u.userId]);
-    return { user_id: u.userId, email: u.email, role: u.role, extra_roles: u.extraRoles ?? [], permissions: u.permissions, employee: emp, must_change_password: row.must_change_password, nickname: row.nickname, login_phone: row.login_phone, display_name: emp ? `${emp.first_name} ${emp.last_name ?? ''}`.trim() : (row.outside_name ?? row.login_phone ?? u.email) };
+    return { user_id: u.userId, email: u.email, role: u.role, extra_roles: u.extraRoles ?? [], permissions: u.permissions, employee: emp, must_change_password: row.must_change_password, menu_hidden: row.menu_hidden ?? [], nickname: row.nickname, login_phone: row.login_phone, display_name: emp ? `${emp.first_name} ${emp.last_name ?? ''}`.trim() : (row.outside_name ?? row.login_phone ?? u.email) };
   }
 
   @Post('auth/change-password') async change(@Body() b: any, @User() u: AuthUser) {

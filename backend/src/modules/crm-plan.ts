@@ -168,26 +168,34 @@ export const WA_KEY = 'crm_wa_kit';
 export const WA_DEFAULT = 'Namaste {name} ji 🙏\nMain {agent}, Shree Deshik Infra se. Aapne {project} ke baare mein poocha tha – details neeche hain:';
 /** Permanent link for a project file (brochure, layout, photo, price list) that a customer can open without logging in. */
 export function shareToken(fileId: string) { return fileId + '.' + crypto.createHmac('sha256', config.jwtSecret).update('wa-share:' + fileId).digest('base64url').slice(0, 22); }
+/** Short form of the same link (~50 characters instead of ~95), so WhatsApp messages stay neat. */
+export function shortToken(fileId: string) { return fileId.replace(/-/g, '').slice(0, 12) + crypto.createHmac('sha256', config.jwtSecret).update('wa-short:' + fileId).digest('base64url').slice(0, 8); }
+export const WA_EN = 'Namaste {name} ji 🙏\nI am {agent} from Shree Deshik Infra. You asked about {project} – the details are below:';
+export const WA_HI = 'नमस्ते {name} जी 🙏\nमैं {agent}, श्री देशिक इन्फ्रा से। आपने {project} के बारे में पूछा था – जानकारी नीचे है:';
+const WA_LBL: Record<string, string> = { Brochure: 'ब्रोशर', 'Layout plan': 'लेआउट प्लान', Photo: 'फ़ोटो', Location: 'लोकेशन', 'Project photo': 'प्रोजेक्ट फ़ोटो', Note: 'नोट' };
 export function shareBase(req: any) { return config.publicBaseUrl || (req ? `${req.protocol}://${req.get?.('host') ?? req.headers?.host}` : ''); }
-type Kit = { message?: string; projects?: Record<string, { message?: string; brochure?: boolean; plan?: boolean; cover?: boolean; location?: boolean; links?: { label: string; url: string }[]; files?: { label: string; file_id: string }[]; note?: string }> };
+type Kit = { message?: string; message_en?: string; message_hi?: string; projects?: Record<string, { message?: string; brochure?: boolean; plan?: boolean; cover?: boolean; location?: boolean; links?: { label: string; url: string }[]; files?: { label: string; file_id: string }[]; note?: string }> };
 export async function waKit(db: Db): Promise<Kit> { return (await db.one(`SELECT value FROM system_settings WHERE key=$1`, [WA_KEY]))?.value ?? {}; }
 /** Ready-to-send pieces for one project. */
-export async function waItems(db: Db, projectId: number | null, req: any) {
-  const kit = await waKit(db); const base = shareBase(req) + '/api/public/crm/f/';
-  if (!projectId) return { message: kit.message || WA_DEFAULT, items: [] as any[] };
+export async function waItems(db: Db, projectId: number | null, req: any, lang?: string) {
+  const kit = await waKit(db); const base = shareBase(req) + '/api/public/f/'; const shareToken = shortToken;
+  const hi = lang === 'hi'; const T = (l: string) => hi ? (WA_LBL[l] ?? l) : l;
+  const baseMsg = lang === 'hi' ? (kit.message_hi || WA_HI) : lang === 'en' ? (kit.message_en || WA_EN) : (kit.message || WA_DEFAULT);
+  if (!projectId) return { message: baseMsg, items: [] as any[] };
   const p = await db.one(`SELECT id, name, location, brochure_file_id, plan_file_id, cover_file_id, sale_info FROM projects WHERE id=$1`, [projectId]);
-  if (!p) return { message: kit.message || WA_DEFAULT, items: [] };
+  if (!p) return { message: baseMsg, items: [] };
   const c = kit.projects?.[String(p.id)] ?? { brochure: true, plan: true, cover: false, location: true };
-  const items: { key: string; label: string; text: string; checked: boolean }[] = [];
-  if (c.brochure !== false && p.brochure_file_id) items.push({ key: 'brochure', label: 'Brochure', text: `📄 Brochure: ${base}${shareToken(p.brochure_file_id)}`, checked: true });
-  if (c.plan !== false && p.plan_file_id) items.push({ key: 'plan', label: 'Layout plan', text: `🗺 Layout plan: ${base}${shareToken(p.plan_file_id)}`, checked: false });
-  if (c.cover && p.cover_file_id) items.push({ key: 'cover', label: 'Project photo', text: `🏡 Photo: ${base}${shareToken(p.cover_file_id)}`, checked: false });
-  for (const [i, f] of (c.files ?? []).entries()) items.push({ key: 'f' + i, label: f.label, text: `📎 ${f.label}: ${base}${shareToken(f.file_id)}`, checked: false });
+  const items: { key: string; label: string; text: string; checked: boolean; file_id?: string; url?: string }[] = [];
+  if (c.brochure !== false && p.brochure_file_id) items.push({ key: 'brochure', label: 'Brochure', file_id: p.brochure_file_id, text: `📄 ${T('Brochure')}: ${base}${shareToken(p.brochure_file_id)}`, checked: true });
+  if (c.plan !== false && p.plan_file_id) items.push({ key: 'plan', label: 'Layout plan', file_id: p.plan_file_id, text: `🗺 ${T('Layout plan')}: ${base}${shareToken(p.plan_file_id)}`, checked: false });
+  if (c.cover && p.cover_file_id) items.push({ key: 'cover', label: 'Project photo', file_id: p.cover_file_id, text: `🏡 ${T('Photo')}: ${base}${shareToken(p.cover_file_id)}`, checked: false });
+  for (const [i, f] of (c.files ?? []).entries()) items.push({ key: 'f' + i, label: f.label, file_id: f.file_id, text: `📎 ${f.label}: ${base}${shareToken(f.file_id)}`, checked: false });
   const addr = p.sale_info?.address || p.location;
-  if (c.location !== false && addr) items.push({ key: 'location', label: 'Location', text: `📍 Location: ${/^https?:\/\//.test(p.location ?? '') ? p.location : 'https://maps.google.com/?q=' + encodeURIComponent(addr)}`, checked: true });
+  if (c.location !== false && addr) items.push({ key: 'location', label: 'Location', text: `📍 ${T('Location')}: ${/^https?:\/\//.test(p.location ?? '') ? p.location : 'https://maps.google.com/?q=' + encodeURIComponent(addr)}`, checked: true });
   for (const [i, l] of (c.links ?? []).entries()) items.push({ key: 'l' + i, label: l.label, text: `🔗 ${l.label}: ${l.url}`, checked: false });
   if (c.note) items.push({ key: 'note', label: 'Note', text: c.note, checked: false });
-  return { message: c.message || kit.message || WA_DEFAULT, items };
+  for (const x of items) if (x.file_id) x.url = base + shortToken(x.file_id); // the file itself (phones can share it as a PDF / photo)
+  return { message: lang ? baseMsg : (c.message || kit.message || WA_DEFAULT), items };
 }
 async function kitFileIds(db: Db) { const k = await waKit(db); return new Set(Object.values(k.projects ?? {}).flatMap(p => (p.files ?? []).map(f => f.file_id))); }
 
@@ -196,10 +204,10 @@ export class WaKitController {
   constructor(private db: Db, private audit: Audit) {}
   @Perm('crm.inventory.manage', 'settings.manage', 'crm.leads.all') @Get('crm/wa-kit') async get() {
     const projects = await this.db.q(`SELECT id, name, location, brochure_file_id, plan_file_id, cover_file_id FROM projects WHERE for_sale ORDER BY name`);
-    return { kit: await waKit(this.db), default_message: WA_DEFAULT, projects };
+    return { kit: await waKit(this.db), default_message: WA_DEFAULT, default_en: WA_EN, default_hi: WA_HI, projects };
   }
   @Perm('crm.inventory.manage', 'settings.manage', 'crm.leads.all') @Put('crm/wa-kit') async put(@Body() b: any, @User() u: AuthUser) {
-    const kit: Kit = { message: typeof b?.message === 'string' ? b.message.slice(0, 1500) : undefined, projects: {} };
+    const kit: Kit = { message: typeof b?.message === 'string' ? b.message.slice(0, 1500) : undefined, message_en: typeof b?.message_en === 'string' && b.message_en.trim() ? b.message_en.slice(0, 1500) : undefined, message_hi: typeof b?.message_hi === 'string' && b.message_hi.trim() ? b.message_hi.slice(0, 1500) : undefined, projects: {} };
     for (const [pid, c] of Object.entries<any>(b?.projects ?? {}).slice(0, 100)) {
       if (!/^\d+$/.test(pid)) continue;
       const links = (Array.isArray(c?.links) ? c.links : []).slice(0, 10).filter((l: any) => typeof l?.url === 'string' && /^https?:\/\/\S+$/i.test(l.url)).map((l: any) => ({ label: String(l.label ?? 'Link').slice(0, 60), url: l.url.slice(0, 400) }));
@@ -215,7 +223,17 @@ export class WaKitController {
   @Public() @Get('public/crm/f/:token') async share(@Param('token') token: string, @Res() res: any) {
     const id = String(token ?? '').split('.')[0];
     const okSig = /^[0-9a-f-]{36}$/i.test(id) && token.length === shareToken(id).length && crypto.timingSafeEqual(Buffer.from(token), Buffer.from(shareToken(id)));
-    const f = okSig ? await this.db.one(`SELECT f.* FROM files f WHERE f.id=$1 AND f.purpose='project'`, [id]) : null;
+    return this.serve(okSig ? await this.db.one(`SELECT f.* FROM files f WHERE f.id=$1 AND f.purpose='project'`, [id]) : null, res);
+  }
+  /** Short link: /api/public/f/<12 hex of the file id + 8 signature characters>. */
+  @Public() @Get('public/f/:t') async shortShare(@Param('t') t: string, @Res() res: any) {
+    const tok = String(t ?? ''); let f: any = null;
+    if (/^[0-9a-f]{12}[\w-]{8}$/i.test(tok)) for (const x of await this.db.q(`SELECT f.* FROM files f WHERE f.purpose='project' AND replace(f.id::text,'-','') LIKE $1 LIMIT 10`, [tok.slice(0, 12).toLowerCase() + '%']))
+      if (shortToken(x.id) === tok) { f = x; break; }
+    return this.serve(f, res);
+  }
+  private async serve(f: any, res: any) {
+    const id = f?.id;
     const used = f && ((await this.db.one(`SELECT 1 FROM projects WHERE $1 IN (brochure_file_id, plan_file_id, cover_file_id, logo_file_id)`, [id])) || (await kitFileIds(this.db)).has(id));
     if (!f || !used) { res.status(404).send('This link is no longer available'); return; }
     const full = path.join(config.storageDir, f.stored_name);
@@ -227,7 +245,7 @@ export class WaKitController {
 
 /** Multi-project WhatsApp share: for every project for sale, the ready text of each part (brochure, location, inventory, details, price & payment, floor plan, photos & videos, virtual tour, RERA & documents). Missing parts are null. */
 export async function waShare(db: Db, req: any) {
-  const kit = await waKit(db); const base = shareBase(req) + '/api/public/crm/f/'; const L = (id: string) => base + shareToken(id);
+  const kit = await waKit(db); const base = shareBase(req) + '/api/public/f/'; const L = (id: string) => base + shortToken(id);
   const inr = (n: number) => n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)} L` : `₹${Math.round(n).toLocaleString('en-IN')}`;
   const ps = await db.q(`SELECT p.id, p.name, p.location, p.crm_type, p.brochure_file_id, p.plan_file_id, p.cover_file_id, p.logo_file_id, p.model_file_id, p.model_meta, p.sale_info,
       count(x.id)::int total, count(x.id) FILTER (WHERE x.status='available')::int available, min(x.rate) FILTER (WHERE x.status='available')::float rate_from,

@@ -1,6 +1,7 @@
 'use client';
 // Home loans: dashboard, unit-wise loan files, file profile (stages, documents, banks, disbursements, daily reports), agents & commission, daily report sheet, agent portal.
 import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { WaIcon } from '@/components/CallBtns';
 import * as I from 'lucide-react';
 import { DataTable } from '@/components/DataTable';
 import { Badge, ErrorBox, Modal, PageHead, Stat, Tabs, useLoad, useToast } from '@/components/ui';
@@ -119,7 +120,7 @@ export function LoanFile({ id, onClose }: { id: number; onClose: () => void }) {
   return <Modal size="xl" title={<span>{f.customer_name} <span className="muted small">· {f.project} {f.unit ?? ''} · file #{f.id}</span></span>} onClose={onClose}>
     <ErrorBox e={err} />
     <div className="row wrap mb" style={{ gap: 8 }}><Badge c={stageColor(f.stage)}>{f.stage_label}</Badge><Badge c="plain">{f.customer_type === 'self_employed' ? 'Self-employed' : 'Salaried'}{f.co_applicant ? ` + co-applicant ${f.co_applicant}` : ''}</Badge>{f.agent && <Badge c="b-navy">Agent: {f.agent}</Badge>}{f.partner && <Badge c="b-blue">Partner: {f.partner}</Badge>}{f.loan_required && <Badge c="b-orange">Loan {cr(f.loan_required)}</Badge>}
-      <a className="btn sm" href={`tel:${f.phone}`}><I.Phone size={13} />{f.phone}</a><a className="btn sm" target="_blank" rel="noreferrer" href={`https://wa.me/91${f.phone}`}><I.MessageCircle size={13} />WhatsApp</a></div>
+      <a className="btn sm" href={`tel:${f.phone}`}><I.Phone size={13} />{f.phone}</a><a className="btn sm" target="_blank" rel="noreferrer" href={`https://wa.me/91${f.phone}`}><WaIcon size={13} />WhatsApp</a></div>
     <Tabs tabs={[['overview', 'Stages'], ['docs', `Documents (${pend} pending)`], ['bank', `Bank & disbursement (${f.apps.length})`], ['reports', `Daily reports (${f.reports.length})`], ['changes', `Approvals${f.changes_pending ? ` (${f.changes_pending})` : ''}`]]} value={tab} onChange={setTab} />
     <div className="mt">{tab === 'overview' && <StagesTab f={f} m={m} reload={F.reload} setErr={setErr} />}{tab === 'docs' && <DocsTab f={f} m={m} reload={F.reload} setErr={setErr} />}{tab === 'bank' && <BankTab f={f} m={m} reload={F.reload} setErr={setErr} />}{tab === 'reports' && <ReportsTab f={f} m={m} reload={F.reload} setErr={setErr} />}{tab === 'changes' && <LoanChanges f={f} reload={F.reload} />}</div>
   </Modal>;

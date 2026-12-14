@@ -1,5 +1,6 @@
 'use client';
 import { ReactNode, useEffect, useState } from 'react';
+import { WaIcon } from '@/components/CallBtns';
 import * as I from 'lucide-react';
 import { DataTable } from '@/components/DataTable';
 import { Badge, ErrorBox, Modal, PageHead, Stat, Tabs, useLoad, useToast } from '@/components/ui';
@@ -12,7 +13,7 @@ import { SampleBtn } from '@/components/Sample';
 import { QuotationModal, shareOnWhatsApp } from '@/components/Quotes';
 import { BookingFormPanel, TemplatePick } from '@/components/BookingForm';
 import { LoginShare, PartnerDetail, PostSales, StagesAndUpdates } from '@/components/Crm2';
-import { CallBtns } from '@/components/CallBtns';
+import { CallBtns, WaSend } from '@/components/CallBtns';
 
 /* ============================================================ helpers */
 export const ST_LABEL: Record<string, string> = { new: 'New', very_interested: 'Very interested', warm: 'Warm', cold: 'Cold', in_followup: 'In follow-up', ready_to_visit: 'Ready to visit', visit_done: 'Visit done', negotiation: 'Negotiation', booked: 'Booked', lost: 'Lost',
@@ -39,7 +40,7 @@ const fieldErr = (e: any, k: string) => !!e?.errors?.some((x: string) => x.start
 
 /* ============================================================ lead detail */
 export function LeadModal({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged?: () => void }) {
-  const meta = useMeta(); const L = useLoad<any>(`/crm/leads/${id}`); const toast = useToast(); const [mode, setMode] = useState<'' | 'fu' | 'call' | 'visit' | 'book'>(''); const [f, setF] = useState<any>({}); const [err, setErr] = useState<any>(null); const [quote, setQuote] = useState(false);
+  const meta = useMeta(); const L = useLoad<any>(`/crm/leads/${id}`); const toast = useToast(); const [mode, setMode] = useState<'' | 'fu' | 'call' | 'visit' | 'book'>(''); const [f, setF] = useState<any>({}); const [err, setErr] = useState<any>(null); const [quote, setQuote] = useState(false); const [waOpen, setWaOpen] = useState(false);
   const l = L.data; const m = meta.data;
   const done = (msg: string) => { toast(msg); setMode(''); setF({}); setErr(null); L.reload(); onChanged?.(); };
   const run = async (fn: () => Promise<any>, msg: string) => { try { await fn(); done(msg); } catch (e) { setErr(e); } };
@@ -47,7 +48,7 @@ export function LeadModal({ id, onClose, onChanged }: { id: number; onClose: () 
   return <Modal size="xl" title={<span className="row" style={{ gap: 10 }}>{l.name} <St s={l.status} /> <Score v={l.score} /></span>} onClose={onClose}>
     <div className="row wrap" style={{ gap: 6, marginBottom: 12 }}>
       <a className="btn sm" href={tel(l.phone)} onClick={() => setMode('call')}><I.Phone size={14} />Call {l.phone}</a>
-      <a className="btn sm" href={wa(l.phone, `Namaste ${l.name.split(' ')[0]} ji, Shree Deshik Infra se${l.project ? ' – ' + l.project : ''}.`)} target="_blank" rel="noreferrer"><I.MessageCircle size={14} />WhatsApp</a>
+      <button className="btn sm wa-btn" onClick={() => setWaOpen(true)}><WaIcon size={14} />WhatsApp · brochure</button>
       <button className="btn sm" onClick={() => { setMode('fu'); setF({ status: l.status === 'new' ? 'in_followup' : l.status, next: localDT() }); }}><I.RotateCw size={14} />Follow-up done</button>
       <button className="btn sm" onClick={() => { setMode('visit'); setF({ status: 'scheduled', at: localDT(), project_id: l.project_id }); }}><I.MapPin size={14} />Site visit</button>
       {l.status !== 'booked' && <button className="btn sm" onClick={() => setQuote(true)}><I.FileSignature size={14} />Quotation</button>}
@@ -83,6 +84,7 @@ export function LeadModal({ id, onClose, onChanged }: { id: number; onClose: () 
         <NoteBox onSave={t => run(() => post(`/crm/leads/${id}/note`, { text: t }), 'Note added')} /></div>
     </div>
     {l.visits?.length > 0 && <div className="card card-in mt"><h3 style={{ marginTop: 0 }}>Site visits</h3>{l.visits.map((v: any) => <div key={v.id} className="kv"><span>{fmtDT(v.visit_at)} · {v.project ?? ''} · {v.by_name}<br /><span className="muted small">{v.remark}</span></span><St s={v.status} /></div>)}</div>}
+    {waOpen && <WaSend leadId={id} name={l.name} onClose={() => setWaOpen(false)} onSent={what => { post(`/crm/leads/${id}/note`, { text: `WhatsApp sent: ${what || 'message'}` }).catch(() => {}); }} />}
   </Modal>;
 }
 function NoteBox({ onSave }: { onSave: (t: string) => void }) { const [t, setT] = useState(''); return <div className="row mt"><input style={{ flex: 1 }} placeholder="Add a note…" value={t} onChange={e => setT(e.target.value)} /><button className="btn sm" disabled={!t.trim()} onClick={() => { onSave(t.trim()); setT(''); }}>Add</button></div>; }
@@ -249,7 +251,7 @@ export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: 
     <CustomerEdit id={id} onSaved={() => { B.reload(); onChanged?.(); }} />
     <PossessionPanel id={id} onChanged={B.reload} />
     <BookingFormPanel id={id} />
-    <div className="row wrap mt" style={{ gap: 6 }}><span className="small muted">Letters (PDF):</span>{[['receipt', 'Last receipt'], ['allotment', 'Allotment letter'], ['demand', 'Demand letter'], ['noc', 'NOC for bank']].map(([k, l]) => <a key={k} className="btn sm" href={`/crm/letter/?kind=${k}&id=${id}`} target="_blank" rel="noreferrer"><I.FileText size={13} />{l}</a>)}<button className="btn sm" style={{ background: '#25D366', color: '#fff', borderColor: '#25D366' }} onClick={() => shareOnWhatsApp(`/crm/bookings/${id}/demand-share`, toast)}><I.MessageCircle size={13} />Demand on WhatsApp</button></div>
+    <div className="row wrap mt" style={{ gap: 6 }}><span className="small muted">Letters (PDF):</span>{[['receipt', 'Last receipt'], ['allotment', 'Allotment letter'], ['demand', 'Demand letter'], ['noc', 'NOC for bank']].map(([k, l]) => <a key={k} className="btn sm" href={`/crm/letter/?kind=${k}&id=${id}`} target="_blank" rel="noreferrer"><I.FileText size={13} />{l}</a>)}<button className="btn sm" style={{ background: '#25D366', color: '#fff', borderColor: '#25D366' }} onClick={() => shareOnWhatsApp(`/crm/bookings/${id}/demand-share`, toast)}><WaIcon size={13} />Demand on WhatsApp</button></div>
     <div className="row mt"><button className="btn" onClick={() => window.print()}><I.Printer size={14} />Print</button>{m?.me.all && b.status === 'active' && <button className="btn right" style={{ color: 'var(--c-danger)' }} onClick={async () => { const why = prompt('Reason for cancelling this booking?'); if (!why) return; try { await post(`/crm/bookings/${id}/cancel`, { reason: why }); toast('Booking cancelled – unit is free again'); onChanged?.(); onClose(); } catch (e) { setErr(e); } }}>Cancel booking</button>}</div>
   </Modal>;
 }

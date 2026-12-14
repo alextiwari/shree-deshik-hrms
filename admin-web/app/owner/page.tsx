@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { WaIcon } from '@/components/CallBtns';
 import { useEffect, useState } from 'react';
 import * as I from 'lucide-react';
 import { AdminPage } from '@/components/AdminPage';
@@ -45,7 +46,7 @@ function Owner() {
       </div></div>
       <div className="card"><div className="card-h"><h3><I.PartyPopper size={16} /> आज के ख़ास दिन</h3></div><div className="card-b">
         {o.celebrations.length === 0 && <div className="empty">आज कोई नहीं</div>}
-        {o.celebrations.map((c: any) => <div key={c.id} className="kv"><span>{c.kind === 'birthday' ? '🎂' : '🎉'} <b>{c.name}</b> {c.kind === 'birthday' ? 'का जन्मदिन' : 'की work anniversary'}</span>{c.phone && <a className="btn sm" target="_blank" rel="noreferrer" href={`https://wa.me/91${String(c.phone).replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(c.kind === 'birthday' ? `${c.name} जी, जन्मदिन की हार्दिक शुभकामनाएँ! 🎂 – Shree Deshik Infra परिवार` : `${c.name} जी, Shree Deshik Infra के साथ एक और साल पूरा होने पर बधाई! 🎉`)}`}><I.MessageCircle size={13} />Wish</a>}</div>)}
+        {o.celebrations.map((c: any) => <div key={c.id} className="kv"><span>{c.kind === 'birthday' ? '🎂' : '🎉'} <b>{c.name}</b> {c.kind === 'birthday' ? 'का जन्मदिन' : 'की work anniversary'}</span>{c.phone && <a className="btn sm" target="_blank" rel="noreferrer" href={`https://wa.me/91${String(c.phone).replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(c.kind === 'birthday' ? `${c.name} जी, जन्मदिन की हार्दिक शुभकामनाएँ! 🎂 – Shree Deshik Infra परिवार` : `${c.name} जी, Shree Deshik Infra के साथ एक और साल पूरा होने पर बधाई! 🎉`)}`}><WaIcon size={13} />Wish</a>}</div>)}
       </div></div>
     </div>
     {o.site_photos.length > 0 && <div className="card mt"><div className="card-h"><h3><I.Camera size={16} /> Sites की ताज़ा photos</h3><Link href="/team/" className="small muted right">Site reports →</Link></div>

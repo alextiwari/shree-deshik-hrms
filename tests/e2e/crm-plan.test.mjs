@@ -85,10 +85,13 @@ test('WhatsApp kit: admin sets brochure/links per project; lead gets message wit
   const br = k.items.find(x => x.key === 'brochure'); assert.ok(br, 'brochure item');
   assert.ok(k.items.some(x => x.text.includes('youtu.be')) && !k.items.some(x => x.text.includes('javascript')));
   const sh = ok(await api('admin', 'GET', `/crm/leads/${l.id}/wa-share`)); const sp = sh.projects.find(x => x.id === S.p); assert.ok(sp, 'project in share list'); assert.equal(sh.lead_project_id, S.p); assert.equal(sh.first_name, 'Kit');
-  assert.match(sp.parts.brochure, /public\/crm\/f\//); assert.match(sp.parts.location, /maps\.google/); assert.ok('rera' in sp.parts && 'tour' in sp.parts);
+  assert.match(sp.parts.brochure, /public\/f\/[0-9a-f]{12}[\w-]{8}$/, 'short link'); assert.match(sp.parts.location, /maps\.google/); assert.ok('rera' in sp.parts && 'tour' in sp.parts);
   const url = br.text.match(/https?:\/\/\S+/)[0]; const tok = url.split('/').pop();
-  const r = await fetch(`${API}/public/crm/f/${tok}`); assert.equal(r.status, 200); assert.match(await r.text(), /%PDF/);
-  assert.equal((await fetch(`${API}/public/crm/f/${tok.slice(0, -2)}xx`)).status, 404, 'forged signature refused');
+  assert.ok(url.length < 70, 'short link'); assert.equal(br.url, url);
+  const r = await fetch(`${API}/public/f/${tok}`); assert.equal(r.status, 200); assert.match(await r.text(), /%PDF/);
+  assert.equal((await fetch(`${API}/public/f/${tok.slice(0, -2)}xx`)).status, 404, 'forged signature refused');
+  const kh = ok(await api('admin', 'GET', `/crm/leads/${l.id}/wa-kit?lang=hi`)); assert.match(kh.message, /नमस्ते Kit जी/); assert.ok(kh.items.find(x => x.key === 'brochure').text.includes('ब्रोशर'));
+  assert.match(ok(await api('admin', 'GET', `/crm/leads/${l.id}/wa-kit?lang=en`)).message, /^Namaste Kit ji/);
   assert.equal((await api('ravi', 'PUT', '/crm/wa-kit', {})).status, 403);
   ok(await api('admin', 'POST', `/crm/leads/${l.id}/call`, { outcome: 'connected', duration_sec: 95, note: 'Wants brochure', next_followup_at: new Date(Date.now() + 864e5).toISOString() }));
 });
