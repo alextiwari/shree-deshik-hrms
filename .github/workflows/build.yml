@@ -52,7 +52,11 @@ jobs:
           def MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'
           def first = { handler -> def m = handler.maven { url MIRROR; name 'centralMirror' }; handler.remove(m); handler.addFirst(m) }
           beforeSettings { s -> first(s.pluginManagement.repositories) }
-          allprojects { first(buildscript.repositories); first(repositories) }
+          settingsEvaluated { s ->
+            if (s.dependencyResolutionManagement.repositoriesMode.get() == RepositoriesMode.PREFER_PROJECT) {
+              s.gradle.allprojects { first(buildscript.repositories); first(repositories) }
+            } else { first(s.dependencyResolutionManagement.repositories) }
+          }
           EOG
       - run: ./tool/setup_android.sh && flutter pub get
         working-directory: android-app
