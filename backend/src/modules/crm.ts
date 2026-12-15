@@ -2,6 +2,7 @@ import { diff, unitHist } from './inventory';
 import { waItems, waShare } from './crm-plan';
 import { applyCharges, costSheet } from './crm-charges';
 import { priceChange } from './crm-lib';
+import { cleanPayments, cleanStages, writeCustomSchedule } from './booking-edit';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Param, Patch, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import ExcelJS from 'exceljs';
@@ -610,7 +611,8 @@ export class CrmController {
   @Perm('crm.bookings') @Post('crm/bookings') async book(@Body() b: any, @User() u: AuthUser) {
     const d = pick(b, { unit_id: { type: 'int', required: true }, lead_id: 'int', buyer_name: { type: 'string', required: true }, phone: { type: 'string', required: true }, email: 'email', price: { type: 'money', min: 1 }, discount: { type: 'money', min: 0 },
       booked_on: 'date', plan: 'string', partner_id: 'int', loan_bank: 'string', loan_amount: { type: 'money', min: 0 },
-      booking_amount: { type: 'money', min: 0 }, mode: { type: 'string', enum: PAY_MODES }, reference: 'string', note: 'text', plan_id: 'int', create_login: 'bool' });
+      booking_amount: { type: 'money', min: 0 }, mode: { type: 'string', enum: PAY_MODES }, reference: 'string', note: 'text', plan_id: 'int', create_login: 'bool', agreement_value: { type: 'money', min: 0 }, buyer_address: 'text' });
+    if (d.agreement_value != null && !fieldRights(u).price && !can(u, 'crm.receipts')) throw new ForbiddenException('You cannot set the agreement value');
     if (phone10(d.phone).length !== 10) throw new BadRequestException('Mobile number must have 10 digits');
     if (d.lead_id) await this.lead(u, d.lead_id);
     const r = await this.db.tx(async c => {
@@ -627,9 +629,15 @@ export class CrmController {
       await c.query(`UPDATE crm_units SET status='booked', hold_until=NULL, hold_by=NULL, updated_at=now() WHERE id=$1`, [x.id]);
       await unitHist(c, [{ unit_id: x.id, project_id: x.project_id, label: x.label, action: 'booked', old: { status: x.status }, new: { status: 'booked', buyer: d.buyer_name }, by: u.userId }]);
       if (d.lead_id) { await c.query(`UPDATE crm_leads SET status='booked', score=99, next_followup_at=NULL, last_activity_at=now() WHERE id=$1`, [d.lead_id]); await this.act(c, d.lead_id, 'booking', `Booked unit ${x.label} – ₹${(price - (d.discount ?? 0)).toLocaleString('en-IN')}`, u, { booking_id: bk.id }); }
-      await buildSchedule(c, { ...bk, plan_id: d.plan_id ?? null, plan: d.plan_id ? null : (d.plan ?? 'Construction linked') }, x.project_id);
+      if (d.agreement_value != null || d.buyer_address) await c.query('UPDATE crm_bookings SET agreement_value=COALESCE($2, agreement_value), buyer_address=COALESCE($3, buyer_address) WHERE id=$1', [bk.id, d.agreement_value ?? null, d.buyer_address ?? null]);
+      if (Array.isArray(b?.custom_stages) && b.custom_stages.length) {   // this client's own payment plan
+        const rows = cleanStages(b.custom_stages, Number(bk.price) - Number(bk.discount));
+        await writeCustomSchedule(c, bk, x.project_id, rows);
+        await c.query('UPDATE crm_bookings SET plan=$2, plan_id=NULL, custom_plan=true WHERE id=$1', [bk.id, String(b?.custom_plan_name ?? '').trim().slice(0, 80) || `Own plan – ${d.buyer_name}`]);
+      } else await buildSchedule(c, { ...bk, plan_id: d.plan_id ?? null, plan: d.plan_id ? null : (d.plan ?? 'Construction linked') }, x.project_id);
       await applyCharges(c, bk.id, Array.isArray(b?.optional_charge_ids) ? b.optional_charge_ids.map(Number).filter(Number.isInteger) : []);
       if (d.booking_amount) await this.addReceipt(c, bk.id, { paid_on: bk.booked_on, amount: d.booking_amount, mode: d.mode ?? 'RTGS', reference: d.reference }, u);
+      for (const p of cleanPayments(b?.payments, (bk.booked_on instanceof Date ? bk.booked_on.toISOString() : String(bk.booked_on)).slice(0, 10))) await this.addReceipt(c, bk.id, p, u);   // payments already received
       // buyer gets a mobile-number login for the app / website (password shown once to send on WhatsApp)
       let login: any = null;
       if (d.create_login !== false) { try { const lg = await ensureOutsideLogin(c, { phone: d.phone, role: 'customer' }); login = { ...lg, whatsapp_text: lg.temporary_password ? loginText(d.buyer_name, lg.login, lg.temporary_password) : null }; } catch (e: any) { login = { error: e.message }; } }

@@ -15,6 +15,7 @@ import { BookingFormPanel, TemplatePick } from '@/components/BookingForm';
 import { LoginShare, PartnerDetail, PostSales, StagesAndUpdates } from '@/components/Crm2';
 import { CallBtns, WaSend } from '@/components/CallBtns';
 import { ProjectLocation } from '@/components/ProjectLocation';
+import { BookingEditor, fromPlan, PaymentsEditor, StagesEditor, toApi, type Pay, type Stage } from '@/components/BookingEdit';
 
 /* ============================================================ helpers */
 export const ST_LABEL: Record<string, string> = { new: 'New', very_interested: 'Very interested', warm: 'Warm', cold: 'Cold', in_followup: 'In follow-up', ready_to_visit: 'Ready to visit', visit_done: 'Visit done', negotiation: 'Negotiation', booked: 'Booked', lost: 'Lost',
@@ -28,7 +29,7 @@ const localDT = (d = new Date(Date.now() + 864e5)) => { const z = new Date(d.get
 const iso = (v: string) => v ? new Date(v).toISOString() : undefined;
 const PT: Record<string, [string, string]> = { plot: ['Plot', '📍'], row_house: ['Row House', '🏘'], apartment: ['Apartment', '🏢'], mixed: ['Residential + Commercial', '🏙'], commercial: ['Commercial / shops', '🏬'], industrial: ['Industrial', '🏭'], farm_land: ['Farm-Land', '🌄'] };
 const tel = (p: string) => `tel:+91${p}`; const wa = (p: string, t = '') => `https://wa.me/91${p}${t ? '?text=' + encodeURIComponent(t) : ''}`;
-function useMeta() { return useLoad<any>('/crm/meta'); }
+export function useMeta() { return useLoad<any>('/crm/meta'); }
 const BUDGETS: [number, string][] = [[1000000, '10 Lacs'], [2000000, '20 Lacs'], [3000000, '30 Lacs'], [4000000, '40 Lacs'], [5000000, '50 Lacs'], [7500000, '75 Lacs'], [10000000, '1 Cr+']];
 const INTEREST = ['PLOT', 'VILLA', 'ROW HOUSE', '2BHK', '3BHK', '4BHK', 'SHOP', 'INDUSTRIAL'];
 function Chips({ opts, value, onChange }: { opts: [any, string][]; value: any; onChange: (v: any) => void }) {
@@ -195,22 +196,43 @@ export function VisitForm({ onClose, onDone }: { onClose: () => void; onDone: ()
 /* ============================================================ booking & receipt */
 export function BookModal({ lead, unit, onClose, onDone }: { lead?: any; unit?: any; onClose: () => void; onDone: () => void }) {
   const meta = useMeta(); const m = meta.data; const [pid, setPid] = useState<number | null>(unit?.project_id ?? lead?.project_id ?? null); const units = useLoad<any[]>(pid ? `/crm/projects/${pid}/units` : null, [pid]);
-  const plans = useLoad<any[]>('/crm/plans'); const [done, setDone] = useState<any>(null);
-  const [v, setV] = useState<any>({ unit_id: unit?.id, lead_id: lead?.id, buyer_name: lead?.name ?? '', phone: lead?.phone ?? '', mode: 'RTGS', discount: 0, booking_amount: '', create_login: true }); const [err, setErr] = useState<any>(null);
-  const u = units.data?.find(x => x.id === v.unit_id); const price = Number(v.price || u?.rate || 0);
-  return <Modal size="lg" title="New booking" onClose={onClose} footer={<button className="btn primary" onClick={async () => { try { const r = await post('/crm/bookings', { ...v, price: v.price || undefined, booking_amount: Number(v.booking_amount) || undefined, discount: Number(v.discount) || 0, partner_id: v.partner_id || undefined, loan_bank: v.loan_bank || undefined, plan_id: v.plan_id || plans.data?.[0]?.id }); if (r.login?.temporary_password || r.login?.error) setDone(r.login); else onDone(); } catch (e) { setErr(e); } }}><I.BadgeCheck size={15} />Confirm booking</button>}>
-    <ErrorBox e={err} />{m && <div className="form">
-      <Fld label="Project" req><select value={pid ?? ''} onChange={e => { setPid(Number(e.target.value) || null); setV({ ...v, unit_id: undefined }); }}><option value="">—</option>{m.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Fld>
+  const plans = useLoad<any[]>(pid ? `/crm/plans?project_id=${pid}` : '/crm/plans', [pid]); const [done, setDone] = useState<any>(null);
+  const today = new Date().toISOString().slice(0, 10);
+  const [v, setV] = useState<any>({ unit_id: unit?.id, lead_id: lead?.id, buyer_name: lead?.name ?? '', phone: lead?.phone ?? '', discount: 0, create_login: true, plan_id: '', agreement_value: '', booked_on: today }); const [err, setErr] = useState<any>(null);
+  const [own, setOwn] = useState(false); const [st, setSt] = useState<Stage[]>([]); const [pays, setPays] = useState<Pay[]>([{ paid_on: today, amount: '', mode: 'RTGS' }]); const [busy, setBusy] = useState(false);
+  const u = units.data?.find(x => x.id === v.unit_id); const price = Number(v.price || u?.rate || 0); const net = Math.max(0, price - Number(v.discount || 0));
+  const plan = plans.data?.find(x => x.id === Number(v.plan_id)) ?? plans.data?.[0];
+  const goOwn = () => { setOwn(true); if (!st.length) setSt(plan ? fromPlan(plan) : [{ stage: 'Booking amount', by: 'pct', value: 10, when: 'booking' }, { stage: 'Balance', by: 'pct', value: 90, when: 'stage' }]); };
+  const save = async () => { setErr(null); setBusy(true);
+    try { const payments = pays.filter(p => Number(p.amount) > 0).map(p => ({ ...p, amount: Number(p.amount) }));
+      const r = await post('/crm/bookings', { ...v, price: v.price || undefined, discount: Number(v.discount) || 0, partner_id: v.partner_id || undefined, loan_bank: v.loan_bank || undefined, agreement_value: v.agreement_value === '' ? undefined : Number(v.agreement_value),
+        plan_id: own ? undefined : (Number(v.plan_id) || plan?.id), custom_stages: own ? toApi(st) : undefined, custom_plan_name: own ? v.custom_plan_name : undefined, payments });
+      if (r.login?.temporary_password || r.login?.error) setDone(r.login); else onDone(); } catch (e) { setErr(e); } finally { setBusy(false); } };
+  return <Modal size="lg" title="New booking" onClose={onClose} footer={<><span className="small muted" style={{ marginRight: 'auto' }}>Deal value <b>{inr(net)}</b>{pays.some(p => Number(p.amount) > 0) && <> · received <b>{inr(pays.reduce((a, p) => a + (Number(p.amount) || 0), 0))}</b></>}</span><button className="btn primary" disabled={busy} onClick={save}><I.BadgeCheck size={15} />Confirm booking</button></>}>
+    <ErrorBox e={err} />{m && <>
+    <h3 className="bk-h"><span>1</span>Unit & buyer</h3>
+    <div className="form">
+      <Fld label="Project" req><select value={pid ?? ''} onChange={e => { setPid(Number(e.target.value) || null); setV({ ...v, unit_id: undefined, plan_id: '' }); }}><option value="">—</option>{m.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Fld>
       <Fld label="Unit" req><select value={v.unit_id ?? ''} onChange={e => setV({ ...v, unit_id: Number(e.target.value) || undefined })}><option value="">—</option>{units.data?.filter(x => ['available', 'hold'].includes(x.status) || x.id === unit?.id).map(x => <option key={x.id} value={x.id}>{x.label} · {x.config ?? ''} · {x.rate ? cr(x.rate) : 'no price'}{x.status === 'hold' ? ' (hold)' : ''}</option>)}</select></Fld>
       <Fld label="Buyer name" req><input value={v.buyer_name} onChange={e => setV({ ...v, buyer_name: e.target.value })} /></Fld><Fld label="Mobile" req><input value={v.phone} onChange={e => setV({ ...v, phone: e.target.value })} /></Fld>
-      <Fld label="Price (₹)"><input type="number" placeholder={u?.rate ? String(u.rate) : ''} value={v.price ?? ''} onChange={e => setV({ ...v, price: Number(e.target.value) || undefined })} /></Fld><Fld label="Discount (₹)"><input type="number" value={v.discount} onChange={e => setV({ ...v, discount: e.target.value })} /></Fld>
-      <Fld label="Payment plan"><select value={v.plan_id ?? plans.data?.[0]?.id ?? ''} onChange={e => setV({ ...v, plan_id: Number(e.target.value) })}>{plans.data?.map(x => <option key={x.id} value={x.id}>{x.name} ({x.stages.map((s: any) => s.pct).join('/')})</option>)}</select></Fld>
+      <Fld label="Email"><input value={v.email ?? ''} onChange={e => setV({ ...v, email: e.target.value || undefined })} /></Fld><Fld label="Booking date"><input type="date" max={today} value={v.booked_on} onChange={e => setV({ ...v, booked_on: e.target.value })} /></Fld>
+      <div className="fld full"><label>Address</label><input value={v.buyer_address ?? ''} onChange={e => setV({ ...v, buyer_address: e.target.value || undefined })} /></div>
       <Fld label="Channel partner"><select value={v.partner_id ?? ''} onChange={e => setV({ ...v, partner_id: Number(e.target.value) || undefined })}><option value="">Direct</option>{m.partners.map((p: any) => <option key={p.id} value={p.id}>{p.name} ({p.commission_pct}%)</option>)}</select></Fld>
-      <Fld label="Booking amount received (₹)"><input type="number" value={v.booking_amount} onChange={e => setV({ ...v, booking_amount: e.target.value })} /></Fld><Fld label="Mode"><select value={v.mode} onChange={e => setV({ ...v, mode: e.target.value })}>{m.pay_modes.map((x: string) => <option key={x}>{x}</option>)}</select></Fld>
-      <Fld label="Booking form template"><TemplatePick value={v.form_template} onChange={t => setV((x: any) => ({ ...x, form_template: t }))} /></Fld>
-      <Fld label="Home-loan bank"><input list="m-bank" value={v.loan_bank ?? ''} onChange={e => setV({ ...v, loan_bank: e.target.value })} placeholder="Self funded" /><datalist id="m-bank">{(m.masters?.bank ?? []).map((x: string) => <option key={x} value={x} />)}</datalist></Fld><Fld label="Loan amount (₹)"><input type="number" value={v.loan_amount ?? ''} onChange={e => setV({ ...v, loan_amount: Number(e.target.value) || undefined })} /></Fld>
-      <div className="fld full"><label className="check"><input type="checkbox" checked={v.create_login} onChange={e => setV({ ...v, create_login: e.target.checked })} />Make an app / website login for the buyer (mobile number) – payments, documents and construction updates</label></div>
-      <div className="fld full"><div className="note">Net price: <b>{inr(Math.max(0, price - Number(v.discount || 0)))}</b></div></div></div>}
+      <Fld label="Booking form template"><TemplatePick value={v.form_template} onChange={t => setV((x: any) => ({ ...x, form_template: t }))} /></Fld></div>
+    <h3 className="bk-h"><span>2</span>Price & agreement value</h3>
+    <div className="form">
+      <Fld label="Price (₹)"><input type="number" placeholder={u?.rate ? String(u.rate) : ''} value={v.price ?? ''} onChange={e => setV({ ...v, price: Number(e.target.value) || undefined })} /></Fld><Fld label="Discount (₹)"><input type="number" value={v.discount} onChange={e => setV({ ...v, discount: e.target.value })} /></Fld>
+      <Fld label="Agreement value (₹, registered)"><input type="number" value={v.agreement_value} placeholder={u?.agreement?.value ? String(u.agreement.value) : String(net || '')} onChange={e => setV({ ...v, agreement_value: e.target.value })} /></Fld>
+      <div className="fld"><label>Deal value</label><div className="bk-net">{inr(net)}</div></div>
+      <Fld label="Home-loan bank"><input list="m-bank" value={v.loan_bank ?? ''} onChange={e => setV({ ...v, loan_bank: e.target.value })} placeholder="Self funded" /><datalist id="m-bank">{(m.masters?.bank ?? []).map((x: string) => <option key={x} value={x} />)}</datalist></Fld><Fld label="Loan amount (₹)"><input type="number" value={v.loan_amount ?? ''} onChange={e => setV({ ...v, loan_amount: Number(e.target.value) || undefined })} /></Fld></div>
+    <h3 className="bk-h"><span>3</span>Payment plan of this client</h3>
+    <div className="own-pick mb"><button type="button" className={`chip-btn${!own ? ' on' : ''}`} onClick={() => setOwn(false)}>Project plan</button><button type="button" className={`chip-btn${own ? ' on' : ''}`} onClick={goOwn}><I.PencilRuler size={13} /> Own plan for this client</button></div>
+    {!own ? <div className="form"><Fld label="Plan"><select value={v.plan_id || plan?.id || ''} onChange={e => setV({ ...v, plan_id: e.target.value })}>{plans.data?.map(x => <option key={x.id} value={x.id}>{x.name} ({x.stages.map((s: any) => s.pct).join('/')}){x.project_id ? '' : ' · all projects'}</option>)}</select></Fld>
+      <div className="fld"><label>Instalments</label><div className="small" style={{ paddingTop: 6 }}>{plan?.stages.map((s: any) => `${s.name} ${s.pct}% = ${inr(Math.round(net * s.pct) / 100)}`).join(' · ')}</div></div></div>
+      : <><StagesEditor net={net} value={st} onChange={setSt} plans={plans.data ?? []} /><div className="form mt"><Fld label="Plan name"><input value={v.custom_plan_name ?? ''} placeholder={`Own plan – ${v.buyer_name || 'client'}`} onChange={e => setV({ ...v, custom_plan_name: e.target.value })} /></Fld></div></>}
+    <h3 className="bk-h"><span>4</span>Payments received till now</h3>
+    <PaymentsEditor value={pays} onChange={setPays} modes={m.pay_modes} maxDate={today} />
+    <div className="fld full mt"><label className="check"><input type="checkbox" checked={v.create_login} onChange={e => setV({ ...v, create_login: e.target.checked })} />Make an app / website login for the buyer (mobile number) – payments, documents and construction updates</label></div></>}
     {done && <LoginShare r={done} name={v.buyer_name} onClose={() => { setDone(null); onDone(); }} />}
   </Modal>;
 }
@@ -232,13 +254,15 @@ export function CostSheet({ b, onChanged }: { b: any; onChanged?: () => void }) 
 }
 
 export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged?: () => void }) {
-  const B = useLoad<any>(`/crm/bookings/${id}`); const meta = useMeta(); const toast = useToast(); const [r, setR] = useState<any>(null); const [err, setErr] = useState<any>(null); const b = B.data; const m = meta.data;
+  const B = useLoad<any>(`/crm/bookings/${id}`); const meta = useMeta(); const toast = useToast(); const [r, setR] = useState<any>(null); const [edit, setEdit] = useState(false); const [err, setErr] = useState<any>(null); const b = B.data; const m = meta.data;
   if (!b) return <Modal title="Booking" onClose={onClose}><div className="empty">Loading…</div></Modal>;
   const bal = b.net - (b.received ?? 0); const ph = !!b.payments_hidden;
   return <Modal size="lg" title={`Booking #${b.id} – ${b.buyer_name}`} onClose={onClose}>
+    {b.status === 'active' && m?.me.bookings && <div className="row mb" style={{ justifyContent: 'flex-end' }}><button className="btn primary" onClick={() => setEdit(true)}><I.PencilLine size={15} />Edit booking (plan, payments, price, unit)</button></div>}
+    {edit && <BookingEditor id={id} onClose={() => setEdit(false)} onChanged={() => { B.reload(); onChanged?.(); }} />}
     <div className="grid g3 mb"><Stat icon={<I.IndianRupee size={18} />} label="Net price" value={cr(b.net)} /><Stat icon={<I.Wallet size={18} />} label="Received" value={cr(b.received)} color="var(--c-success)" /><Stat icon={<I.Hourglass size={18} />} label="Balance" value={cr(bal)} color={bal > 0 ? 'var(--c-warning)' : 'var(--c-success)'} /></div>
     <div className="progress mb"><div style={{ width: `${Math.min(100, b.received / b.net * 100)}%`, background: 'var(--c-success)' }} /></div>
-    {[['Unit', `${b.project} · ${b.unit} · ${b.config ?? ''} ${b.area_sqft ? b.area_sqft + ' sq ft' : ''}`], ['Booked on', fmtDate(b.booked_on)], ['Price / discount', `${inr(b.price)} − ${inr(b.discount)}`], ['Plan', b.plan], ['Sales person', b.owner_name], ['Channel partner', b.partner ? `${b.partner} (${b.commission_pct}%)` : 'Direct'], ['Mobile', b.phone], ['Construction', `${b.progress_pct ?? 0}%`]].map(([k, v]) => <div key={k} className="kv"><span className="muted">{k}</span><b>{v}</b></div>)}
+    {[['Unit', `${b.project} · ${b.unit} · ${b.config ?? ''} ${b.area_sqft ? b.area_sqft + ' sq ft' : ''}`], ['Booked on', fmtDate(b.booked_on)], ['Price / discount', `${inr(b.price)} − ${inr(b.discount)}`], ...(b.agreement_value ? [['Agreement value', inr(b.agreement_value)]] : []), ['Plan', `${b.plan}${b.custom_plan ? ' (own plan)' : ''}`], ['Sales person', b.owner_name], ['Channel partner', b.partner ? `${b.partner} (${b.commission_pct}%)` : 'Direct'], ['Mobile', b.phone], ['Construction', `${b.progress_pct ?? 0}%`]].map(([k, v]) => <div key={k} className="kv"><span className="muted">{k}</span><b>{v}</b></div>)}
     <div className="kv"><span className="muted">Home loan</span><span className="row">{b.loan_bank ? <>{b.loan_bank} · {cr(b.loan_amount)}<select value={b.loan_status ?? 'docs_pending'} onChange={async e => { await patch(`/crm/bookings/${id}`, { loan_status: e.target.value }); B.reload(); }}>{['docs_pending', 'in_process', 'sanctioned', 'disbursed'].map(x => <option key={x} value={x}>{x.replace('_', ' ')}</option>)}</select></> : 'Self funded'}</span></div>
     {!ph && <CostSheet b={b} onChanged={() => B.reload()} />}
     <h3>Receipts</h3><ErrorBox e={err} />

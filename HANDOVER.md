@@ -425,3 +425,11 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - Smart Excel: POST crm/inventory/detect (project + type per sheet), units import accepts `sheet`. Plan photo: tesseract.js in the browser (free, nothing sent outside) → POST projects-hub/:id/units/add.
 - Hub units hide buyer names unless crm.bookings / crm.leads.all or own booking.
 - App: screens/project_center.dart (read-only Command Center + live cost sheet), "Project details" on project cards; Sales menu items hidden per users.menu_hidden (myHidden).
+
+## v1.2.3 — own payment plan per client, agreement value, full booking edit, mobile Sales theme (Dec 2026)
+- Migration 055: crm_bookings.agreement_value, custom_plan; crm_receipts.edited_at/by; crm_booking_schedule.fixed_due; crm_booking_history.
+- POST crm/bookings accepts agreement_value, buyer_address, custom_stages [{stage, pct|amount, when booking|days|date|stage, days, due_date}] (total must equal price − discount), payments [{paid_on, amount, mode, reference}].
+- backend/src/modules/booking-edit.ts: GET crm/bookings/:id/edit-info, PUT …/details (price change keeps instalment shares + recalculates charges; booking date moves day-based dues, not fixed dates), PUT …/plan, POST …/payments, PUT crm/receipts/:rid, POST crm/receipts/:rid/remove, POST …/transfer (crm.leads.all). Every change needs a reason and is kept in crm_booking_history.
+- Web: components/BookingEdit.tsx (StagesEditor, PaymentsEditor, BookingEditor); New booking form has 4 steps; booking window → "Edit booking".
+- App: bookSheet has agreement value, project/own plan, several payments. Sales app colours = website "Premium Navy & Orange" (light): kGold is now orange #E8611A, kNavy #0F1B2D, white cards on #F3F4F7.
+- Booking form PDF already uses the company's 12-page form (backend/assets/booking-form-original.pdf) – the file sent on 15 Dec is identical.

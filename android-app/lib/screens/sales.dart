@@ -13,24 +13,26 @@ import 'crm.dart';
 import 'project_center.dart';
 
 /// Sales CRM – premium dark navy + gold app (own bottom menu: Home · Leads · Tasks · Projects · Reports · More).
-const kGold = Color(0xFFF5B301), kGold2 = Color(0xFFC98A06), kNavy = Color(0xFF070E1C), kCard = Color(0xFF101A2E), kCard2 = Color(0xFF15223B), kLine = Color(0x2EFFFFFF), kMuted = Color(0xFF9AA6BD);
-const kGreen = Color(0xFF22B573), kBlue = Color(0xFF2F80ED), kPurple = Color(0xFF8E5CF7), kRed = Color(0xFFE5484D), kOrange = Color(0xFFF08A24);
+// Same colour code as the website's "Premium Navy & Orange" theme: navy bars, orange brand accent, white cards on a light background.
+const kGold = Color(0xFFE8611A), kGold2 = Color(0xFFC2410C), kNavy = Color(0xFF0F1B2D), kCard = Color(0xFFFFFFFF), kCard2 = Color(0xFFF7F8FA), kLine = Color(0xFFE2E6ED), kMuted = Color(0xFF5D6779);
+const kBg = Color(0xFFF3F4F7), kInk = Color(0xFF0F1B2D);
+const kGreen = Color(0xFF15803D), kBlue = Color(0xFF2563EB), kPurple = Color(0xFF7C3AED), kRed = Color(0xFFDC2626), kOrange = Color(0xFFD97706);
 
 ThemeData salesTheme(BuildContext c) {
-  final base = ThemeData(brightness: Brightness.dark, useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: kGold, brightness: Brightness.dark, surface: kCard, primary: kGold));
-  return base.copyWith(scaffoldBackgroundColor: kNavy, cardColor: kCard, canvasColor: kCard,
+  final base = ThemeData(brightness: Brightness.light, useMaterial3: true, fontFamily: Theme.of(c).textTheme.bodyMedium?.fontFamily, colorScheme: ColorScheme.fromSeed(seedColor: kGold, brightness: Brightness.light, surface: kCard, primary: kGold, onPrimary: Colors.white, secondary: kNavy));
+  return base.copyWith(scaffoldBackgroundColor: kBg, cardColor: kCard, canvasColor: kCard, dividerColor: kLine,
     appBarTheme: const AppBarTheme(backgroundColor: kNavy, foregroundColor: Colors.white, elevation: 0, centerTitle: true),
-    chipTheme: base.chipTheme.copyWith(backgroundColor: kCard, selectedColor: kGold, labelStyle: const TextStyle(color: Colors.white), secondaryLabelStyle: const TextStyle(color: Colors.black), side: const BorderSide(color: kLine), shape: const StadiumBorder()),
+    chipTheme: base.chipTheme.copyWith(backgroundColor: kCard, selectedColor: kGold, labelStyle: const TextStyle(color: kInk), secondaryLabelStyle: const TextStyle(color: Colors.white), side: const BorderSide(color: kLine), shape: const StadiumBorder()),
     inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: kCard, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: kLine)), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: kLine))),
-    floatingActionButtonTheme: const FloatingActionButtonThemeData(backgroundColor: kGold, foregroundColor: Colors.black),
-    textTheme: base.textTheme.apply(bodyColor: Colors.white, displayColor: Colors.white));
+    floatingActionButtonTheme: const FloatingActionButtonThemeData(backgroundColor: kGold, foregroundColor: Colors.white),
+    textTheme: base.textTheme.apply(bodyColor: kInk, displayColor: kInk));
 }
 
 Widget goldText(String t, {double size = 18}) => Text(t, style: TextStyle(fontSize: size, fontWeight: FontWeight.w900, color: kGold));
 Widget logoMark({double size = 1}) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
   Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.roofing, color: kGold, size: 18 * size), const SizedBox(width: 2), Text('SDI', style: TextStyle(color: kGold, fontWeight: FontWeight.w900, fontSize: 22 * size, height: 1)), Text('HRMS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 22 * size, height: 1))]),
   Text('Shree Deshik Infra', style: TextStyle(color: Colors.white70, fontSize: 10.5 * size))]);
-BoxDecoration glow(Color c, {double r = 18}) => BoxDecoration(borderRadius: BorderRadius.circular(r), gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [c.withValues(alpha: .32), c.withValues(alpha: .08)]), border: Border.all(color: c.withValues(alpha: .7), width: 1.2));
+BoxDecoration glow(Color c, {double r = 18}) => BoxDecoration(borderRadius: BorderRadius.circular(r), gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [c.withValues(alpha: .13), Colors.white]), border: Border.all(color: c.withValues(alpha: .35), width: 1), boxShadow: [BoxShadow(color: kNavy.withValues(alpha: .05), blurRadius: 10, offset: const Offset(0, 3))]);
 Widget sectionHead(IconData ic, String t, {String? action, VoidCallback? onAction, String? sub}) => Padding(padding: const EdgeInsets.fromLTRB(2, 18, 2, 10), child: Row(children: [Icon(ic, color: kGold, size: 22), const SizedBox(width: 8),
   Flexible(child: Text(L.t(t), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))), if (sub != null) Text('  ${L.t(sub)}', style: const TextStyle(color: kMuted, fontSize: 12.5)), const Spacer(),
   if (action != null) InkWell(onTap: onAction, child: Row(children: [Text(L.t(action), style: const TextStyle(color: kGold, fontWeight: FontWeight.w700, fontSize: 13)), const Icon(Icons.arrow_forward, color: kGold, size: 16)]))]));
@@ -55,15 +57,15 @@ class SalesAppState extends State<SalesApp> {
     final items = [for (final n in keep) allItems[n]];
     if (i >= pages.length) i = 0;
     return Theme(data: salesTheme(c), child: Scaffold(
-      drawer: Drawer(backgroundColor: kCard, child: SafeArea(child: ListView(children: [Padding(padding: const EdgeInsets.all(18), child: logoMark()),
-        for (final (n, it) in items.indexed) ListTile(leading: Icon(it.$2, color: i == n ? kGold : Colors.white70), title: Text(L.t(it.$3)), selected: i == n, onTap: () { Navigator.pop(c); go(n); }),
+      drawer: Drawer(backgroundColor: kCard, child: SafeArea(child: ListView(children: [Container(color: kNavy, padding: const EdgeInsets.all(18), child: logoMark()),
+        for (final (n, it) in items.indexed) ListTile(leading: Icon(it.$2, color: i == n ? kGold : kMuted), title: Text(L.t(it.$3)), selected: i == n, onTap: () { Navigator.pop(c); go(n); }),
         const Divider(color: kLine), ListTile(leading: const Icon(Icons.exit_to_app, color: kGold), title: Text(L.t('Back to HRMS (attendance, leave …)')), onTap: () { Navigator.pop(c); widget.onExit(); })]))),
       body: IndexedStack(index: i, children: [for (var n = 0; n < pages.length; n++) seen.contains(n) ? pages[n] : const SizedBox.shrink()]),
-      bottomNavigationBar: Container(decoration: const BoxDecoration(color: Color(0xFF0B1426), border: Border(top: BorderSide(color: kLine))), child: SafeArea(top: false, child: SizedBox(height: 68, child: Row(children: [
+      bottomNavigationBar: Container(decoration: const BoxDecoration(color: kNavy, border: Border(top: BorderSide(color: Color(0xFF22314A)))), child: SafeArea(top: false, child: SizedBox(height: 68, child: Row(children: [
         for (final (n, it) in items.indexed) Expanded(child: InkWell(key: ValueKey('sales_nav_$n'), onTap: () => go(n), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6), child: AnimatedContainer(duration: const Duration(milliseconds: 220),
-          decoration: n == i ? BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(colors: [Color(0xFFF7C948), kGold2]), boxShadow: [BoxShadow(color: kGold.withValues(alpha: .35), blurRadius: 12)]) : null,
-          child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(n == i ? it.$2 : it.$1, color: n == i ? Colors.black : Colors.white70, size: 23), const SizedBox(height: 2),
-            FittedBox(fit: BoxFit.scaleDown, child: Text(L.t(it.$3), maxLines: 1, style: TextStyle(fontSize: 11.5, fontWeight: n == i ? FontWeight.w900 : FontWeight.w600, color: n == i ? Colors.black : Colors.white70)))]),
+          decoration: n == i ? BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(colors: [Color(0xFFF7833A), kGold]), boxShadow: [BoxShadow(color: kGold.withValues(alpha: .35), blurRadius: 12)]) : null,
+          child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(n == i ? it.$2 : it.$1, color: n == i ? Colors.white : Colors.white70, size: 23), const SizedBox(height: 2),
+            FittedBox(fit: BoxFit.scaleDown, child: Text(L.t(it.$3), maxLines: 1, style: TextStyle(fontSize: 11.5, fontWeight: n == i ? FontWeight.w900 : FontWeight.w600, color: n == i ? Colors.white : Colors.white70)))]),
             if (n == 2 && tasks > 0) Positioned(top: 0, right: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1), decoration: BoxDecoration(color: kRed, borderRadius: BorderRadius.circular(10)), child: Text('$tasks', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800))))])))))]))))));
   }
 }
@@ -102,7 +104,7 @@ class _SalesHomeS extends State<SalesHome> {
 
   Widget _hero(BuildContext c) => Container(height: 238 + MediaQuery.of(c).padding.top, decoration: const BoxDecoration(image: DecorationImage(image: AssetImage('assets/projects/ayodhya_row.jpg'), fit: BoxFit.cover, alignment: Alignment(.3, 0))),
     child: Container(decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.centerLeft, end: Alignment.centerRight, colors: [Color(0xF2070E1C), Color(0x99070E1C), Color(0x22070E1C)])),
-      child: Container(decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.transparent, kNavy], stops: [0, .62, 1])),
+      child: Container(decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.transparent, Color(0x99070E1C)], stops: [0, .62, 1])),
         padding: EdgeInsets.fromLTRB(8, MediaQuery.of(c).padding.top + 6, 14, 0), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [Builder(builder: (b) => IconButton(icon: const Icon(Icons.menu, color: Colors.white, size: 28), onPressed: () => Scaffold.of(b).openDrawer())), logoMark(), const Spacer(),
             IconButton(icon: const Icon(Icons.notifications_none, color: Colors.white, size: 27), onPressed: () => widget.app.go(2)),
@@ -116,7 +118,7 @@ class _SalesHomeS extends State<SalesHome> {
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('${L.t(h < 12 ? 'Good Morning' : h < 17 ? 'Good Afternoon' : 'Good Evening')}${n.isEmpty ? '' : ', $n'} 👋', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
       Text(L.t("Here's your sales performance today."), style: const TextStyle(color: kMuted, fontSize: 13))])),
-      Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7), decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: kLine)), child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.calendar_month, size: 16, color: Colors.white70), const SizedBox(width: 5), Text(DateFormat('dd MMM, EEE').format(DateTime.now()), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700))]))]); }
+      Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7), decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: kLine)), child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.calendar_month, size: 16, color: kMuted), const SizedBox(width: 5), Text(DateFormat('dd MMM, EEE').format(DateTime.now()), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700))]))]); }
   Widget _kpi(IconData ic, Color col, dynamic v, String l, dynamic t, VoidCallback on) { final up = ((t as num?) ?? 0) >= 0;
     return Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: InkWell(borderRadius: BorderRadius.circular(18), onTap: on, child: Container(padding: const EdgeInsets.fromLTRB(9, 10, 6, 10), decoration: glow(col), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Container(width: 30, height: 30, decoration: BoxDecoration(color: col, shape: BoxShape.circle), child: Icon(ic, color: Colors.white, size: 17)), const SizedBox(height: 6),
@@ -170,7 +172,7 @@ Widget projectMini(BuildContext c, Map p, VoidCallback on) {
         const SizedBox(height: 5), Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2), decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: kGold), color: kGold.withValues(alpha: .12)), child: Text(L.t(typeLabel(p['crm_type'])), style: const TextStyle(color: kGold, fontSize: 11.5, fontWeight: FontWeight.w700)))]))]),
     const Spacer(),
     Row(children: [Expanded(child: _mini(Icons.home_outlined, 'Total', total)), Expanded(child: _mini(Icons.check_box_outlined, 'Booked', booked)), Expanded(child: _mini(Icons.layers_outlined, 'Available', avail))]),
-    const SizedBox(height: 6), Row(children: [Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(value: pc, minHeight: 7, backgroundColor: Colors.white12, color: kGold))), const SizedBox(width: 8), Text('${(pc * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w800))])])));
+    const SizedBox(height: 6), Row(children: [Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(value: pc, minHeight: 7, backgroundColor: kLine, color: kGold))), const SizedBox(width: 8), Text('${(pc * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w800))])])));
 }
 Widget _mini(IconData ic, String l, int v) => Row(children: [Icon(ic, size: 16, color: kGold), const SizedBox(width: 4), Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(L.t(l), style: const TextStyle(fontSize: 10.5, color: kMuted)), Text('$v', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14))]))]);
 
@@ -192,7 +194,7 @@ class _SalesLeadsS extends State<SalesLeads> {
           return Padding(padding: const EdgeInsets.fromLTRB(9, 4, 9, 6), child: Row(children: [t(Icons.groups, 'Total Leads', ov['total'], kBlue, ''), t(Icons.event_available, 'Today Visit', (dash['visits'] ?? {})['today'], kGreen, 'today_visit'), t(Icons.hourglass_bottom, 'Pending', (dash['leads'] ?? {})['followups_pending'], kGold, 'pending'), t(Icons.handshake, 'Booked', ov['booked'], kPurple, '')]));
         }),
         Padding(padding: const EdgeInsets.fromLTRB(12, 2, 12, 6), child: TextField(controller: qc, textInputAction: TextInputAction.search, decoration: InputDecoration(isDense: true, prefixIcon: const Icon(Icons.search), hintText: L.t('Search lead (name / mobile)'), suffixIcon: q.isEmpty ? null : IconButton(icon: const Icon(Icons.close), onPressed: () { qc.clear(); setState(() => q = ''); })), onSubmitted: (v) => setState(() => q = v.trim()))),
-        SizedBox(height: 44, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 10), children: [for (final e in chips.entries) Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(showCheckmark: false, label: Text(L.t(e.value), style: TextStyle(color: tab == e.key ? Colors.black : Colors.white, fontWeight: FontWeight.w700)), selected: tab == e.key, onSelected: (_) => setState(() => tab = e.key)))])),
+        SizedBox(height: 44, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 10), children: [for (final e in chips.entries) Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(showCheckmark: false, label: Text(L.t(e.value), style: TextStyle(color: tab == e.key ? Colors.white : kInk, fontWeight: FontWeight.w700)), selected: tab == e.key, onSelected: (_) => setState(() => tab = e.key)))])),
         Expanded(child: Loader<List>(key: ValueKey('$path$k'), load: () async => List.from(await Api.I.get(path)), builder: (c, list, _) => list.isEmpty
           ? ListView(children: [const SizedBox(height: 80), Center(child: Text(L.t('No leads here'), style: const TextStyle(color: kMuted)))])
           : ListView.separated(padding: const EdgeInsets.fromLTRB(12, 6, 12, 90), itemCount: list.length, separatorBuilder: (_, __) => const SizedBox(height: 8), itemBuilder: (c, i) => leadTile(c, Map.from(list[i]), () => setState(() => k++))))),
@@ -256,7 +258,7 @@ class _SVB extends State<SalesVisitsBody> {
           Row(children: [const Icon(Icons.schedule, size: 13, color: kGold), Text(' ${DateFormat(widget.tab == 'today' ? 'hh:mm a' : 'd MMM, hh:mm a').format(DateTime.parse('${v['visit_at']}').toLocal())}', style: const TextStyle(fontSize: 12))]),
           if (v['checkin_at'] != null) Text('✓ ${L.t('Checked in')} ${DateFormat('hh:mm a').format(DateTime.parse('${v['checkin_at']}').toLocal())}', style: const TextStyle(color: kGreen, fontSize: 11.5))]))),
         if (!sched) statusPill(v['status'] == 'done_good' ? 'visit_done' : '${v['status']}')
-        else if (v['checkin_at'] == null) FilledButton(style: FilledButton.styleFrom(backgroundColor: kGold, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 12), minimumSize: const Size(0, 36)), onPressed: () => checkin(c, v), child: Text(L.t('Check-in'), style: const TextStyle(fontWeight: FontWeight.w800)))
+        else if (v['checkin_at'] == null) FilledButton(style: FilledButton.styleFrom(backgroundColor: kGold, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 12), minimumSize: const Size(0, 36)), onPressed: () => checkin(c, v), child: Text(L.t('Check-in'), style: const TextStyle(fontWeight: FontWeight.w800)))
         else OutlinedButton(style: OutlinedButton.styleFrom(foregroundColor: kGold, side: const BorderSide(color: kGold), minimumSize: const Size(0, 36)), onPressed: () => outcome(c, v), child: Text(L.t('Update')))]));
     }));
 }
@@ -279,7 +281,7 @@ class _SalesProjectsS extends State<SalesProjects> {
   Widget _card(BuildContext c, Map p, bool manage) {
     final total = (p['total'] as num?)?.toInt() ?? 0, booked = ((p['booked'] as num?) ?? 0).toInt() + ((p['sold'] as num?) ?? 0).toInt(), avail = (p['available'] as num?)?.toInt() ?? 0; final pc = total == 0 ? 0.0 : booked / total; final img = projCover(p), logo = projLogo(p);
     return Container(clipBehavior: Clip.antiAlias, decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(18), border: Border.all(color: kLine)), child: InkWell(onTap: () => open(c, UnitsPage(type: '', projects: [p], start: p['id'] as int)), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SizedBox(height: 150, child: Stack(fit: StackFit.expand, children: [img == null ? Container(decoration: const BoxDecoration(gradient: LinearGradient(colors: [kCard2, Color(0xFF3A2A00)]))) : Image(image: img, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: kCard2)),
+      SizedBox(height: 150, child: Stack(fit: StackFit.expand, children: [img == null ? Container(decoration: const BoxDecoration(gradient: LinearGradient(colors: [kNavy, Color(0xFF7A3510)]))) : Image(image: img, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: kCard2)),
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0xCC070E1C)]))),
         Positioned(left: 10, bottom: 10, child: Container(height: 46, constraints: const BoxConstraints(minWidth: 46, maxWidth: 150), padding: const EdgeInsets.all(5), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
           child: logo != null ? Image(image: logo, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.apartment, color: kGold2)) : const Icon(Icons.apartment, color: kGold2))),
@@ -290,7 +292,7 @@ class _SalesProjectsS extends State<SalesProjects> {
         Row(children: [Expanded(child: Text('${p['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18))), Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2), decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: kGold)), child: Text(L.t(typeLabel(p['crm_type'])), style: const TextStyle(color: kGold, fontSize: 11.5, fontWeight: FontWeight.w700)))]),
         if (p['location'] != null || p['latitude'] != null) InkWell(onTap: () => openProjectMap(p), child: Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [const Icon(Icons.location_on, size: 14, color: kGold), Flexible(child: Text(' ${p['location'] ?? L.t('Location')}', style: const TextStyle(color: kMuted, fontSize: 12.5))), const SizedBox(width: 6), const Icon(Icons.map_outlined, size: 18, color: Color(0xFFEA4335))]))),
         const SizedBox(height: 10), Row(children: [Expanded(child: _mini(Icons.home_outlined, 'Total', total)), Expanded(child: _mini(Icons.check_box_outlined, 'Booked', booked)), Expanded(child: _mini(Icons.layers_outlined, 'Available', avail))]),
-        const SizedBox(height: 8), Row(children: [Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(value: pc, minHeight: 8, backgroundColor: Colors.white12, color: kGold))), const SizedBox(width: 8), Text('${(pc * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w800))])]))])));
+        const SizedBox(height: 8), Row(children: [Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(value: pc, minHeight: 8, backgroundColor: kLine, color: kGold))), const SizedBox(width: 8), Text('${(pc * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w800))])]))])));
   }
 }
 
@@ -302,15 +304,15 @@ class _SalesReportsS extends State<SalesReports> {
     body: Loader<List>(load: () async => [await Api.I.get('/crm/insights'), await Api.I.get('/crm/dashboard')], builder: (c, d, _) { final ins = Map.from(d[0]), dash = Map.from(d[1]); final mo = Map.from(ins['month'] ?? {}), ov = Map.from(ins['overview'] ?? {}); final wk = List<Map>.from((ins['weekly'] as List? ?? []).map((x) => Map.from(x)));
       return ListView(padding: const EdgeInsets.fromLTRB(12, 6, 12, 30), children: [
         Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(14), border: Border.all(color: kLine)), child: Row(children: [for (final e in {'sales': 'Sales', 'team': 'Team', 'projects': 'Projects', 'activity': 'Activity'}.entries)
-          Expanded(child: InkWell(onTap: () => setState(() => tab = e.key), child: Container(padding: const EdgeInsets.symmetric(vertical: 9), alignment: Alignment.center, decoration: tab == e.key ? BoxDecoration(color: kGold, borderRadius: BorderRadius.circular(10)) : null, child: Text(L.t(e.value), style: TextStyle(fontWeight: FontWeight.w800, color: tab == e.key ? Colors.black : Colors.white70)))))])),
+          Expanded(child: InkWell(onTap: () => setState(() => tab = e.key), child: Container(padding: const EdgeInsets.symmetric(vertical: 9), alignment: Alignment.center, decoration: tab == e.key ? BoxDecoration(color: kGold, borderRadius: BorderRadius.circular(10)) : null, child: Text(L.t(e.value), style: TextStyle(fontWeight: FontWeight.w800, color: tab == e.key ? Colors.white : kMuted)))))])),
         Align(alignment: Alignment.centerRight, child: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(border: Border.all(color: kLine), borderRadius: BorderRadius.circular(10)), child: Text(L.t('This Month'), style: const TextStyle(fontWeight: FontWeight.w700))))),
         if (tab == 'sales') ...[
           Container(height: 220, padding: const EdgeInsets.fromLTRB(8, 14, 12, 8), decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(18), border: Border.all(color: kLine)), child: CustomPaint(painter: _Chart(wk), child: const SizedBox.expand())),
-          Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [_legend(kGold, 'Leads (bars)'), const SizedBox(width: 14), _legend(Colors.white, 'Bookings (line)')])),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [_legend(kGold, 'Leads (bars)'), const SizedBox(width: 14), _legend(kNavy, 'Bookings (line)')])),
           Row(children: [_box('${ov['total'] ?? 0}', 'Total Leads'), _box('${mo['visits'] ?? 0}', 'Site Visits'), _box(crs(mo['value']), 'Booking Value'), _box('${mo['bookings'] ?? 0}', 'Bookings')])],
         if (tab == 'team') ...[if ((dash['team'] as List? ?? []).isEmpty) Padding(padding: const EdgeInsets.all(30), child: Text(L.t('Team report is for sales heads'), style: const TextStyle(color: kMuted))),
           for (final t in (dash['team'] as List? ?? [])) Padding(padding: const EdgeInsets.only(bottom: 8), child: Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(14), border: Border.all(color: kLine)), child: Row(children: [
-            CircleAvatar(backgroundColor: kGold, child: Text(initials('${t['name']}'), style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w900))), const SizedBox(width: 10), Expanded(child: Text('${t['name']}', style: const TextStyle(fontWeight: FontWeight.w800))),
+            CircleAvatar(backgroundColor: kGold, child: Text(initials('${t['name']}'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900))), const SizedBox(width: 10), Expanded(child: Text('${t['name']}', style: const TextStyle(fontWeight: FontWeight.w800))),
             _stat('${t['open']}', 'Open'), _stat('${t['calls']}', 'Calls'), _stat('${t['visits']}', 'Visits'), _stat('${t['bookings']}', 'Booked')])))],
         if (tab == 'projects') for (final p in (dash['units'] as List? ?? [])) Padding(padding: const EdgeInsets.only(bottom: 10), child: SizedBox(height: 178, child: projectMini(c, Map.from(p), () {}))),
         if (tab == 'activity') ...[pipelineCard(c, dash, title: L.t('Sales pipeline')), const SizedBox(height: 10),
@@ -319,7 +321,7 @@ class _SalesReportsS extends State<SalesReports> {
       ]); }));
   Widget _legend(Color c, String t) => Row(children: [Container(width: 10, height: 10, color: c), const SizedBox(width: 4), Text(L.t(t), style: const TextStyle(fontSize: 11, color: kMuted))]);
   Widget _box(String v, String l, {bool big = false}) => Expanded(child: Container(margin: const EdgeInsets.symmetric(horizontal: 3), padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4), decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(14), border: Border.all(color: kGold.withValues(alpha: .45))),
-    child: Column(children: [FittedBox(fit: BoxFit.scaleDown, child: Text(v, style: TextStyle(fontSize: big ? 24 : 18, fontWeight: FontWeight.w900, color: big ? kGold : Colors.white))), Text(L.t(l), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10.5, color: kMuted))])));
+    child: Column(children: [FittedBox(fit: BoxFit.scaleDown, child: Text(v, style: TextStyle(fontSize: big ? 24 : 18, fontWeight: FontWeight.w900, color: big ? kGold : kInk))), Text(L.t(l), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10.5, color: kMuted))])));
   Widget _stat(String v, String l) => Padding(padding: const EdgeInsets.only(left: 10), child: Column(children: [Text(v, style: const TextStyle(fontWeight: FontWeight.w900)), Text(L.t(l), style: const TextStyle(fontSize: 10, color: kMuted))]));
 }
 class _Chart extends CustomPainter {
@@ -327,17 +329,17 @@ class _Chart extends CustomPainter {
   @override void paint(Canvas cv, Size s) {
     if (w.isEmpty) return; const left = 26.0, bottom = 20.0; final h = s.height - bottom, wd = s.width - left;
     final maxV = math.max(5, w.fold<int>(0, (a, x) => math.max(a, math.max((x['leads'] as num).toInt(), (x['bookings'] as num).toInt() * 4)))).toDouble();
-    final grid = Paint()..color = Colors.white12..strokeWidth = 1; final tp = TextPainter(textDirection: TextDirection.ltr);
-    for (var i = 0; i <= 4; i++) { final y = h - h * i / 4; cv.drawLine(Offset(left, y), Offset(s.width, y), grid); tp.text = TextSpan(text: '${(maxV * i / 4).round()}', style: const TextStyle(color: Colors.white54, fontSize: 9)); tp.layout(); tp.paint(cv, Offset(0, y - 6)); }
+    final grid = Paint()..color = kLine..strokeWidth = 1; final tp = TextPainter(textDirection: TextDirection.ltr);
+    for (var i = 0; i <= 4; i++) { final y = h - h * i / 4; cv.drawLine(Offset(left, y), Offset(s.width, y), grid); tp.text = TextSpan(text: '${(maxV * i / 4).round()}', style: const TextStyle(color: kMuted, fontSize: 9)); tp.layout(); tp.paint(cv, Offset(0, y - 6)); }
     final step = wd / w.length; final bar = Paint()..shader = const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFF7C948), kGold2]).createShader(Rect.fromLTWH(0, 0, s.width, h));
     final pts = <Offset>[];
     for (var i = 0; i < w.length; i++) {
       final x = left + step * i + step * .25; final bh = h * (w[i]['leads'] as num) / maxV; cv.drawRRect(RRect.fromRectAndCorners(Rect.fromLTWH(x, h - bh, step * .5, bh), topLeft: const Radius.circular(4), topRight: const Radius.circular(4)), bar);
       pts.add(Offset(x + step * .25, h - h * ((w[i]['bookings'] as num) * 4) / maxV));
-      tp.text = TextSpan(text: 'W${i + 1}', style: const TextStyle(color: Colors.white70, fontSize: 10)); tp.layout(); tp.paint(cv, Offset(x + step * .25 - tp.width / 2, h + 4));
+      tp.text = TextSpan(text: 'W${i + 1}', style: const TextStyle(color: kMuted, fontSize: 10)); tp.layout(); tp.paint(cv, Offset(x + step * .25 - tp.width / 2, h + 4));
     }
-    final line = Paint()..color = Colors.white..strokeWidth = 2..style = PaintingStyle.stroke; final path = Path()..moveTo(pts.first.dx, pts.first.dy); for (final p in pts.skip(1)) { path.lineTo(p.dx, p.dy); } cv.drawPath(path, line);
-    for (final p in pts) { cv.drawCircle(p, 4, Paint()..color = kGold); cv.drawCircle(p, 4, Paint()..color = Colors.white..style = PaintingStyle.stroke..strokeWidth = 1.5); }
+    final line = Paint()..color = kNavy..strokeWidth = 2..style = PaintingStyle.stroke; final path = Path()..moveTo(pts.first.dx, pts.first.dy); for (final p in pts.skip(1)) { path.lineTo(p.dx, p.dy); } cv.drawPath(path, line);
+    for (final p in pts) { cv.drawCircle(p, 4, Paint()..color = kGold); cv.drawCircle(p, 4, Paint()..color = kNavy..style = PaintingStyle.stroke..strokeWidth = 1.5); }
   }
   @override bool shouldRepaint(covariant _Chart o) => o.w != w;
 }

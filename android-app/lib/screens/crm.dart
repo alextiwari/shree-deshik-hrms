@@ -463,24 +463,64 @@ class _UnitsS extends State<UnitsPage> {
   }
 }
 
-/// Book a unit from the phone: buyer, discount, booking amount.
+/// Book a unit from the phone: buyer, price, agreement value, project plan or this client's own plan, payments already received.
 Future<bool?> bookSheet(BuildContext context, Map u, Map p, Map? lead) async {
   final meta = await CrmMeta.get(); if (!context.mounted) return null;
-  final name = TextEditingController(text: '${lead?['name'] ?? ''}'), phone = TextEditingController(text: '${lead?['phone'] ?? ''}'), disc = TextEditingController(text: '0'), amt = TextEditingController(), price = TextEditingController(text: u['rate'] == null ? '' : '${(u['rate'] as num).round()}');
-  String mode = 'RTGS'; String? err; bool busy = false;
+  List plans = []; try { plans = List.from(await Api.I.get('/crm/plans?project_id=${p['id']}')); } catch (_) {}
+  if (!context.mounted) return null;
+  final name = TextEditingController(text: '${lead?['name'] ?? ''}'), phone = TextEditingController(text: '${lead?['phone'] ?? ''}'), disc = TextEditingController(text: '0'), agr = TextEditingController(), price = TextEditingController(text: u['rate'] == null ? '' : '${(u['rate'] as num).round()}');
+  String? err; bool busy = false; bool own = false; int? planId = plans.isNotEmpty ? plans.first['id'] as int : null;
+  final today = DateTime.now().toIso8601String().substring(0, 10);
+  // own plan rows: name, %, when (booking / stage / days)
+  final stages = <Map<String, dynamic>>[];
+  final pays = <Map<String, dynamic>>[{'date': today, 'amt': TextEditingController(), 'mode': 'RTGS', 'ref': TextEditingController()}];
+  num net() => (num.tryParse(price.text) ?? 0) - (num.tryParse(disc.text) ?? 0);
+  void fillFromPlan() { stages.clear(); final pl = plans.firstWhere((x) => x['id'] == planId, orElse: () => null);
+    for (final st in (pl?['stages'] as List? ?? [{'name': 'Booking amount', 'pct': 10, 'when': 'booking'}, {'name': 'Balance', 'pct': 90, 'when': 'stage'}])) {
+      stages.add({'name': TextEditingController(text: '${st['name']}'), 'pct': TextEditingController(text: '${st['pct']}'), 'when': st['when'] == 'days' ? 'days' : st['when'] == 'booking' ? 'booking' : 'stage', 'days': TextEditingController(text: '${st['days'] ?? 30}')}); } }
+  num pctTotal() => stages.fold<num>(0, (a, x) => a + (num.tryParse((x['pct'] as TextEditingController).text) ?? 0));
+  Widget head(String n, String t) => Padding(padding: const EdgeInsets.only(top: 14, bottom: 8), child: Row(children: [CircleAvatar(radius: 11, backgroundColor: Brand.orange, child: Text(n, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800))), const SizedBox(width: 8), Text(L.t(t), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))]));
   return showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (s) => StatefulBuilder(builder: (s, set) => Padding(padding: EdgeInsets.fromLTRB(18, 6, 18, MediaQuery.of(s).viewInsets.bottom + 20), child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    Text('${L.t('Book')} ${p['name']} · ${u['label']}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)), const SizedBox(height: 10),
+    Text('${L.t('Book')} ${p['name']} · ${u['label']}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+    head('1', 'Buyer'),
     TextField(controller: name, decoration: InputDecoration(labelText: '${L.t('Buyer name')} *')), const SizedBox(height: 8),
-    TextField(controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: '${L.t('Mobile Number')} *', prefixText: '+91 ')), const SizedBox(height: 8),
-    Row(children: [Expanded(child: TextField(controller: price, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('Price (₹)')))), const SizedBox(width: 8), Expanded(child: TextField(controller: disc, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('Discount (₹)'))))]), const SizedBox(height: 8),
-    Row(children: [Expanded(child: TextField(controller: amt, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('Booking amount received (₹)')))), const SizedBox(width: 8),
-      SizedBox(width: 120, child: DropdownButtonFormField<String>(value: mode, decoration: InputDecoration(labelText: L.t('Mode')), items: [for (final x in meta['pay_modes']) DropdownMenuItem(value: '$x', child: Text('$x'))], onChanged: (v) => set(() => mode = v ?? mode)))]),
+    TextField(controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: '${L.t('Mobile Number')} *', prefixText: '+91 ')),
+    head('2', 'Price & agreement value'),
+    Row(children: [Expanded(child: TextField(controller: price, keyboardType: TextInputType.number, onChanged: (_) => set(() {}), decoration: InputDecoration(labelText: L.t('Price (₹)')))), const SizedBox(width: 8), Expanded(child: TextField(controller: disc, keyboardType: TextInputType.number, onChanged: (_) => set(() {}), decoration: InputDecoration(labelText: L.t('Discount (₹)'))))]), const SizedBox(height: 8),
+    TextField(controller: agr, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: L.t('Agreement value (₹, registered)'))),
+    Padding(padding: const EdgeInsets.only(top: 6), child: Text('${L.t('Deal value')}: ${inr(net())}', style: const TextStyle(fontWeight: FontWeight.w800, color: Brand.orange))),
+    head('3', 'Payment plan of this client'),
+    Row(children: [Expanded(child: ChoiceChip(label: Center(child: Text(L.t('Project plan'))), selected: !own, onSelected: (_) => set(() => own = false))), const SizedBox(width: 8),
+      Expanded(child: ChoiceChip(label: Center(child: Text(L.t('Own plan'))), selected: own, onSelected: (_) => set(() { own = true; if (stages.isEmpty) fillFromPlan(); })))]), const SizedBox(height: 8),
+    if (!own && plans.isNotEmpty) DropdownButtonFormField<int>(value: planId, isExpanded: true, decoration: InputDecoration(labelText: L.t('Plan')), items: [for (final x in plans) DropdownMenuItem(value: x['id'] as int, child: Text('${x['name']} (${(x['stages'] as List).map((s) => s['pct']).join('/')})', overflow: TextOverflow.ellipsis))], onChanged: (v) => set(() => planId = v)),
+    if (own) ...[
+      for (final (i, st) in stages.indexed) Padding(padding: const EdgeInsets.only(bottom: 8), child: Row(children: [
+        Expanded(flex: 5, child: TextField(controller: st['name'] as TextEditingController, decoration: InputDecoration(isDense: true, labelText: '${i + 1}. ${L.t('Instalment')}'))), const SizedBox(width: 6),
+        SizedBox(width: 62, child: TextField(controller: st['pct'] as TextEditingController, keyboardType: TextInputType.number, onChanged: (_) => set(() {}), decoration: const InputDecoration(isDense: true, labelText: '%'))), const SizedBox(width: 6),
+        Expanded(flex: 4, child: DropdownButtonFormField<String>(value: st['when'] as String, isExpanded: true, decoration: const InputDecoration(isDense: true), items: [for (final e in {'booking': 'At booking', 'days': 'Days after', 'stage': 'On stage'}.entries) DropdownMenuItem(value: e.key, child: Text(L.t(e.value), overflow: TextOverflow.ellipsis))], onChanged: (v) => set(() => st['when'] = v ?? 'stage'))),
+        if (st['when'] == 'days') SizedBox(width: 52, child: TextField(controller: st['days'] as TextEditingController, keyboardType: TextInputType.number, decoration: const InputDecoration(isDense: true, labelText: 'days'))),
+        IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () => set(() => stages.removeAt(i)))])),
+      Row(children: [TextButton.icon(onPressed: () => set(() => stages.add({'name': TextEditingController(), 'pct': TextEditingController(text: '${(100 - pctTotal()).clamp(0, 100)}'), 'when': 'stage', 'days': TextEditingController(text: '30')})), icon: const Icon(Icons.add), label: Text(L.t('Add instalment'))), const Spacer(),
+        Text('${pctTotal()}% = ${inr(net() * pctTotal() / 100)}', style: TextStyle(fontWeight: FontWeight.w800, color: (pctTotal() - 100).abs() < 0.01 ? Brand.ok : Brand.err))]),
+    ],
+    head('4', 'Payments received till now'),
+    for (final (i, py) in pays.indexed) Padding(padding: const EdgeInsets.only(bottom: 8), child: Row(children: [
+      InkWell(onTap: () async { final d = await showDatePicker(context: s, firstDate: DateTime(2015), lastDate: DateTime.now(), initialDate: DateTime.tryParse('${py['date']}') ?? DateTime.now()); if (d != null) set(() => py['date'] = d.toIso8601String().substring(0, 10)); },
+        child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12), decoration: BoxDecoration(border: Border.all(color: Colors.black26), borderRadius: BorderRadius.circular(10)), child: Text('${py['date']}'.substring(5), style: const TextStyle(fontWeight: FontWeight.w700)))), const SizedBox(width: 6),
+      Expanded(child: TextField(controller: py['amt'] as TextEditingController, keyboardType: TextInputType.number, decoration: InputDecoration(isDense: true, labelText: L.t('Amount ₹')))), const SizedBox(width: 6),
+      SizedBox(width: 96, child: DropdownButtonFormField<String>(value: py['mode'] as String, isExpanded: true, decoration: const InputDecoration(isDense: true), items: [for (final x in meta['pay_modes']) DropdownMenuItem(value: '$x', child: Text('$x', overflow: TextOverflow.ellipsis))], onChanged: (v) => set(() => py['mode'] = v ?? 'RTGS'))),
+      IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () => set(() => pays.removeAt(i)))])),
+    Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: () => set(() => pays.add({'date': today, 'amt': TextEditingController(), 'mode': pays.isEmpty ? 'RTGS' : pays.last['mode'], 'ref': TextEditingController()})), icon: const Icon(Icons.add), label: Text(L.t('Add payment')))),
     if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: const TextStyle(color: Brand.err))),
     const SizedBox(height: 14),
-    FilledButton(style: FilledButton.styleFrom(backgroundColor: Brand.ok, padding: const EdgeInsets.symmetric(vertical: 14)), onPressed: busy ? null : () async {
+    FilledButton(style: FilledButton.styleFrom(backgroundColor: Brand.orange, padding: const EdgeInsets.symmetric(vertical: 14)), onPressed: busy ? null : () async {
       if (name.text.trim().isEmpty || phone.text.replaceAll(RegExp(r'\D'), '').length < 10) { set(() => err = L.t('Buyer name and 10 digit mobile needed')); return; }
+      if (own && (pctTotal() - 100).abs() > 0.01) { set(() => err = L.t('Instalments must add up to 100%')); return; }
       set(() => busy = true);
-      try { await Api.I.post('/crm/bookings', {'unit_id': u['id'], if (lead != null) 'lead_id': lead['id'], 'buyer_name': name.text.trim(), 'phone': phone.text.trim(), if (num.tryParse(price.text) != null) 'price': num.parse(price.text), 'discount': num.tryParse(disc.text) ?? 0, if (num.tryParse(amt.text) != null) 'booking_amount': num.parse(amt.text), 'mode': mode});
+      final payments = [for (final py in pays) if ((num.tryParse((py['amt'] as TextEditingController).text) ?? 0) > 0) {'paid_on': py['date'], 'amount': num.parse((py['amt'] as TextEditingController).text), 'mode': py['mode']}];
+      final custom = own ? [for (final st in stages) {'stage': (st['name'] as TextEditingController).text.trim(), 'pct': num.tryParse((st['pct'] as TextEditingController).text) ?? 0, 'when': st['when'], if (st['when'] == 'days') 'days': num.tryParse((st['days'] as TextEditingController).text) ?? 30}] : null;
+      try { await Api.I.post('/crm/bookings', {'unit_id': u['id'], if (lead != null) 'lead_id': lead['id'], 'buyer_name': name.text.trim(), 'phone': phone.text.trim(), if (num.tryParse(price.text) != null) 'price': num.parse(price.text), 'discount': num.tryParse(disc.text) ?? 0,
+          if (num.tryParse(agr.text) != null) 'agreement_value': num.parse(agr.text), if (!own && planId != null) 'plan_id': planId, if (custom != null) 'custom_stages': custom, 'payments': payments});
         if (s.mounted) { Navigator.pop(s, true); toast(context, L.t('Booked 🎉')); } } catch (x) { set(() { err = x.toString(); busy = false; }); } }, child: Text(L.t('Confirm booking'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
   ])))));
 }
