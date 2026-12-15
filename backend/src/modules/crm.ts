@@ -646,7 +646,7 @@ export class CrmController {
   }
   @Perm('crm.bookings', 'crm.receipts') @Get('crm/bookings/:id') async booking(@Param('id') id: string, @User() u: AuthUser) {
     const p: any[] = [idParam(id)]; const sc = this.bookingScope(u, p);
-    const b = await this.db.one(`SELECT b.*, b.price::float, b.discount::float, (b.price-b.discount)::float net, b.loan_amount::float, x.label unit, x.config, x.area_sqft::float, x.facing, p.name project, p.location, p.progress_pct, ${NAME_SQL('o')} owner_name, cp.name partner, cp.commission_pct::float
+    const b = await this.db.one(`SELECT b.*, b.price::float, b.discount::float, (b.price-b.discount)::float net, b.loan_amount::float, x.label unit, x.config, x.area_sqft::float, x.facing, p.id project_id, p.name project, p.location, p.rera_no rera, p.progress_pct, ${NAME_SQL('o')} owner_name, cp.name partner, cp.commission_pct::float
       FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id LEFT JOIN users ou ON ou.id=b.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id LEFT JOIN crm_partners cp ON cp.id=b.partner_id WHERE b.id=$1 AND ${sc}`, p);
     if (!b) throw new NotFoundException('Booking not found');
     const receipts = await this.db.q(`SELECT r.*, r.amount::float FROM crm_receipts r WHERE r.booking_id=$1 ORDER BY r.paid_on, r.id`, [b.id]);

@@ -194,7 +194,7 @@ test('parallel approval workflow (configurable)', async () => {
   const bal = ok(await api('anjali', 'GET', '/me/leave/balances'));
   // EL needs 15 days' notice: two weekdays ~16 days ahead
   const d0 = new Date(Date.now() + 16 * 864e5); while ([0, 6].includes(d0.getUTCDay())) d0.setUTCDate(d0.getUTCDate() + 1); const elFrom = d0.toISOString().slice(0, 10); d0.setUTCDate(d0.getUTCDate() + 1); const elTo = d0.toISOString().slice(0, 10);
-  const l = ok(await api('anjali', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal.find(b => b.code === 'EL').leave_type_id, from_date: elFrom, to_date: elTo, reason: 'Travel' }));
+  const l = ok(await api('anjali', 'POST', '/me/leave', { request_kind: 'full_day', leave_type_id: bal.find(b => b.code === (elTo.slice(0, 4) > new Date().toISOString().slice(0, 4) ? 'LWP' : 'EL')).leave_type_id, from_date: elFrom, to_date: elTo, reason: 'Travel' }));  // late December: next year's EL is not credited yet
   assert.equal(l.workflow.mode, 'parallel'); assert.equal(l.workflow.pending_approvers, 2, 'both approvers notified at once');
   const a = ok(await api('admin', 'GET', '/approvals/inbox')).find(t => t.request_type === 'leave' && t.request_id === l.id);
   ok(await api('admin', 'POST', `/approvals/${a.id}/decide`, { decision: 'approve', comment: 'ok' }));

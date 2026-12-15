@@ -416,3 +416,12 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - Jantri: agreement value = area × rate. Area = construction (row house/villa), saleable (apartment/mixed), plot (others) – changeable per project. Unit's own jantri_rate wins.
 - JV: partners, deals with any basis and shares (active deal must total 100%), units assigned to owners by hand or Excel column "OWNERSHIP / ALLOCATED TO"; contract % vs actual % shown; history kept. JV visible only to crm.inventory.manage / settings.manage.
 - Charges tab reuses /crm/projects/:id/charges with a live cost sheet. Still to do: charge dependencies/formula engine, JV report PDF/Excel, project templates, mobile-app Command Center.
+
+## v1.2.2 — charge engine, JV report, templates, letter formats, smart upload, plan OCR, app Command Center (Dec 2026)
+- Charge engine `backend/src/core/charge-engine.ts` (migration 054): calc = pct (of agreement / Jantri / higher of both / price), fixed, per_sqft, pct_of (other charges), slab (by area), formula (safe parser: + − × ÷ ( ) min max round ceil floor abs, vars agreement jantri price area carpet saleable construction plot floor, [Charge name]); GST on a charge, min/max, round. Loops refused. Used by bookings (applyCharges), quotations and POST crm/projects/:id/charges/preview. UI: components/ChargeEditor.tsx (Command Center Charges tab and Sales → Project charges).
+- JV report: GET projects-hub/:id/jv-report (?format=xlsx) + print page /projects-hub/jv-report/?id=.
+- Project templates: backend/src/modules/project-templates.ts (3 ready-made + saved from a project; create project with `template`, POST projects-hub/:id/apply-template adds only missing items). Page /projects-hub/templates/.
+- Letter formats: backend/src/modules/letter-templates.ts, page /crm/letter-formats/; /crm/letter/ prints project format → company format → built-in (kinds: receipt, allotment, demand, noc, possession, welcome, cancellation, custom).
+- Smart Excel: POST crm/inventory/detect (project + type per sheet), units import accepts `sheet`. Plan photo: tesseract.js in the browser (free, nothing sent outside) → POST projects-hub/:id/units/add.
+- Hub units hide buyer names unless crm.bookings / crm.leads.all or own booking.
+- App: screens/project_center.dart (read-only Command Center + live cost sheet), "Project details" on project cards; Sales menu items hidden per users.menu_hidden (myHidden).

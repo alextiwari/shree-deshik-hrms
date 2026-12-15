@@ -1,4 +1,6 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Patch, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import ExcelJS from 'exceljs';
+import { applyTemplate, templateData } from './project-templates';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Db, Q } from '../core/db';
 import { Audit } from '../core/audit';
@@ -52,7 +54,8 @@ export class ProjectHubController {
   }
   /** Create a project (Project Command Center → Create project). */
   @Perm(...EDIT) @Post('projects-hub') async create(@Body() b: any, @User() u: AuthUser) {
-    const d = pick(b, { name: { type: 'string', required: true, maxLen: 120 }, code: { type: 'string', maxLen: 30 }, crm_type: { type: 'string', enum: PTYPES as any }, status: { type: 'string', enum: STATUS as any }, location: 'string', subtype: { type: 'string', maxLen: 80 }, is_jv: 'bool', for_sale: 'bool' });
+    const d = pick(b, { name: { type: 'string', required: true, maxLen: 120 }, code: { type: 'string', maxLen: 30 }, crm_type: { type: 'string', enum: PTYPES as any }, status: { type: 'string', enum: STATUS as any }, location: 'string', subtype: { type: 'string', maxLen: 80 }, is_jv: 'bool', for_sale: 'bool', template: { type: 'string', maxLen: 30 } });
+    const tpl = d.template ? await templateData(this.db, d.template) : null; if (tpl && !d.crm_type && PTYPES.includes(tpl.crm_type as any)) d.crm_type = tpl.crm_type;
     if (await this.db.one('SELECT 1 FROM projects WHERE lower(name)=lower($1)', [d.name])) throw new BadRequestException(`A project named "${d.name}" already exists`);
     if (d.code && await this.db.one('SELECT 1 FROM projects WHERE lower(code)=lower($1)', [d.code])) throw new BadRequestException(`Code ${d.code} is already used`);
     const co = await this.db.one('SELECT id FROM companies ORDER BY id LIMIT 1');
@@ -60,6 +63,7 @@ export class ProjectHubController {
       const p = (await c.query(`INSERT INTO projects(company_id, name, code, crm_type, status, location, is_jv, for_sale, created_by, profile) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
         [co?.id ?? null, d.name, d.code ?? null, d.crm_type ?? null, d.status ?? 'active', d.location ?? null, d.is_jv ?? false, d.for_sale ?? true, u.userId, JSON.stringify({ details: { subtype: d.subtype ?? null } })])).rows[0];
       if (!d.code) await c.query(`UPDATE projects SET code='PRJ-' || lpad(id::text, 5, '0') WHERE id=$1 AND code IS NULL`, [p.id]);
+      if (tpl) { await applyTemplate(c, p.id, tpl.data); await c.query('UPDATE projects SET template_id=$2 WHERE id=$1', [p.id, tpl.id]); }
       return p;
     });
     await this.audit.log(u, 'project.create', 'project', r.id, null, { name: d.name }); return this.one(String(r.id), u);
@@ -78,7 +82,7 @@ export class ProjectHubController {
     const cats = [...new Set(units.map((x: any) => x.category ?? x.config).filter(Boolean))];
     const creator = p.created_by ? await this.db.one(`SELECT COALESCE(NULLIF(trim(e.first_name || ' ' || COALESCE(e.last_name,'')),''), u.email) n FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [p.created_by]) : null;
     return {
-      project: { ...p, created_by_name: creator?.n ?? null }, jv_allowed: canJv(u), edit_allowed: EDIT.some(x => can(u, x)), doc_categories: DOC_CATEGORIES,
+      project: { ...p, created_by_name: creator?.n ?? null }, jv_allowed: canJv(u), edit_allowed: EDIT.some(x => can(u, x)), doc_categories: [...new Set([...DOC_CATEGORIES, ...(p.profile?.doc_categories ?? [])])],
       kpis: { total: units.length, available: by('available'), hold: by('hold'), booked: by('booked'), sold: by('sold'), blocked: by('blocked'), agreement_value: agreement, priced_units: priced,
         booking_value: money.booking_value, received: money.received, outstanding: Math.max(0, money.booking_value - money.received), bookings: money.bookings, progress: p.progress_pct ?? 0, ...sales },
       jantri: { basis: jantriBasis(p), rate: p.profile?.jantri?.rate ?? null }, categories: cats,
@@ -160,11 +164,11 @@ export class ProjectHubController {
   @Perm(...VIEW) @Get('projects-hub/:id/units') async units(@Param('id') id: string, @User() u: AuthUser) {
     const p = await this.project(id);
     const rows = await this.db.q(`SELECT x.id, x.label, x.block, x.floor, x.category, x.config, x.facing, x.status, x.area_sqft::float, x.carpet_sqft::float, x.saleable_sqft::float, x.construction_sqft::float,
-        x.rate::float, x.jantri_rate::float, x.owner_kind, x.owner_partner_id, x.owner_deal_id, x.owner_note, x.owner_at, pp.name owner_name, pp.kind owner_partner_kind, b.buyer_name
+        x.rate::float, x.jantri_rate::float, x.owner_kind, x.owner_partner_id, x.owner_deal_id, x.owner_note, x.owner_at, pp.name owner_name, pp.kind owner_partner_kind, b.buyer_name, b.owner_user_id booked_by
       FROM crm_units x LEFT JOIN project_partners pp ON pp.id=x.owner_partner_id LEFT JOIN crm_bookings b ON b.unit_id=x.id AND b.status='active'
       WHERE x.project_id=$1 ORDER BY x.block NULLS FIRST, x.floor NULLS FIRST, length(x.label), x.label`, [p.id]);
-    const jv = canJv(u);
-    return rows.map((x: any) => ({ ...x, ...(jv ? {} : { owner_kind: null, owner_partner_id: null, owner_name: null, owner_deal_id: null, owner_note: null }), agreement: agreementValue(x, p) }));
+    const jv = canJv(u); const names = can(u, 'crm.bookings') || can(u, 'crm.leads.all');   // buyer names only for booking staff / managers, or the salesperson who booked it
+    return rows.map(({ booked_by, ...x }: any) => ({ ...x, buyer_name: names || booked_by === u.userId ? x.buyer_name : (x.buyer_name ? 'Booked' : null), ...(jv ? {} : { owner_kind: null, owner_partner_id: null, owner_name: null, owner_deal_id: null, owner_note: null }), agreement: agreementValue(x, p) }));
   }
   @Perm(...EDIT) @Post('projects-hub/:id/units/update') async updUnits(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
     const p = await this.project(id); const ids: number[] = Array.isArray(b?.unit_ids) ? b.unit_ids.map(Number).filter(Number.isInteger) : []; if (!ids.length) throw new BadRequestException('Choose units');
@@ -251,6 +255,22 @@ export class ProjectHubController {
     });
     await this.audit.log(u, 'project.ownership', 'project', p.id, null, { units: n, kind, partner: partner?.name ?? null }); return { updated: n };
   }
+  /** Add units from a list (plan OCR / manual) – existing unit numbers are skipped. */
+  @Perm(...EDIT) @Post('projects-hub/:id/units/add') async addUnits(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const p = await this.project(id); const rows = Array.isArray(b?.units) ? b.units.slice(0, 1000) : []; if (!rows.length) throw new BadRequestException('No units to add');
+    const n = (v: any) => (v === '' || v === null || v === undefined ? null : Number(v));
+    const clean = rows.map((x: any, i: number) => { const label = String(x?.label ?? '').trim().slice(0, 30); if (!label) throw new BadRequestException(`Row ${i + 1}: unit number is required`);
+      const v = { label, category: x?.category ? String(x.category).slice(0, 40) : null, config: x?.config ? String(x.config).slice(0, 40) : null, block: x?.block ? String(x.block).slice(0, 40) : null, floor: n(x?.floor),
+        carpet_sqft: n(x?.carpet_sqft), saleable_sqft: n(x?.saleable_sqft), construction_sqft: n(x?.construction_sqft), area_sqft: n(x?.area_sqft) };
+      for (const k of ['floor', 'carpet_sqft', 'saleable_sqft', 'construction_sqft', 'area_sqft'] as const) { const z = (v as any)[k]; if (z !== null && (!Number.isFinite(z) || z < (k === 'floor' ? -5 : 0) || z > 1e7)) throw new BadRequestException(`${label}: ${k.replace('_sqft', '')} is wrong`); }
+      return v; });
+    const r = await this.db.tx(async c => { let added = 0; const skipped: string[] = [];
+      for (const x of clean) { if ((await c.query('SELECT 1 FROM crm_units WHERE project_id=$1 AND lower(label)=lower($2)', [p.id, x.label])).rowCount) { skipped.push(x.label); continue; }
+        await c.query(`INSERT INTO crm_units(project_id, label, category, config, block, floor, carpet_sqft, saleable_sqft, construction_sqft, area_sqft, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'available')`,
+          [p.id, x.label, x.category, x.config, x.block, x.floor, x.carpet_sqft, x.saleable_sqft, x.construction_sqft, x.area_sqft]); added++; }
+      return { added, skipped }; });
+    await this.audit.log(u, 'project.units_add', 'project', p.id, null, { added: r.added, source: b?.source === 'ocr' ? 'plan photo' : 'list' }); return r;
+  }
   /** JV summary: partners, deals, contractual share vs actual allocation on the deal's basis, unallocated units, recent changes. */
   @Perm(...VIEW) @Get('projects-hub/:id/jv') async jvSummary(@Param('id') id: string, @User() u: AuthUser) {
     this.jv(u); const p = await this.project(id);
@@ -272,5 +292,41 @@ export class ProjectHubController {
       FROM unit_owner_history h JOIN crm_units x ON x.id=h.unit_id LEFT JOIN project_partners op ON op.id=h.old_partner_id LEFT JOIN project_partners np ON np.id=h.new_partner_id LEFT JOIN users us ON us.id=h.by_user LEFT JOIN employees e ON e.id=us.employee_id
       WHERE h.project_id=$1 ORDER BY h.at DESC LIMIT 60`, [p.id]);
     return { is_jv: p.is_jv, partners, deals, allocation, by_holder: [...groups.values()], unallocated: units.filter((x: any) => !x.owner_kind && !x.owner_partner_id).length, total: units.length, history };
+  }
+  /** JV report: holder-wise units / area / value / sold / revenue / collected, deal shares (agreement vs actual), unit list. ?format=xlsx downloads Excel. */
+  @Perm(...VIEW) @Get('projects-hub/:id/jv-report') async jvReport(@Param('id') id: string, @Query('format') fmt: string, @User() u: AuthUser, @Res({ passthrough: true }) res: any) {
+    this.jv(u); const p = await this.project(id); const s = await this.jvSummary(id, u);
+    const units = await this.db.q(`SELECT x.id, x.label, x.block, x.floor, x.config, x.category, x.status, x.owner_kind, x.owner_partner_id, x.owner_note, x.area_sqft::float, x.carpet_sqft::float, x.saleable_sqft::float, x.construction_sqft::float, x.jantri_rate::float, x.rate::float,
+        pp.name owner_name, b.buyer_name, (b.price-b.discount)::float booking_value, COALESCE((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received
+      FROM crm_units x LEFT JOIN project_partners pp ON pp.id=x.owner_partner_id
+      LEFT JOIN LATERAL (SELECT bb.* FROM crm_bookings bb WHERE bb.unit_id=x.id AND bb.status='active' ORDER BY bb.id DESC LIMIT 1) b ON true
+      WHERE x.project_id=$1 ORDER BY x.block NULLS FIRST, x.floor NULLS FIRST, x.label`, [p.id]);
+    const KIND: Record<string, string> = { builder: 'Builder', land_owner: 'Land owner', partner: 'JV partner', joint: 'Joint' };
+    const holderName = (x: any) => x.owner_name ?? (x.owner_kind ? KIND[x.owner_kind] ?? x.owner_kind : 'Unallocated');
+    const rows = units.map((x: any) => ({ ...x, holder: holderName(x), agreement_value: agreementValue(x, p).value ?? null, area: unitArea(x, jantriBasis(p)) }));
+    const hold = new Map<string, any>();
+    for (const x of rows) { const g = hold.get(x.holder) ?? { holder: x.holder, units: 0, available: 0, hold: 0, booked: 0, sold: 0, area: 0, agreement_value: 0, booking_value: 0, received: 0 };
+      g.units++; if (g[x.status] !== undefined) g[x.status]++; g.area += x.area ?? 0; g.agreement_value += x.agreement_value ?? 0; g.booking_value += x.booking_value ?? 0; g.received += x.received ?? 0; hold.set(x.holder, g); }
+    const pn = (pid: number) => s.partners.find((x: any) => x.id === pid)?.name ?? '—';
+    const deals = s.deals.map((d: any) => ({ id: d.id, name: d.name, basis: d.basis, status: d.status, ref_no: d.ref_no, agreement_date: d.agreement_date, applies: d.applies, terms: d.terms,
+      shares: (s.allocation.find((a: any) => a.deal_id === d.id)?.shares ?? []).map((x: any) => ({ ...x, partner: pn(x.partner_id) })) }));
+    const out = { project: { id: p.id, name: p.name, code: p.code, location: p.location, rera_no: p.rera_no, crm_type: p.crm_type }, generated_at: new Date().toISOString(), jantri_basis: jantriBasis(p),
+      holders: [...hold.values()], deals, partners: s.partners, units: rows, unallocated: s.unallocated, total: s.total, history: s.history };
+    await this.audit.log(u, 'project.jv_report', 'project', p.id, null, { format: fmt === 'xlsx' ? 'xlsx' : 'json' });
+    if (fmt !== 'xlsx') return out;
+    const wb = new ExcelJS.Workbook(); wb.creator = 'SDIHRMS';
+    const sheet = (name: string, head: string[], data: any[][], money: number[] = []) => { const ws = wb.addWorksheet(name); const h = ws.addRow(head); h.font = { bold: true, color: { argb: 'FFFFFFFF' } }; h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F1B2D' } };
+      for (const r of data) ws.addRow(r); ws.columns.forEach((c, i) => { c.width = Math.max(12, Math.min(40, head[i].length + 4)); if (money.includes(i)) c.numFmt = '#,##,##0'; }); ws.views = [{ state: 'frozen', ySplit: 1 }]; return ws; };
+    const t = wb.addWorksheet('Summary'); t.addRow([`JV report – ${p.name} (${p.code ?? ''})`]).font = { bold: true, size: 14 }; t.addRow([`Generated ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · ${s.total} units · ${s.unallocated} unallocated · Jantri on ${jantriBasis(p)} area`]); t.addRow([]);
+    const hh = t.addRow(['Holder', 'Units', 'Available', 'Hold', 'Booked', 'Sold', 'Area (sq ft)', 'Agreement value', 'Booking value', 'Collected']); hh.font = { bold: true };
+    for (const g of hold.values()) t.addRow([g.holder, g.units, g.available, g.hold, g.booked, g.sold, Math.round(g.area), Math.round(g.agreement_value), Math.round(g.booking_value), Math.round(g.received)]);
+    t.columns.forEach((c, i) => { c.width = i === 0 ? 28 : 15; if (i >= 6) c.numFmt = '#,##,##0'; });
+    sheet('Deals', ['Deal', 'Status', 'Basis', 'Partner', 'Agreement %', 'Allocated %', 'Difference %', 'Allocated measure'], deals.flatMap((d: any) => d.shares.length ? d.shares.map((x: any) => [d.name, d.status, d.basis, x.partner, x.contract_pct, x.actual_pct, x.variance, Math.round(x.actual_value)]) : [[d.name, d.status, d.basis, '', '', '', '', '']]));
+    sheet('Units', ['Unit', 'Block', 'Floor', 'Type', 'Category', 'Status', 'Owner', 'Area (sq ft)', 'Jantri rate', 'Agreement value', 'Buyer', 'Booking value', 'Collected', 'Note'],
+      rows.map((x: any) => [x.label, x.block, x.floor, x.config, x.category, x.status, x.holder, x.area, x.jantri_rate, x.agreement_value, x.buyer_name, x.booking_value, x.received || null, x.owner_note]), [9, 11, 12]);
+    sheet('Partners', ['Name', 'Type', 'Company', 'Phone', 'Email', 'PAN', 'GST', 'Active'], s.partners.map((x: any) => [x.name, x.kind, x.company, x.phone, x.email, x.pan, x.gst, x.is_active ? 'Yes' : 'No']));
+    sheet('Ownership changes', ['When', 'Unit', 'From', 'To', 'Reason', 'By'], s.history.map((h: any) => [new Date(h.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), h.label, h.old_name ?? h.old_kind ?? 'Unallocated', h.new_name ?? h.new_kind ?? 'Unallocated', h.reason, h.by_name]));
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); res.setHeader('Content-Disposition', `attachment; filename="JV-report-${String(p.code ?? p.id)}.xlsx"`);
+    return new StreamableFile(Buffer.from(await wb.xlsx.writeBuffer()));
   }
 }

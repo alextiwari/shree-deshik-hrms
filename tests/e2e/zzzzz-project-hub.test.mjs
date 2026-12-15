@@ -95,3 +95,13 @@ test('inventory Excel: ownership column assigns units to partners (unknown names
   assert.equal(U.find(x => x.label === 'G-01').owner_name, 'Ramesh Bhai'); assert.equal(U.find(x => x.label === 'G-01').rate, 2000000, 'price not taken from the Jantri column');
   assert.equal(U.find(x => x.label === 'G-01').jantri_rate, 2500); assert.equal(U.find(x => x.label === '101').owner_kind, 'builder'); assert.equal(U.find(x => x.label === '102').owner_kind, null);
 });
+
+test('JV report: holder totals, deal shares, Excel download, only for JV rights', async () => {
+  const r = ok(await api('admin', 'GET', `/projects-hub/${A.id}/jv-report`));
+  assert.equal(r.holders.reduce((a, g) => a + g.units, 0), r.total); assert.ok(r.deals.length >= 1 && r.deals[0].shares.every(x => x.partner));
+  assert.ok(r.units.every(x => x.holder)); assert.ok(r.holders.some(g => g.agreement_value > 0));
+  const x = await fetch(`${API}/projects-hub/${A.id}/jv-report?format=xlsx`, { headers: { Authorization: `Bearer ${T.admin}` } });
+  assert.equal(x.status, 200); assert.match(x.headers.get('content-type'), /spreadsheetml/);
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.load(Buffer.from(await x.arrayBuffer())); assert.deepEqual(wb.worksheets.map(w => w.name), ['Summary', 'Deals', 'Units', 'Partners', 'Ownership changes']);
+  assert.equal((await api('acc', 'GET', `/projects-hub/${A.id}/jv-report`)).status, 403);
+});

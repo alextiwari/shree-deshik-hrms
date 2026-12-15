@@ -4,9 +4,11 @@
 import { ReactNode, useEffect, useMemo, useState } from 'react';
 import * as I from 'lucide-react';
 import { Badge, ErrorBox, Modal, PageHead, useLoad, useToast } from './ui';
-import { api, patch, post, put, upload, inr, fmtDate, fmtDT, fileUrl } from '@/lib/api';
+import { api, download, patch, post, put, upload, inr, fmtDate, fmtDT, fileUrl } from '@/lib/api';
 import { ProjectLocation } from './ProjectLocation';
 import { StagesAndUpdates } from './Crm2';
+import { ChargeEditor } from './ChargeEditor';
+import { PlanOcr, SmartExcelUpload } from './SmartUpload';
 
 /* ------------------------------------------------------------------ shared bits */
 export const PTYPE: Record<string, [string, any, string]> = {
@@ -34,11 +36,11 @@ function SectionForm({ title, icon, pid, section, fields, value, onSaved, can, e
 
 /* ------------------------------------------------------------------ project list + create */
 export function ProjectsHubList() {
-  const L = useLoad<any[]>('/projects-hub'); const [q, setQ] = useState(''); const [t, setT] = useState(''); const [nw, setNw] = useState(false);
+  const L = useLoad<any[]>('/projects-hub'); const [q, setQ] = useState(''); const [t, setT] = useState(''); const [nw, setNw] = useState(false); const [xl, setXl] = useState(false);
   useEffect(() => { if (new URLSearchParams(location.search).get('new')) setNw(true); }, []);
   const rows = (L.data ?? []).filter(p => (!t || p.crm_type === t) && (!q || `${p.name} ${p.code} ${p.location}`.toLowerCase().includes(q.toLowerCase())));
   return <>
-    <PageHead title="Projects" sub="Every project in one place – open a project to manage its details, inventory, JV, charges, plans, documents and more."><button className="btn primary" onClick={() => setNw(true)}><I.Plus size={15} />Create project</button></PageHead>
+    <PageHead title="Projects" sub="Every project in one place – open a project to manage its details, inventory, JV, charges, plans, documents and more."><button className="btn" onClick={() => setXl(true)}><I.FileSpreadsheet size={15} />Upload inventory Excel</button><a className="btn" href="/projects-hub/templates/"><I.LayoutTemplate size={15} />Templates</a><button className="btn primary" onClick={() => setNw(true)}><I.Plus size={15} />Create project</button></PageHead>
     <ErrorBox e={L.error} />
     <div className="ptype-row mb">{[['', 'All', I.LayoutGrid, '#0F1B2D'] as any, ...Object.entries(PTYPE).map(([k, v]) => [k, v[0], v[1], v[2]])].map(([k, l, Ic, c]) => { const n = (L.data ?? []).filter(p => !k || p.crm_type === k).length;
       return <button key={k} className={`ptype-chip${t === k ? ' on' : ''}`} style={{ ['--pc' as any]: c }} onClick={() => setT(k)}><Ic size={16} />{l}<b>{n}</b></button>; })}
@@ -51,16 +53,21 @@ export function ProjectsHubList() {
           {p.total > 0 && <div className="pbar"><i className="g" style={{ width: `${(p.booked + p.sold) / p.total * 100}%` }} /><i className="a" style={{ width: `${p.hold / p.total * 100}%` }} /></div>}</div></a>; })}
       {L.data && !rows.length && <div className="card empty" style={{ gridColumn: '1/-1' }}>No project here yet. <button className="btn sm primary" onClick={() => setNw(true)}>Create project</button></div>}</div>
     {nw && <CreateProject onClose={() => setNw(false)} />}
+    {xl && <SmartExcelUpload projects={L.data ?? []} onClose={() => setXl(false)} onDone={() => { setXl(false); L.reload(); }} />}
   </>;
 }
 function CreateProject({ onClose }: { onClose: () => void }) {
-  const [v, setV] = useState<any>({ name: '', crm_type: 'row_house', status: 'active', location: '', subtype: '', code: '', is_jv: false }); const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState(false);
+  const [v, setV] = useState<any>({ name: '', crm_type: 'row_house', status: 'active', location: '', subtype: '', code: '', is_jv: false, template: '' }); const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState(false);
+  const TL = useLoad<any[]>('/project-templates'); const tp = (TL.data ?? []).find(t => t.key === v.template);
   const smart = v.crm_type === 'mixed' ? 'Residential + commercial: shops on ground / first floor and flats above are kept as two groups everywhere (inventory, charges, reports).' : v.crm_type === 'row_house' ? 'Row houses / villas: agreement value (Jantri) uses the construction area.' : v.crm_type === 'apartment' ? 'Apartments: agreement value (Jantri) uses the saleable area.' : 'Plots / commercial: agreement value uses the plot area (changeable).';
-  return <Modal title="Create project" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !v.name.trim()} onClick={async () => { setBusy(true); try { const r = await post('/projects-hub', { ...v, code: v.code || undefined, subtype: v.subtype || undefined, location: v.location || undefined }); location.href = `/projects-hub/view/?id=${r.project.id}`; } catch (e) { setErr(e); setBusy(false); } }}><I.Check size={15} />Create and open</button></>}>
+  return <Modal title="Create project" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !v.name.trim()} onClick={async () => { setBusy(true); try { const r = await post('/projects-hub', { ...v, code: v.code || undefined, subtype: v.subtype || undefined, location: v.location || undefined, template: v.template || undefined }); location.href = `/projects-hub/view/?id=${r.project.id}`; } catch (e) { setErr(e); setBusy(false); } }}><I.Check size={15} />Create and open</button></>}>
     <ErrorBox e={err} />
     <label className="small muted">Project type</label>
     <div className="ptype-pick">{Object.entries(PTYPE).map(([k, [l, Ic, c]]) => <button key={k} type="button" className={v.crm_type === k ? 'on' : ''} style={{ ['--pc' as any]: c }} onClick={() => setV({ ...v, crm_type: k })}><span><Ic size={22} strokeWidth={1.8} /></span>{l}</button>)}</div>
     <div className="note small mt">{smart}</div>
+    <div className="fld mt"><label>Start from a template (charges, payment plans, amenities, sections…)</label><select value={v.template} onChange={e => { const t = (TL.data ?? []).find(x => x.key === e.target.value); setV({ ...v, template: e.target.value, ...(t?.crm_type && PTYPE[t.crm_type] ? { crm_type: t.crm_type } : {}) }); }}>
+      <option value="">Blank project</option>{(TL.data ?? []).map(t => <option key={t.key} value={t.key}>{t.name}{t.builtin ? ' (ready-made)' : ''}</option>)}</select>
+      {tp && <div className="hint">{tp.description ?? ''} Adds {tp.summary.charges} charges, {tp.summary.plans} plans, {tp.summary.amenities} amenities, {tp.summary.custom_sections + tp.summary.about_sections} sections.</div>}</div>
     <div className="form mt"><div className="fld full"><label>Project name *</label><input autoFocus value={v.name} onChange={e => setV({ ...v, name: e.target.value })} placeholder="Ayodhya Villa" /></div>
       <div className="fld"><label>Project code</label><input value={v.code} onChange={e => setV({ ...v, code: e.target.value })} placeholder="Auto (PRJ-00012)" /></div>
       <div className="fld"><label>Sub-type</label><input value={v.subtype} onChange={e => setV({ ...v, subtype: e.target.value })} placeholder="G+4 tower with shops" /></div>
@@ -134,8 +141,25 @@ function Overview({ d, go, reload }: { d: any; go: (t: string) => void; reload: 
       <div className="card"><div className="card-h"><I.BookOpen size={16} style={{ color: 'var(--c-primary)' }} /><h3>About</h3><button className="btn sm right" onClick={() => go('about')}>Edit</button></div><div className="card-b">{p.profile?.about?.intro ? <p style={{ marginTop: 0 }}>{p.profile.about.intro}</p> : <p className="muted" style={{ marginTop: 0 }}>No introduction yet.</p>}
         {(p.profile?.about?.highlights ?? []).length > 0 && <ul className="pcc-hl">{p.profile.about.highlights.map((h: string) => <li key={h}><I.Check size={14} />{h}</li>)}</ul>}
         <div className="small muted">Created {p.created_by_name ? `by ${p.created_by_name}` : ''} {p.created_at ? fmtDate(p.created_at) : ''}</div></div></div>
+      {d.edit_allowed && <TemplateCard d={d} reload={reload} />}
     </div>
   </div>;
+}
+
+function TemplateCard({ d, reload }: { d: any; reload: () => void }) {
+  const p = d.project; const toast = useToast(); const [m, setM] = useState<'' | 'save' | 'apply'>(''); const [v, setV] = useState<any>({ name: `${p.name} setup`, description: '', template: '' }); const [err, setErr] = useState<any>(null);
+  const TL = useLoad<any[]>(m === 'apply' ? '/project-templates' : null, [m]);
+  return <div className="card"><div className="card-h"><I.LayoutTemplate size={16} style={{ color: 'var(--c-primary)' }} /><h3>Templates</h3><a className="small right" href="/projects-hub/templates/">All templates</a></div>
+    <div className="card-b row" style={{ gap: 8, flexWrap: 'wrap' }}><button className="btn" onClick={() => setM('save')}><I.Save size={14} />Save this setup as a template</button><button className="btn" onClick={() => setM('apply')}><I.Wand2 size={14} />Apply a template</button>
+      <div className="small muted" style={{ flexBasis: '100%' }}>A template keeps charges, payment plans, amenities, Jantri basis, custom sections and document categories – never units, buyers or money.</div></div>
+    {m && <Modal title={m === 'save' ? 'Save as template' : 'Apply a template'} onClose={() => { setM(''); setErr(null); }} footer={<><button className="btn" onClick={() => setM('')}>Cancel</button><button className="btn primary" onClick={async () => { setErr(null);
+        try { if (m === 'save') { await post('/project-templates', { project_id: p.id, name: v.name, description: v.description || undefined }); toast('Template saved'); }
+          else { const r = await post(`/projects-hub/${p.id}/apply-template`, { template: v.template }); toast(`Added: ${Object.entries(r.added).filter(([, n]) => n).map(([k, n]) => `${n} ${k.replace('_', ' ')}`).join(', ') || 'nothing new'}`); reload(); }
+          setM(''); } catch (e) { setErr(e); } }}><I.Check size={15} />{m === 'save' ? 'Save template' : 'Apply'}</button></>}>
+      <ErrorBox e={err} />
+      {m === 'save' ? <div className="form"><div className="fld full"><label>Template name</label><input value={v.name} onChange={e => setV({ ...v, name: e.target.value })} /></div><div className="fld full"><label>Description</label><input value={v.description} onChange={e => setV({ ...v, description: e.target.value })} placeholder="When to use it" /></div></div>
+        : <><div className="fld"><label>Template</label><select value={v.template} onChange={e => setV({ ...v, template: e.target.value })}><option value="">Choose…</option>{(TL.data ?? []).map(t => <option key={t.key} value={t.key}>{t.name}{t.builtin ? ' (ready-made)' : ''}</option>)}</select></div>
+          <p className="small muted">Only adds what this project does not have yet (same names are skipped). Nothing is deleted or changed.</p></>}</Modal>}</div>;
 }
 
 function Details({ d, reload }: { d: any; reload: () => void }) {
@@ -199,7 +223,7 @@ const ST: Record<string, string> = { available: 'b-green', hold: 'b-amber', book
 function Inventory({ d, reload }: { d: any; reload: () => void }) {
   const p = d.project; const can = d.edit_allowed; const toast = useToast();
   const U = useLoad<any[]>(`/projects-hub/${p.id}/units`, [p.id]); const [sel, setSel] = useState<Set<number>>(new Set()); const [fs, setFs] = useState(''); const [fo, setFo] = useState(''); const [q, setQ] = useState('');
-  const [bulk, setBulk] = useState<any>(null); const [own, setOwn] = useState<any>(null); const [err, setErr] = useState<any>(null);
+  const [bulk, setBulk] = useState<any>(null); const [own, setOwn] = useState<any>(null); const [err, setErr] = useState<any>(null); const [ocr, setOcr] = useState(false); const [xl, setXl] = useState(false);
   const [jr, setJr] = useState<any>({ rate: p.profile?.jantri?.rate ?? '', basis: d.jantri.basis, round: p.profile?.jantri?.round ?? 1 });
   const rows = (U.data ?? []).filter(x => (!fs || x.status === fs) && (!fo || (fo === 'none' ? !x.owner_kind && !x.owner_partner_id : String(x.owner_partner_id ?? x.owner_kind) === fo)) && (!q || `${x.label} ${x.block ?? ''} ${x.config ?? ''} ${x.buyer_name ?? ''}`.toLowerCase().includes(q.toLowerCase())));
   const all = rows.length > 0 && rows.every(x => sel.has(x.id)); const tv = rows.reduce((a, x) => a + (x.agreement?.value ?? 0), 0);
@@ -211,7 +235,7 @@ function Inventory({ d, reload }: { d: any; reload: () => void }) {
           <div className="fld"><label>Round to</label><select disabled={!can} value={jr.round} onChange={e => setJr({ ...jr, round: e.target.value })}>{[1, 10, 100, 1000].map(n => <option key={n} value={n}>₹{n}</option>)}</select></div></div>
           <p className="small muted" style={{ marginBottom: 0 }}>Agreement value = area × Jantri rate. A unit's own Jantri rate (bulk edit) wins over the project rate. Example: 1,170 sq ft × ₹2,200 = ₹25,74,000.</p></div></div>
       <div className="card"><div className="card-b"><div className="pcc-money small-money">{[['Units', rows.length], ['Available', rows.filter(x => x.status === 'available').length], ['Booked / sold', rows.filter(x => ['booked', 'sold'].includes(x.status)).length], ['Agreement value', cr(tv)]].map(([l, v]) => <div key={l as string}><small>{l}</small><b>{v}</b></div>)}</div>
-        <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}><a className="btn sm" href={`/crm/inventory/?project=${p.id}`}><I.Plus size={14} />Add units / import Excel</a><a className="btn sm" href={`/crm/units/?project=${p.id}`}><I.Table2 size={14} />Bulk edit sheet</a><a className="btn sm" href={`/crm/plans/?project=${p.id}`}><I.Box size={14} />2D / 3D plan</a></div></div></div>
+        <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}><a className="btn sm" href={`/crm/inventory/?project=${p.id}`}><I.Plus size={14} />Add units</a>{can && <><button className="btn sm" onClick={() => setXl(true)}><I.FileSpreadsheet size={14} />Smart Excel upload</button><button className="btn sm" onClick={() => setOcr(true)}><I.ScanText size={14} />Units from plan photo</button></>}<a className="btn sm" href={`/crm/units/?project=${p.id}`}><I.Table2 size={14} />Bulk edit sheet</a><a className="btn sm" href={`/crm/plans/?project=${p.id}`}><I.Box size={14} />2D / 3D plan</a></div></div></div>
     </div>
     <div className="card"><div className="card-b">
       <div className="row mb" style={{ gap: 6, flexWrap: 'wrap' }}><select value={fs} onChange={e => setFs(e.target.value)} style={{ width: 'auto' }}><option value="">All status</option>{Object.keys(ST).map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}</select>
@@ -228,6 +252,8 @@ function Inventory({ d, reload }: { d: any; reload: () => void }) {
           {d.jv_allowed && p.is_jv && <td><OwnerBadge x={x} /></td>}</tr>)}
         {U.data && !rows.length && <tr><td colSpan={10} className="empty">No units. Add them with “Add units / import Excel”.</td></tr>}</tbody></table></div></div></div>
     {bulk && <BulkUnits pid={p.id} ids={[...sel]} onClose={() => setBulk(null)} onDone={() => { setBulk(null); U.reload(); reload(); }} />}
+    {ocr && <PlanOcr pid={p.id} ptype={p.crm_type} onClose={() => setOcr(false)} onDone={() => { setOcr(false); U.reload(); reload(); }} />}
+    {xl && <SmartExcelUpload projects={[{ id: p.id, name: p.name, crm_type: p.crm_type }]} onClose={() => setXl(false)} onDone={() => { setXl(false); U.reload(); reload(); }} />}
     {own && <AssignOwner d={d} ids={[...sel]} onClose={() => setOwn(null)} onDone={() => { setOwn(null); setSel(new Set()); U.reload(); }} />}
   </div>;
 }
@@ -268,6 +294,7 @@ function Jv({ d, reload }: { d: any; reload: () => void }) {
         <div className="card-b">{j?.by_holder.map((g: any) => <div key={g.key} className="hold-row"><OwnerBadge x={{ owner_partner_id: g.partner_id, owner_kind: g.kind, owner_name: g.partner_id ? pn(g.partner_id) : null, owner_partner_kind: j.partners.find((x: any) => x.id === g.partner_id)?.kind }} />
           <div className="bar" style={{ flex: 1, height: 10 }}><i style={{ width: `${g.units / (j.total || 1) * 100}%`, background: 'var(--c-primary)' }} /></div><span className="small"><b>{g.units}</b> units · {g.available} free · {cr(g.value)}</span></div>)}</div></div>
     </div>
+    <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}><button className="btn" onClick={() => download(`/projects-hub/${p.id}/jv-report?format=xlsx`, `JV-report-${p.code}.xlsx`).catch((e: any) => toast(e.message, true))}><I.FileSpreadsheet size={15} />JV report Excel</button><a className="btn" href={`/projects-hub/jv-report/?id=${p.id}`}><I.Printer size={15} />JV report PDF</a></div>
     <div className="card"><div className="card-h"><I.FileSignature size={16} /><h3>JV deals</h3><span className="small muted">Create the deal exactly as signed – nothing is fixed</span>{can && <button className="btn sm primary right" onClick={() => setDe({ basis: 'units', status: 'draft', shares: [] })}><I.Plus size={14} />Create deal</button>}</div>
       <div className="card-b">{j?.deals.map((dl: any) => { const al = j.allocation.find((a: any) => a.deal_id === dl.id);
         return <div key={dl.id} className="deal"><div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><b>{dl.name}</b>{dl.ref_no && <span className="small muted">{dl.ref_no}</span>}<Badge s={dl.status === 'active' ? 'active' : dl.status === 'draft' ? 'draft' : 'cancelled'}>{dl.status}</Badge><span className="small muted">basis: {dl.basis}</span>
@@ -311,41 +338,8 @@ function DealForm({ pid, v0, partners, onClose, onDone }: { pid: number; v0: any
       <div className="fld full"><label>Sharing conditions / special terms</label><textarea rows={3} value={v.terms ?? ''} onChange={e => setV({ ...v, terms: e.target.value })} /></div></div></Modal>;
 }
 
-/* ------------------------------------------------------------------ charges + live cost sheet */
-function Charges({ d }: { d: any }) {
-  const p = d.project; const can = d.edit_allowed; const toast = useToast(); const C = useLoad<any>(`/crm/projects/${p.id}/charges`, [p.id]); const U = useLoad<any[]>(`/projects-hub/${p.id}/units`, [p.id]);
-  const [rows, setRows] = useState<any[]>([]); const [err, setErr] = useState<any>(null); const [area, setArea] = useState<any>(''); const [rate, setRate] = useState<any>(p.profile?.jantri?.rate ?? ''); const [uid, setUid] = useState('');
-  useEffect(() => { if (C.data) setRows(C.data.charges.map((x: any) => ({ ...x }))); }, [C.data]);
-  useEffect(() => { const u = (U.data ?? []).find(x => String(x.id) === uid); if (u) { setArea(u.agreement?.area ?? ''); setRate(u.agreement?.rate ?? ''); } }, [uid, U.data]);
-  const av = (Number(area) || 0) * (Number(rate) || 0);
-  const amt = (c: any) => c.calc === 'pct' ? av * Number(c.value) / 100 : c.calc === 'per_sqft' ? Number(area || 0) * Number(c.value) : Number(c.value);
-  const live = rows.filter(c => c.is_active !== false && !c.optional); const total = av + live.reduce((a, c) => a + amt(c), 0);
-  return <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1.7fr) minmax(0,1fr)', alignItems: 'start' }}>
-    <div className="card"><div className="card-h"><I.IndianRupee size={16} /><h3>Charges configuration</h3><span className="small muted">Only what applies to this project</span>
-      {can && <><button className="btn sm right" onClick={() => setRows([...rows, { name: 'New charge', calc: 'fixed', value: 0, paid_to: 'builder', is_active: true }])}><I.Plus size={14} />Create charge</button>
-        <button className="btn sm primary" onClick={async () => { try { await put(`/crm/projects/${p.id}/charges`, { charges: rows.map((x, i) => ({ ...x, sort: i })) }); toast('Charges saved – used in cost sheets and new bookings'); C.reload(); setErr(null); } catch (e) { setErr(e); } }}><I.Check size={14} />Save</button></>}</div>
-      <div className="card-b"><ErrorBox e={err} />
-        <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Charge</th><th>Calculation</th><th className="num">Rate / amount</th><th>Paid to</th><th>Applies to</th><th>Optional</th><th>Active</th><th></th></tr></thead><tbody>
-          {rows.map((c, i) => <tr key={i}><td><input disabled={!can} value={c.name} onChange={e => setRows(rows.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} /></td>
-            <td><select disabled={!can} value={c.calc} onChange={e => setRows(rows.map((x, j) => j === i ? { ...x, calc: e.target.value } : x))}><option value="pct">% of agreement value</option><option value="fixed">Fixed ₹</option><option value="per_sqft">₹ per sq ft</option></select></td>
-            <td className="num"><input disabled={!can} type="number" value={c.value} onChange={e => setRows(rows.map((x, j) => j === i ? { ...x, value: e.target.value } : x))} style={{ maxWidth: 110 }} /></td>
-            <td><select disabled={!can} value={c.paid_to} onChange={e => setRows(rows.map((x, j) => j === i ? { ...x, paid_to: e.target.value } : x))}><option value="builder">Builder</option><option value="government">Government</option><option value="other">Other</option></select></td>
-            <td><input disabled={!can} value={c.applies_to ?? ''} placeholder="All units" onChange={e => setRows(rows.map((x, j) => j === i ? { ...x, applies_to: e.target.value || null } : x))} style={{ maxWidth: 110 }} /></td>
-            <td><input type="checkbox" disabled={!can} checked={!!c.optional} onChange={e => setRows(rows.map((x, j) => j === i ? { ...x, optional: e.target.checked } : x))} /></td>
-            <td><input type="checkbox" disabled={!can} checked={c.is_active !== false} onChange={e => setRows(rows.map((x, j) => j === i ? { ...x, is_active: e.target.checked } : x))} /></td>
-            <td>{can && <button className="btn sm" onClick={() => setRows(rows.filter((_, j) => j !== i))}><I.Trash2 size={13} /></button>}</td></tr>)}
-          {!rows.length && <tr><td colSpan={8} className="muted">No charges yet – pick from the library below or press Create charge.</td></tr>}</tbody></table></div>
-        {can && C.data && <><h3 className="mt">From the charge library</h3><div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>{C.data.presets.filter((x: any) => !rows.some(r => r.name.toLowerCase() === x.name.toLowerCase())).map((x: any) => <button key={x.name} className="btn sm" title={x.note} onClick={() => setRows([...rows, { ...x, is_active: true }])}><I.Plus size={12} />{x.name}</button>)}</div>
-          <p className="small muted">Rates in the library are only starting points – confirm GST, stamp duty and registration with your CA before saving.</p></>}</div></div>
-    <div className="card pcc-cost"><div className="card-h"><I.Calculator size={16} /><h3>Cost sheet preview</h3></div><div className="card-b">
-      <div className="form"><div className="fld full"><label>Unit</label><select value={uid} onChange={e => setUid(e.target.value)}><option value="">Type area & rate yourself</option>{(U.data ?? []).map(x => <option key={x.id} value={x.id}>{x.label} · {x.config ?? x.category ?? ''}</option>)}</select></div>
-        <div className="fld"><label>{d.jantri.basis === 'construction' ? 'Construction' : d.jantri.basis === 'saleable' ? 'Saleable' : 'Area'} (sq ft)</label><input type="number" value={area} onChange={e => setArea(e.target.value)} /></div><div className="fld"><label>Jantri rate ₹/sq ft</label><input type="number" value={rate} onChange={e => setRate(e.target.value)} /></div></div>
-      <table className="tbl mt"><tbody><tr><td>Agreement value ({area || 0} × {inr(Number(rate) || 0)})</td><td className="num"><b>{inr(av)}</b></td></tr>
-        {live.map(c => <tr key={c.name}><td>{c.name} <span className="small muted">{c.calc === 'pct' ? `${c.value}%` : c.calc === 'per_sqft' ? `₹${c.value}/sq ft` : ''}</span></td><td className="num">{inr(Math.round(amt(c)))}</td></tr>)}</tbody></table>
-      <div className="pcc-total"><span>Total payable</span><b>{inr(Math.round(total))}</b></div>
-      <p className="small muted" style={{ marginBottom: 0 }}>Optional charges are added only when chosen at booking. Saved bookings keep their own charges – changing this list does not rewrite them.</p></div></div>
-  </div>;
-}
+/* ------------------------------------------------------------------ charges (engine) */
+function Charges({ d }: { d: any }) { return <ChargeEditor pid={d.project.id} can={d.edit_allowed} jantriBasis={d.jantri.basis} />; }
 
 /* ------------------------------------------------------------------ payment plans */
 function Plans({ d, reload }: { d: any; reload: () => void }) {

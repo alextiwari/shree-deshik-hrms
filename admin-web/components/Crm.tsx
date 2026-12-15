@@ -220,7 +220,7 @@ export function CostSheet({ b, onChanged }: { b: any; onChanged?: () => void }) 
   const cs = b.cost_sheet; const toast = useToast(); const { can } = useApp(); const [err, setErr] = useState<any>(null);
   if (!cs) return null;
   const PT: Record<string, string> = { builder: 'to builder', government: 'to government', other: 'other' };
-  const calc = (x: any) => x.calc === 'pct' ? `${x.value}%` : x.calc === 'per_sqft' ? `₹${x.value}/sq ft` : 'fixed';
+  const calc = (x: any) => x.explain || (x.calc === 'pct' ? `${x.value}%` : x.calc === 'per_sqft' ? `₹${x.value}/sq ft` : 'fixed');
   const text = `Cost sheet – ${b.project} ${b.unit}\nAgreement value: ${inr(cs.agreement_value)}\n${cs.charges.map((x: any) => `${x.name} (${calc(x)}): ${inr(x.amount)}`).join('\n')}\nTOTAL COST: ${inr(cs.total)}`;
   return <><h3>Cost sheet {can('crm.bookings') && <button className="btn sm right" onClick={async () => { try { await api(`/crm/bookings/${b.id}/charges`, { method: 'PUT', body: { optional_ids: [] } }); toast('Charges worked out again from the project list'); onChanged?.(); } catch (e) { setErr(e); } }}><I.RefreshCw size={13} />Recalculate</button>}</h3><ErrorBox e={err} />
     <div className="kv"><span>Agreement value</span><b>{inr(cs.agreement_value)}</b></div>
@@ -252,7 +252,7 @@ export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: 
     <CustomerEdit id={id} onSaved={() => { B.reload(); onChanged?.(); }} />
     <PossessionPanel id={id} onChanged={B.reload} />
     <BookingFormPanel id={id} />
-    <div className="row wrap mt" style={{ gap: 6 }}><span className="small muted">Letters (PDF):</span>{[['receipt', 'Last receipt'], ['allotment', 'Allotment letter'], ['demand', 'Demand letter'], ['noc', 'NOC for bank']].map(([k, l]) => <a key={k} className="btn sm" href={`/crm/letter/?kind=${k}&id=${id}`} target="_blank" rel="noreferrer"><I.FileText size={13} />{l}</a>)}<button className="btn sm" style={{ background: '#25D366', color: '#fff', borderColor: '#25D366' }} onClick={() => shareOnWhatsApp(`/crm/bookings/${id}/demand-share`, toast)}><WaIcon size={13} />Demand on WhatsApp</button></div>
+    <div className="row wrap mt" style={{ gap: 6 }}><span className="small muted">Letters (PDF):</span>{[['receipt', 'Last receipt'], ['allotment', 'Allotment letter'], ['demand', 'Demand letter'], ['noc', 'NOC for bank'], ['possession', 'Possession letter'], ['welcome', 'Welcome letter'], ['cancellation', 'Cancellation letter'], ['custom', 'Other letter']].map(([k, l]) => <a key={k} className="btn sm" href={`/crm/letter/?kind=${k}&id=${id}`} target="_blank" rel="noreferrer"><I.FileText size={13} />{l}</a>)}<button className="btn sm" style={{ background: '#25D366', color: '#fff', borderColor: '#25D366' }} onClick={() => shareOnWhatsApp(`/crm/bookings/${id}/demand-share`, toast)}><WaIcon size={13} />Demand on WhatsApp</button></div>
     <div className="row mt"><button className="btn" onClick={() => window.print()}><I.Printer size={14} />Print</button>{m?.me.all && b.status === 'active' && <button className="btn right" style={{ color: 'var(--c-danger)' }} onClick={async () => { const why = prompt('Reason for cancelling this booking?'); if (!why) return; try { await post(`/crm/bookings/${id}/cancel`, { reason: why }); toast('Booking cancelled – unit is free again'); onChanged?.(); onClose(); } catch (e) { setErr(e); } }}>Cancel booking</button>}</div>
   </Modal>;
 }

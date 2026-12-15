@@ -9,7 +9,7 @@ function CostSheetPrint() {
   const { branding } = useApp(); const [b, setB] = useState<any>(null); const [err, setErr] = useState('');
   useEffect(() => { const id = new URLSearchParams(window.location.search).get('id'); if (!id) { setErr('No booking'); return; } get(`/crm/bookings/${id}`).then(setB).catch(e => setErr(e.message)); }, []);
   if (err) return <div className="err">{err}</div>; if (!b) return <div className="empty">Loading…</div>;
-  const cs = b.cost_sheet; const calc = (x: any) => x.calc === 'pct' ? `${x.value}% of agreement value` : x.calc === 'per_sqft' ? `₹${x.value} × ${b.area_sqft ?? '—'} sq ft` : 'Fixed';
+  const cs = b.cost_sheet; const calc = (x: any) => x.explain ? x.explain : x.calc === 'pct' ? `${x.value}% of agreement value` : x.calc === 'per_sqft' ? `₹${x.value} × ${b.area_sqft ?? '—'} sq ft` : 'Fixed';
   const PT: Record<string, string> = { builder: 'Builder', government: 'Government', other: 'Other' };
   return <div className="cs-print" data-notr="1">
     <div className="no-print row mb" style={{ gap: 8 }}><button className="btn primary" onClick={() => window.print()}>Print / Save as PDF</button><button className="btn" onClick={() => history.back()}>Back</button></div>

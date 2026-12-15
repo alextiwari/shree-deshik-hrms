@@ -10,6 +10,7 @@ import '../core/session.dart';
 import 'common.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'crm.dart';
+import 'project_center.dart';
 
 /// Sales CRM – premium dark navy + gold app (own bottom menu: Home · Leads · Tasks · Projects · Reports · More).
 const kGold = Color(0xFFF5B301), kGold2 = Color(0xFFC98A06), kNavy = Color(0xFF070E1C), kCard = Color(0xFF101A2E), kCard2 = Color(0xFF15223B), kLine = Color(0x2EFFFFFF), kMuted = Color(0xFF9AA6BD);
@@ -45,8 +46,14 @@ class SalesAppState extends State<SalesApp> {
   void refresh() => setState(() => k++);
   void setTasks(int t) { if (mounted && tasks != t) setState(() => tasks = t); }
   @override Widget build(BuildContext c) {
-    final pages = <Widget>[SalesHome(key: ValueKey('h$k'), app: this), SalesLeads(key: ValueKey('l$k')), SalesTasks(key: ValueKey('t$k'), app: this), SalesProjects(key: ValueKey('p$k'), app: this), SalesReports(key: ValueKey('r$k')), SalesMore(app: this)];
-    final items = [(Icons.home_outlined, Icons.home_rounded, 'Home'), (Icons.people_alt_outlined, Icons.people_alt, 'Leads'), (Icons.assignment_turned_in_outlined, Icons.assignment_turned_in, 'Tasks'), (Icons.apartment_outlined, Icons.apartment, 'Projects'), (Icons.bar_chart_outlined, Icons.bar_chart, 'Reports'), (Icons.grid_view_outlined, Icons.grid_view_rounded, 'More')];
+    // menu items hidden by Admin (website → Customize menu) are hidden here too; Home and More always stay
+    const hideKey = ['', '/crm/leads/', '/crm/visits/', '/crm/inventory/', '/crm/reports/', ''];
+    final keep = [for (var n = 0; n < 6; n++) if (hideKey[n].isEmpty || !myHidden.contains(hideKey[n])) n];
+    final allPages = <Widget>[SalesHome(key: ValueKey('h$k'), app: this), SalesLeads(key: ValueKey('l$k')), SalesTasks(key: ValueKey('t$k'), app: this), SalesProjects(key: ValueKey('p$k'), app: this), SalesReports(key: ValueKey('r$k')), SalesMore(app: this)];
+    final pages = [for (final n in keep) allPages[n]];
+    final allItems = [(Icons.home_outlined, Icons.home_rounded, 'Home'), (Icons.people_alt_outlined, Icons.people_alt, 'Leads'), (Icons.assignment_turned_in_outlined, Icons.assignment_turned_in, 'Tasks'), (Icons.apartment_outlined, Icons.apartment, 'Projects'), (Icons.bar_chart_outlined, Icons.bar_chart, 'Reports'), (Icons.grid_view_outlined, Icons.grid_view_rounded, 'More')];
+    final items = [for (final n in keep) allItems[n]];
+    if (i >= pages.length) i = 0;
     return Theme(data: salesTheme(c), child: Scaffold(
       drawer: Drawer(backgroundColor: kCard, child: SafeArea(child: ListView(children: [Padding(padding: const EdgeInsets.all(18), child: logoMark()),
         for (final (n, it) in items.indexed) ListTile(leading: Icon(it.$2, color: i == n ? kGold : Colors.white70), title: Text(L.t(it.$3)), selected: i == n, onTap: () { Navigator.pop(c); go(n); }),
@@ -276,6 +283,7 @@ class _SalesProjectsS extends State<SalesProjects> {
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0xCC070E1C)]))),
         Positioned(left: 10, bottom: 10, child: Container(height: 46, constraints: const BoxConstraints(minWidth: 46, maxWidth: 150), padding: const EdgeInsets.all(5), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
           child: logo != null ? Image(image: logo, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.apartment, color: kGold2)) : const Icon(Icons.apartment, color: kGold2))),
+        if (canDo(['crm.inventory', 'crm.leads.all', 'org.manage', 'construction.view', 'crm.bookings'])) Positioned(left: 6, top: 6, child: InkWell(onTap: () => open(c, ProjectCenterPage(id: p['id'] as int)), child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)), child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.dashboard_customize_outlined, color: kGold, size: 16), const SizedBox(width: 5), Text(L.t('Project details'), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))])))),
         if (manage) Positioned(right: 6, top: 6, child: PopupMenuButton<String>(icon: Container(padding: const EdgeInsets.all(6), decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle), child: const Icon(Icons.photo_camera, color: Colors.white, size: 20)), onSelected: (v) => setImage(c, p, v),
           itemBuilder: (_) => [PopupMenuItem(value: 'logo', child: Text(L.t('Upload / change logo'))), PopupMenuItem(value: 'cover', child: Text(L.t('Upload / change project photo')))]))])),
       Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

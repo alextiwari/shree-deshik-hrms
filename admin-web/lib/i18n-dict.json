@@ -3624,7 +3624,17 @@
 "Total payable": "कुल देय",
 "Jantri / agreement value": "जंत्री / एग्रीमेंट वैल्यू",
 "Upload / add link": "अपलोड / लिंक जोड़ें",
-"Create and open": "बनाएँ और खोलें"
+"Create and open": "बनाएँ और खोलें",
+"Letter formats": "पत्र के फ़ॉर्मेट",
+"Project templates": "प्रोजेक्ट टेम्पलेट",
+"Apply a template": "टेम्पलेट लगाएँ",
+"Possession letter": "पज़ेशन पत्र",
+"Welcome letter": "स्वागत पत्र",
+"Cancellation letter": "रद्द करने का पत्र",
+"Other letter": "अन्य पत्र",
+"Save format": "फ़ॉर्मेट सेव करें",
+"JV report Excel": "JV रिपोर्ट Excel",
+"JV report PDF": "JV रिपोर्ट PDF"
 },
 "hi_en": {
 "आज (Owner)": "Today (Owner)",
@@ -4235,7 +4245,18 @@
 "कुल देय": "Total payable",
 "जंत्री / एग्रीमेंट वैल्यू": "Jantri / agreement value",
 "अपलोड / लिंक जोड़ें": "Upload / add link",
-"बनाएँ और खोलें": "Create and open"
+"बनाएँ और खोलें": "Create and open",
+"पत्र के फ़ॉर्मेट": "Letter formats",
+"प्रोजेक्ट टेम्पलेट": "Project templates",
+"टेम्पलेट": "Templates",
+"टेम्पलेट लगाएँ": "Apply a template",
+"पज़ेशन पत्र": "Possession letter",
+"स्वागत पत्र": "Welcome letter",
+"रद्द करने का पत्र": "Cancellation letter",
+"अन्य पत्र": "Other letter",
+"फ़ॉर्मेट सेव करें": "Save format",
+"JV रिपोर्ट Excel": "JV report Excel",
+"JV रिपोर्ट PDF": "JV report PDF"
 },
 "hi_fix": {
 "आज (Owner)": "आज (मालिक)",

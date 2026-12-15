@@ -1,4 +1,6 @@
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Put, Query, Res, StreamableFile } from '@nestjs/common';
+import { computeCharges } from '../core/charge-engine';
+import { projectCharges, unitCtx } from './crm-charges';
 import PDFDocument from 'pdfkit';
 import crypto from 'node:crypto';
 import { Db } from '../core/db';
@@ -51,10 +53,10 @@ export class QuotesRosterController {
     if (discount > 0 && !can(u, 'crm.price.approve') && !can(u, 'crm.leads.all')) throw new ForbiddenException('Only a sales manager can give a discount in a quotation');
     if (discount >= unit.rate) throw new BadRequestException('Discount must be less than the price');
     const agr = unit.rate - discount;
-    const list = await this.db.q(`SELECT * FROM crm_project_charges WHERE project_id=$1 AND is_active AND (applies_to IS NULL OR lower(applies_to)=lower(COALESCE($2,''))) ORDER BY sort, id`, [unit.project_id, unit.category]);
-    const charges = list.filter((x: any) => !x.optional || (d.optional_ids ?? []).includes(x.id)).map((x: any) => {
-      const v = Number(x.value); const amount = x.calc === 'pct' ? r2(agr * v / 100) : x.calc === 'per_sqft' ? r2(v * (unit.sqft ?? 0)) : v; return { name: x.name, calc: x.calc, value: v, amount, paid_to: x.paid_to };
-    }).filter((x: any) => x.amount > 0);
+    const uc = await unitCtx(this.db.pool, unit.id, agr);
+    const list = await projectCharges(this.db.pool, uc.project_id, uc.category, d.optional_ids ?? []);
+    let calc: any[]; try { calc = computeCharges(list, uc.ctx); } catch (e: any) { throw new BadRequestException(e.message); }
+    const charges = calc.map((x: any) => ({ name: x.name, calc: x.calc, value: Number(x.value) || 0, amount: x.amount, paid_to: x.paid_to, gst_amount: x.gst_amount, explain: x.explain })).filter((x: any) => x.amount > 0);
     const total = r2(agr + charges.reduce((a: number, x: any) => a + x.amount, 0));
     const ym = istDate().slice(0, 7).replace('-', ''); const n = (await this.db.one(`SELECT count(*)::int n FROM crm_quotations WHERE quote_no LIKE $1`, [`QT-${ym}-%`])).n + 1;
     const valid = new Date(Date.parse(istDate() + 'T00:00:00Z') + (d.valid_days ?? 15) * 86400000).toISOString().slice(0, 10);

@@ -110,7 +110,8 @@ export class CrmBookingImportController {
     const dry = String(b?.dry_run ?? 'true') !== 'false';
     const wb = new ExcelJS.Workbook(); try { await wb.xlsx.load(await cleanXlsx(file.buffer)); } catch { throw new BadRequestException('Could not read this Excel file'); }
     let ws: any = null, hr = 0, h: Record<string, number> = {};
-    for (const w of wb.worksheets) { for (let r = 1; r <= Math.min(w.rowCount, 15) && !hr; r++) { const t: string[] = []; w.getRow(r).eachCell((c: any, i: number) => { t[i] = String(c.text ?? '').trim().toUpperCase(); }); if (t.some(x => /^(UNIT|FLAT|SHOP|PLOT)\b/.test(x ?? '')) && t.filter(Boolean).length >= 2) { hr = r; t.forEach((x, i) => { if (x) h[x] = i; }); } } if (hr) { ws = w; break; } }
+    const only = b?.sheet ? String(b.sheet) : null; if (only && !wb.worksheets.some(w => w.name === only)) throw new BadRequestException(`Sheet "${only}" is not in this file`);
+    for (const w of wb.worksheets) { if (only && w.name !== only) continue; for (let r = 1; r <= Math.min(w.rowCount, 15) && !hr; r++) { const t: string[] = []; w.getRow(r).eachCell((c: any, i: number) => { t[i] = String(c.text ?? '').trim().toUpperCase(); }); if (t.some(x => /^(UNIT|FLAT|SHOP|PLOT)\b/.test(x ?? '')) && t.filter(Boolean).length >= 2) { hr = r; t.forEach((x, i) => { if (x) h[x] = i; }); } } if (hr) { ws = w; break; } }
     if (!ws) throw new BadRequestException('No sheet with a "Unit no." column was found – use the sample file');
     const col = (...k: RegExp[]) => { const key = Object.keys(h).find(x => k.some(y => y.test(x))); return key ? h[key] : 0; };
     const C = { unit: col(/^(UNIT|FLAT|SHOP|PLOT)\b/), cat: col(/CATEGORY/), type: col(/^TYPE|BHK|CONFIG/), block: col(/BLOCK|WING|TOWER/), floor: col(/FLOOR/), carpet: col(/CARPET/), sale: col(/SALEABLE|SUPER|BUILT/), area: col(/^AREA|PLOT AREA/), rate: col(/^(?!.*(JANTRI|AGREEMENT)).*(PRICE|RATE|VALUE|COST)/), facing: col(/FACING/), status: col(/STATUS/), cons: col(/CONSTRUCTION/), jantri: col(/JANTRI/), owner: col(/OWNER|ALLOCATED/) };
@@ -159,6 +160,39 @@ export class CrmBookingImportController {
   }
 
   /** Payment follow-up: what the buyer said + next date. */
+  /** Smart upload: reads every sheet, finds the unit table, guesses the project (by sheet name / title / PROJECT column) and the project type from the unit categories. Nothing is saved. */
+  @Perm('crm.inventory.manage') @Post('crm/inventory/detect') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 << 20 } }))
+  async detect(@UploadedFile() file: any) {
+    if (!file) throw new BadRequestException('Choose the Excel file');
+    const wb = new ExcelJS.Workbook(); try { await wb.xlsx.load(await cleanXlsx(file.buffer)); } catch { throw new BadRequestException('Could not read this Excel file – open it in Excel and "Save as" .xlsx'); }
+    const projects = await this.db.q('SELECT id, name, code, crm_type FROM projects ORDER BY name') as any[];
+    const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9\u0900-\u0aff]+/g, ' ').trim();
+    const STOP = new Set(['project', 'the', 'and', 'sheet', 'list', 'inventory', 'units', 'unit', 'booking', 'bookings', 'master', 'data', 'phase', 'shree', 'deshik', 'infra']);
+    const score = (text: string, name: string) => { const t = ` ${norm(text)} `; const tok = norm(name).split(' ').filter(w => w.length > 2 && !STOP.has(w)); if (!tok.length) return 0; return tok.filter(w => t.includes(` ${w} `) || t.includes(` ${w}s `)).length / tok.length; };
+    const out: any[] = [];
+    for (const ws of wb.worksheets) {
+      let hr = 0; const h: Record<string, number> = {}; const before: string[] = [ws.name];
+      for (let r = 1; r <= Math.min(ws.rowCount, 15) && !hr; r++) { const t: string[] = []; ws.getRow(r).eachCell((c: any, i: number) => { t[i] = String(c.text ?? '').trim(); });
+        if (t.some(x => /^(UNIT|FLAT|SHOP|PLOT|VILLA|ROW ?HOUSE)\b/i.test(x ?? '')) && t.filter(Boolean).length >= 2) { hr = r; t.forEach((x, i) => { if (x) h[x.toUpperCase()] = i; }); } else before.push(...t.filter(Boolean)); }
+      if (!hr) { out.push({ sheet: ws.name, usable: false, why: 'No “Unit / Flat / Shop / Plot no.” column in the first 15 rows' }); continue; }
+      const col = (re: RegExp) => { const k = Object.keys(h).find(x => re.test(x)); return k ? h[k] : 0; };
+      const C = { unit: col(/^(UNIT|FLAT|SHOP|PLOT|VILLA|ROW ?HOUSE)\b/), cat: col(/CATEGORY/), type: col(/^TYPE|BHK|CONFIG/), project: col(/^PROJECT|SCHEME|SITE/), block: col(/BLOCK|WING|TOWER/) };
+      const cats: Record<string, number> = {}; const projVals = new Map<string, number>(); let rows = 0; const sample: string[] = [];
+      for (let r = hr + 1; r <= ws.rowCount; r++) { const row = ws.getRow(r); const g = (i: number) => i ? String(row.getCell(i).text ?? '').trim() : '';
+        const label = g(C.unit); if (!label || /total|note/i.test(label) || label.length > 30) continue; rows++; if (sample.length < 5) sample.push(label);
+        const ct = CAT(`${g(C.cat)} ${g(C.type)} ${label} ${Object.keys(h).find(k => h[k] === C.unit) ?? ''}`); cats[ct] = (cats[ct] ?? 0) + 1;
+        const pv = g(C.project); if (pv) projVals.set(pv, (projVals.get(pv) ?? 0) + 1); }
+      const kinds = Object.keys(cats); const has = (k: string) => kinds.includes(k);
+      const suggested_type = has('Row house') && !has('Flat') ? 'row_house' : has('Plot') && kinds.length === 1 ? 'plot' : (has('Shop') || has('Office')) && has('Flat') ? 'mixed' : has('Flat') ? 'apartment' : (has('Shop') || has('Office')) ? 'commercial' : 'row_house';
+      const text = [...before, ...[...projVals.keys()]].join(' ');
+      const ranked = projects.map(p => ({ id: p.id, name: p.name, crm_type: p.crm_type, score: Math.max(score(text, p.name), p.code ? (norm(text).includes(norm(p.code)) ? 1 : 0) : 0) })).filter(x => x.score >= 0.5).sort((a, b) => b.score - a.score);
+      const topProj = [...projVals.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+      out.push({ sheet: ws.name, usable: true, header_row: hr, rows, sample, categories: cats, columns: Object.keys(h).slice(0, 20), suggested_type, project: ranked[0] ?? null, other_matches: ranked.slice(1, 4),
+        suggested_name: topProj ?? (/^sheet\s*\d*$/i.test(ws.name) ? (before.slice(1).find(x => x.length > 3 && x.length < 60 && !/^\d/.test(x)) ?? ws.name) : ws.name), mixed_projects: projVals.size > 1 ? [...projVals.keys()].slice(0, 10) : [] });
+    }
+    if (!out.some(x => x.usable)) throw new BadRequestException('No sheet with a unit table was found – use the sample file');
+    return { sheets: out };
+  }
   @Perm('crm.receipts', 'crm.bookings', 'crm.leads.all') @Post('crm/bookings/:id/followup') async followup(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
     const d = pick(b, { note: { type: 'text', required: true, maxLen: 1000 }, next_at: 'string' });
     const next = d.next_at ? new Date(d.next_at) : null; if (next && isNaN(next.getTime())) throw new BadRequestException('Wrong next follow-up date');

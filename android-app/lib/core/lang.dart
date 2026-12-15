@@ -20,6 +20,22 @@ class L {
   static const Map<String, Map<String, String>> _e = {
     // ---- project map
     "Location": {'hi': "लोकेशन", 'gu': "લોકેશન"},
+    // ---- project command center (phone)
+    "Project details": {'hi': "प्रोजेक्ट की जानकारी", 'gu': "પ્રોજેક્ટની માહિતી"},
+    "Amenities": {'hi': "सुविधाएँ", 'gu': "સુવિધાઓ"},
+    "Payment plans": {'hi': "पेमेंट प्लान", 'gu': "પેમેન્ટ પ્લાન"},
+    "Total payable": {'hi': "कुल देय", 'gu': "કુલ ચૂકવવાપાત્ર"},
+    "Include optional": {'hi': "वैकल्पिक भी जोड़ें", 'gu': "વૈકલ્પિક પણ ઉમેરો"},
+    "Agreement value (optional)": {'hi': "एग्रीमेंट वैल्यू (चाहें तो)", 'gu': "એગ્રીમેન્ટ વેલ્યૂ (ઇચ્છો તો)"},
+    "Choose a unit to see its full cost": {'hi': "पूरा खर्च देखने के लिए यूनिट चुनें", 'gu': "પૂરો ખર્ચ જોવા યુનિટ પસંદ કરો"},
+    "No documents yet": {'hi': "अभी कोई दस्तावेज़ नहीं", 'gu': "હજી કોઈ દસ્તાવેજ નથી"},
+    "No payment plan yet": {'hi': "अभी कोई पेमेंट प्लान नहीं", 'gu': "હજી કોઈ પેમેન્ટ પ્લાન નથી"},
+    "No units": {'hi': "कोई यूनिट नहीं", 'gu': "કોઈ યુનિટ નથી"},
+    "To change project details, use the website → Projects.": {'hi': "प्रोजेक्ट बदलने के लिए वेबसाइट → प्रोजेक्ट खोलें।", 'gu': "પ્રોજેક્ટ બદલવા વેબસાઇટ → પ્રોજેક્ટ ખોલો."},
+    "Collection": {'hi': "कलेक्शन", 'gu': "કલેક્શન"},
+    "Agreement value (Jantri)": {'hi': "एग्रीमेंट वैल्यू (जंत्री)", 'gu': "એગ્રીમેન્ટ વેલ્યૂ (જંત્રી)"},
+    "Project by": {'hi': "प्रोजेक्ट बनाने वाले", 'gu': "પ્રોજેક્ટ બનાવનાર"},
+    "Unit": {'hi': "यूनिट", 'gu': "યુનિટ"},
     // ---- statement
     "Send payment statement": {'hi': "पेमेंट स्टेटमेंट भेजें", 'gu': "પેમેન્ટ સ્ટેટમેન્ટ મોકલો"},
     // ---- booking form

@@ -22,6 +22,7 @@ export const SALES_MODULES: SalesModule[] = [
     { href: '/crm/plans/', label: '3D & site plan', perm: ['crm.inventory', ...LEADS], icon: I.Box },
     { href: '/crm/units/', label: 'Bulk edit units', perm: ['crm.inventory', 'crm.inventory.manage'], icon: I.Table2 },
     { href: '/crm/charges/', label: 'Project charges', perm: ['crm.inventory', 'crm.bookings', 'crm.inventory.manage'], icon: I.ReceiptIndianRupee },
+    { href: '/crm/letter-formats/', label: 'Letter formats', perm: ['settings.manage', 'crm.inventory.manage', 'crm.bookings'], icon: I.FileSignature },
     { href: '/crm/prices/', label: 'Price approvals', perm: ['crm.price.approve', 'crm.inventory.manage'], icon: I.BadgePercent },
     { href: '/crm/bookings/', label: 'Bookings', perm: ['crm.bookings', 'crm.receipts'], icon: I.BadgeCheck },
     { href: '/crm/clients/', label: 'Customers', perm: ['crm.bookings', 'crm.receipts', 'crm.leads.all'], icon: I.Users },
