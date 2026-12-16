@@ -325,7 +325,7 @@ test('year-end: CL/SL lapse & fresh credit, EL = 1 per 20 days worked if ≥240 
   fails(await api('hr', 'POST', '/leave/balances/adjust', { employee_id: A, leave_type_id: types.EL, year: 2026, days: -2 }), 400, 'reason required');
   const adj = ok(await api('hr', 'POST', '/leave/balances/adjust', { employee_id: A, leave_type_id: types.EL, year: 2026, days: -2, reason: 'Correction after audit' }));
   assert.equal(adj.before, 63); assert.equal(adj.after, 61);
-  fails(await api('hr', 'POST', '/leave/year-end/2028/run', { confirm: true }), 400, 'future year refused');
+  fails(await api('hr', 'POST', `/leave/year-end/${Y + 2}/run`, { confirm: true }), 400, 'future year refused');
   fails(await api('sunita', 'POST', '/leave/year-end/2026/run', { confirm: true }), 403, 'employee cannot run');
   await sql(`DELETE FROM attendance WHERE employee_id = ANY($1)`, [[A, B, C]]);
 });
@@ -351,9 +351,10 @@ test('Employee, Manager and HR dashboards', async () => {
 });
 
 test('festival holidays: compulsory three + check against 8', async () => {
-  const c = ok(await api('hr', 'GET', '/leave/holidays/check/2027')); assert.equal(c.ok, false); assert.equal(c.missing_compulsory.length, 3);
-  const s = ok(await api('hr', 'POST', '/leave/holidays/statutory/2027')); assert.equal(s.added.length, 3); assert.equal(s.check.missing_compulsory.length, 0);
-  assert.equal(ok(await api('hr', 'POST', '/leave/holidays/statutory/2027')).added.length, 0, 'idempotent');
+  const ny = Y + 1; // next year has no holidays in the demo data yet (works in any year)
+  const c = ok(await api('hr', 'GET', `/leave/holidays/check/${ny}`)); assert.equal(c.ok, false); assert.equal(c.missing_compulsory.length, 3);
+  const s = ok(await api('hr', 'POST', `/leave/holidays/statutory/${ny}`)); assert.equal(s.added.length, 3); assert.equal(s.check.missing_compulsory.length, 0);
+  assert.equal(ok(await api('hr', 'POST', `/leave/holidays/statutory/${ny}`)).added.length, 0, 'idempotent');
 });
 
 // ------------------------------------------------------------------ reports

@@ -38,7 +38,11 @@ test('#8 ending-soon list follows permissions; vehicle papers show up and alerts
     assert.equal((await api('deepak', 'PUT', `/vehicles/${v[0].id}/papers`, { puc_until: soon })).status, 403, 'a driver does not edit vehicle papers');
     ok(await api('admin', 'PUT', `/vehicles/${v[0].id}/papers`, { puc_until: null }));
   }
-  const hrList = ok(await api('hr', 'GET', '/expiring')); assert.ok(hrList.every(r => ['employee_document', 'insurance'].includes(r.kind)), 'HR sees only employee papers');
+  // HR sees employee papers; company documents / vehicles / asset warranties only with the matching rights (HR Manager has them) –
+  // checked against HR's own rights so the test does not depend on what happens to be ending in the demo data on the run date
+  const hp = ok(await api('hr', 'GET', '/auth/me')).permissions; const has = p => hp.includes('*') || hp.includes(p);
+  const allowed = [...(has('hr.lifecycle') ? ['employee_document', 'insurance'] : []), ...(has('org.manage') || has('construction.view') ? ['project_document'] : []), ...(has('assets.manage') || has('org.manage') ? ['vehicle', 'asset_warranty'] : [])];
+  const hrList = ok(await api('hr', 'GET', '/expiring')); assert.ok(hrList.every(r => allowed.includes(r.kind)), `HR sees only what HR's rights allow: ${[...new Set(hrList.map(r => r.kind))]}`);
   const r = ok(await api('admin', 'POST', '/jobs/expiry-daily/run')); assert.ok('hr' in r && 'org' in r);
 });
 
