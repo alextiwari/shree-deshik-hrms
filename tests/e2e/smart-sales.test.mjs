@@ -28,4 +28,10 @@ test('smart sales: pipeline, bulk change, visit photo', async () => {
   const vid = v.id ?? v.visit?.id; assert.ok(vid, JSON.stringify(v));
   const f = new FormData(); f.append('file', new Blob([PNG], { type: 'image/png' }), 'site.png');
   const p = ok(await api('admin', 'POST', `/crm/visits/${vid}/photo`, f)); assert.ok(p.file_id);
+  // client 3D link: status only, no login, can be turned off
+  const s3 = ok(await api('admin', 'POST', `/crm/projects/${pj.id}/share3d`, {})); assert.match(s3.token, /^[0-9a-f]{24}$/);
+  const pub = await fetch(`${API}/public/3d/${s3.token}`); const pj3 = await pub.json(); assert.equal(pub.status, 200); assert.ok(Array.isArray(pj3.units));
+  assert.ok(!JSON.stringify(pj3).includes('buyer_name') && !JSON.stringify(pj3).includes('"rate"'), 'no names or prices');
+  assert.equal((await api('kavita', 'POST', `/crm/projects/${pj.id}/share3d`, { off: true })).status, 403);
+  ok(await api('admin', 'POST', `/crm/projects/${pj.id}/share3d`, { off: true })); assert.equal((await fetch(`${API}/public/3d/${s3.token}`)).status, 404);
 });

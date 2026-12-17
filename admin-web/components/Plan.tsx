@@ -1,4 +1,5 @@
 'use client';
+import { Live3D } from './Live3D';
 /* Projects 3D: clickable site plan (2D on the real layout image, 3D generated from it) or building view, plus the setup wizard
    that reads a brochure / layout PDF in the browser (pdf.js) and lets the manager check every unit before it goes live. */
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -75,7 +76,7 @@ export function ProjectsPlan() {
   const D = useLoad<any>(cur ? `/crm/projects/${cur}/plan` : null, [cur]); const p = D.data?.project; const units: any[] = D.data?.units ?? []; const plan = p?.site_plan ?? {}; const info = p?.sale_info ?? {};
   const img = useFile(p?.plan_file_id); const logo = useFile(p?.logo_file_id); const cover = useFile(p?.cover_file_id);
   const shaped = units.some(u => Array.isArray(u.shape)); const kind = plan.kind === 'tower' || (!shaped && units.some(u => u.floor != null)) ? 'tower' : shaped ? 'layout' : 'none';
-  const [view, setView] = useState<'3d' | '2d' | 'model' | 'versions'>('3d'); const [filter, setFilter] = useState(''); const [sel, setSel] = useState<any>(null); const [setup, setSetup] = useState(false); const [book, setBook] = useState<any>(null);
+  const [view, setView] = useState<'3d' | '2d' | 'model' | 'versions' | 'live'>('3d'); const [filter, setFilter] = useState(''); const [sel, setSel] = useState<any>(null); const [setup, setSetup] = useState(false); const [book, setBook] = useState<any>(null);
   useEffect(() => { setSel(null); setFilter(''); }, [cur]);
   const counts: Record<string, number> = {}; units.forEach(u => counts[u.status] = (counts[u.status] ?? 0) + 1);
   const act = async (b: any, msg: string) => { try { await patch(`/crm/units/${sel.id}`, b); toast(msg); setSel(null); D.reload(); } catch (e: any) { toast(e.message, true); } };
@@ -86,9 +87,9 @@ export function ProjectsPlan() {
     {m?.me?.manage_inventory && <button className="btn primary" onClick={() => setSetup(true)}><I.FileUp size={15} />Set up from brochure / layout</button>}</PageHead>
     {!p ? <div className="card empty">{projs.data && !projs.data.length ? 'No projects yet.' : 'Loading…'}</div> : <div className="pl-grid">
       <div className="card" style={{ padding: 12 }}>
-        <div className="pl-bar"><div className="seg">{kind === 'layout' && <><button className={view === '3d' ? 'on' : ''} onClick={() => setView('3d')}>🧊 3D view</button><button className={view === '2d' ? 'on' : ''} onClick={() => setView('2d')}>🗺 Layout plan</button></>}{kind === 'tower' && <button className={view !== 'model' && view !== 'versions' ? 'on' : ''} onClick={() => setView('3d')}>🏢 Building view</button>}<button className={view === 'model' ? 'on' : ''} onClick={() => setView('model')}>🧱 3D model</button>{m?.me?.manage_inventory && <button className={view === 'versions' ? 'on' : ''} onClick={() => setView('versions')}>🕘 Versions</button>}</div>
+        <div className="pl-bar"><div className="seg">{kind === 'layout' && <><button className={view === '3d' ? 'on' : ''} onClick={() => setView('3d')}>🧊 3D view</button><button className={view === '2d' ? 'on' : ''} onClick={() => setView('2d')}>🗺 Layout plan</button></>}{kind === 'tower' && <button className={view !== 'model' && view !== 'versions' && view !== 'live' ? 'on' : ''} onClick={() => setView('3d')}>🏢 Building view</button>}{kind !== 'none' && <button className={view === 'live' ? 'on' : ''} onClick={() => setView('live')}>🔄 Live 3D</button>}<button className={view === 'model' ? 'on' : ''} onClick={() => setView('model')}>🧱 3D model</button>{m?.me?.manage_inventory && <button className={view === 'versions' ? 'on' : ''} onClick={() => setView('versions')}>🕘 Versions</button>}</div>
           <div className="pl-chips">{Object.entries(SC).filter(([k]) => counts[k]).map(([k, [c, n]]) => <button key={k} className={filter === k ? 'on' : ''} onClick={() => setFilter(filter === k ? '' : k)}><i style={{ background: c }} />{n} <b>{counts[k]}</b></button>)}</div></div>
-        <div className="pl-canvas">{view === 'model' ? <ModelView project={p} canManage={!!m?.me?.manage_inventory} onChanged={D.reload} /> : view === 'versions' ? <PlanVersions project={p} /> : kind === 'none' ? <div className="empty" style={{ padding: 40 }}><I.Map size={30} /><br />No site plan yet for this project.{m?.me?.manage_inventory ? <><br /><button className="btn primary mt" onClick={() => setSetup(true)}>Set up from brochure / layout</button></> : ' Ask the inventory manager to add it.'}</div>
+        <div className="pl-canvas">{view === 'live' && kind !== 'none' ? <><Live3D units={units} plan={plan} filter={filter} onPick={pick} /><Share3D projectId={p.id} /></> : view === 'model' ? <ModelView project={p} canManage={!!m?.me?.manage_inventory} onChanged={D.reload} /> : view === 'versions' ? <PlanVersions project={p} /> : kind === 'none' ? <div className="empty" style={{ padding: 40 }}><I.Map size={30} /><br />No site plan yet for this project.{m?.me?.manage_inventory ? <><br /><button className="btn primary mt" onClick={() => setSetup(true)}>Set up from brochure / layout</button></> : ' Ask the inventory manager to add it.'}</div>
           : kind === 'tower' ? <Tower units={units} sel={s} filter={filter} onPick={pick} />
           : view === '3d' ? <Layout3D units={units} plan={plan} sel={s} filter={filter} onPick={pick} onAmenity={amen} /> : <Layout2D img={img} units={units} plan={plan} sel={s} filter={filter} onPick={pick} onAmenity={amen} />}</div>
         {plan.source && <p className="muted small" style={{ margin: '6px 2px 0' }}>Made from: {plan.source}</p>}
@@ -389,5 +390,17 @@ export function PlanVersions({ project }: { project: any }) {
       {diff.planChanged && <div className="kv small"><span>Layout picture</span><span>changed</span></div>}
       {!diff.added.length && !diff.removed.length && !diff.moved.length && !diff.area.length && !diff.amAdded.length && !diff.amRemoved.length && !diff.info.length && !diff.planChanged && <div className="muted small">No differences.</div>}
     </div></div>}
+  </div>;
+}
+
+/** Link for a client: the live 3D with status only (no names, no prices). Works without login; can be turned off. */
+function Share3D({ projectId }: { projectId: number }) {
+  const toast = useToast(); const [link, setLink] = useState<string | null>(null);
+  const make = async (off = false) => { try { const r = await post(`/crm/projects/${projectId}/share3d`, { off }); if (off) { setLink(null); toast('Client link turned off'); return; } const url = `${location.origin}/p3d/?t=${r.token}`; setLink(url); } catch (e: any) { toast(e.message, true); } };
+  return <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}>
+    <button className="btn sm" onClick={() => make()}><I.Share2 size={13} />Client 3D link</button>
+    {link && <><input readOnly value={link} style={{ flex: 1, minWidth: 220 }} onFocus={e => e.target.select()} />
+      <a className="btn sm" style={{ background: '#25D366', color: '#fff', borderColor: '#25D366' }} href={`https://wa.me/?text=${encodeURIComponent('See our project in 3D – green units are available: ' + link)}`} target="_blank" rel="noreferrer">WhatsApp</a>
+      <button className="btn sm" onClick={() => make(true)}>Turn off link</button></>}
   </div>;
 }

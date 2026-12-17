@@ -21,6 +21,10 @@ class L {
     // ---- project map
     "Location": {'hi': "लोकेशन", 'gu': "લોકેશન"},
     // ---- project command center (phone)
+    "3D view": {'hi': "3D व्यू", 'gu': "3D વ્યૂ"},
+    "Open 3D view": {'hi': "3D व्यू खोलें", 'gu': "3D વ્યૂ ખોલો"},
+    "Turn with your finger, pinch to zoom": {'hi': "उँगली से घुमाएँ, दो उँगली से ज़ूम करें", 'gu': "આંગળીથી ફેરવો, બે આંગળીથી ઝૂમ કરો"},
+    "Send 3D link to client": {'hi': "ग्राहक को 3D लिंक भेजें", 'gu': "ગ્રાહકને 3D લિંક મોકલો"},
     "Site visit photo": {'hi': "साइट विज़िट फ़ोटो", 'gu': "સાઇટ વિઝિટ ફોટો"},
     "Take a photo at the site? It is saved with this visit.": {'hi': "साइट पर फ़ोटो लें? यह इसी विज़िट के साथ सेव होगी।", 'gu': "સાઇટ પર ફોટો લો? તે આ વિઝિટ સાથે સેવ થશે."},
     "Cheque no.": {'hi': "चेक नंबर", 'gu': "ચેક નંબર"},

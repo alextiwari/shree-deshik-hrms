@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Db } from '../core/db';
 import { Files } from '../core/files';
 import { Audit } from '../core/audit';
-import { AuthUser, Perm, User, can } from '../core/auth';
+import { AuthUser, Perm, Public, User, can } from '../core/auth';
 import { idParam, pick } from '../core/validate';
 import { LEAD_STATUSES } from './crm';
 import { NAME_SQL } from './crm-lib';
@@ -61,5 +61,30 @@ export class SmartSalesController {
     await this.db.q('UPDATE crm_visits SET checkin_photo_id=$2, checkin_at=COALESCE(checkin_at, now()) WHERE id=$1', [v.id, f.id]);
     await this.db.q(`INSERT INTO crm_activities(lead_id, kind, text, by_user) VALUES ($1,'visit',$2,$3)`, [v.lead_id, 'Site visit photo added', u.userId]);
     return { ok: true, file_id: f.id };
+  }
+}
+
+/** Live 3D link for clients: project name, units with label / floor / type / area and status only (no buyer, no price). */
+@Controller()
+export class Share3DController {
+  constructor(private db: Db, private audit: Audit) {}
+  @Perm('crm.inventory', 'crm.inventory.manage', 'crm.leads.own', 'crm.leads.all') @Post('crm/projects/:id/share3d') async share(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
+    const p = await this.db.one('SELECT id, share3d_token FROM projects WHERE id=$1', [idParam(id)]); if (!p) throw new NotFoundException('Project not found');
+    if (b?.off === true) { if (!can(u, 'crm.inventory.manage') && !can(u, 'crm.leads.all')) throw new ForbiddenException('Only a manager can turn the link off'); await this.db.q('UPDATE projects SET share3d_token=NULL WHERE id=$1', [p.id]); await this.audit.log(u, 'crm.share3d.off', 'projects', p.id); return { ok: true }; }
+    if (p.share3d_token) return { token: p.share3d_token };
+    const r = await this.db.one(`UPDATE projects SET share3d_token=encode(gen_random_bytes(12),'hex') WHERE id=$1 RETURNING share3d_token`, [p.id]);
+    await this.audit.log(u, 'crm.share3d.on', 'projects', p.id); return { token: r.share3d_token };
+  }
+}
+
+@Controller()
+export class Public3DController {
+  constructor(private db: Db) {}
+  @Public() @Get('public/3d/:token') async get(@Param('token') t: string) {
+    if (!/^[0-9a-f]{24}$/.test(t)) throw new NotFoundException('Link not found');
+    const p = await this.db.one('SELECT id, name, location, site_plan FROM projects WHERE share3d_token=$1', [t]); if (!p) throw new NotFoundException('This link is turned off');
+    const units = await this.db.q(`SELECT id, label, CASE WHEN status='sold' THEN 'booked' ELSE status END status, config, category, block, floor, area_sqft::float, shape FROM crm_units WHERE project_id=$1 ORDER BY floor NULLS FIRST, length(label), label`, [p.id]);
+    const plan = p.site_plan ? { aspect: p.site_plan.aspect, kind: p.site_plan.kind } : {};
+    return { project: { name: p.name, location: p.location }, plan, units };
   }
 }

@@ -463,6 +463,14 @@ class _UnitsS extends State<UnitsPage> {
               for (final e in {'available': 'Available', 'hold': 'Hold', 'booked': 'Booked', 'sold': 'Sold'}.entries) Padding(padding: const EdgeInsets.only(right: 10), child: Row(children: [Container(width: 11, height: 11, decoration: BoxDecoration(color: col(e.key), border: Border.all(color: edge(e.key), width: 2), borderRadius: BorderRadius.circular(3))), const SizedBox(width: 4), Text(L.t(e.value), style: const TextStyle(fontSize: 11.5))])),
               if (cfgs.length > 1) ...[const SizedBox(width: 6), for (final x in ['', ...cfgs]) Padding(padding: const EdgeInsets.only(right: 5), child: ChoiceChip(visualDensity: VisualDensity.compact, label: Text(x.isEmpty ? L.t('All types') : x, style: const TextStyle(fontSize: 12)), selected: cfg == x, onSelected: (_) => setState(() => cfg = x)))]]))),
             IconButton(tooltip: L.t('Floor-wise'), onPressed: () => setState(() => floors = !floors), icon: Icon(floors ? Icons.grid_view : Icons.apartment)),
+            IconButton(tooltip: L.t('3D view'), icon: const Icon(Icons.view_in_ar), onPressed: () async {
+              try { final r = await Api.I.post('/crm/projects/$pid/share3d', {}); final url = '${Api.I.server}/p3d/?t=${r['token']}';
+                if (!c.mounted) return;
+                await showModalBottomSheet(context: c, builder: (s) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  ListTile(leading: const Icon(Icons.view_in_ar), title: Text(L.t('Open 3D view')), subtitle: Text(L.t('Turn with your finger, pinch to zoom')), onTap: () { Navigator.pop(s); launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication); }),
+                  ListTile(leading: waIcon(color: const Color(0xFF25D366)), title: Text(L.t('Send 3D link to client')), onTap: () { Navigator.pop(s); waNo('', 'See the project in 3D – green units are available: $url'); }),
+                ])));
+              } catch (e) { if (c.mounted) toast(c, '$e', error: true); } }),
             IconButton(tooltip: L.t('Share available units'), onPressed: () { final av = us.where((u) => u['status'] == 'available').toList();
               waNo('', '${p['name']} – ${L.t('Available units')} (${av.length})\n${av.take(60).map((u) => '• ${u['label']} ${u['config'] ?? ''} ${u['area_sqft'] != null ? '${u['area_sqft']} sq ft' : ''} ${u['rate'] != null ? crs(u['rate']) : ''}').join('\n')}'); }, icon: const Icon(Icons.share_outlined))]));
           final word = widget.type == 'apartment' ? L.t('Flat') : (widget.type == 'plot' || widget.type == 'commercial') ? L.t('Plot') : L.t('Unit No');
