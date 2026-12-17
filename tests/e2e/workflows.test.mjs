@@ -643,9 +643,11 @@ test('voice assistant Shree: answers by role, does tasks & meetings, refuses wha
   r = await ask('admin', 'Ayodhya पर कौन है'); assert.equal(r.intent, 'attendance.who');
   r = await ask('admin', 'cement कितना बचा है'); assert.equal(r.intent, 'material');
   r = await ask('ravi', 'cement कितना बचा है'); assert.match(r.reply, /access में नहीं/);
-  r = await ask('site', 'Ravi को task दो कि कल तक shuttering साफ़ करे'); assert.equal(r.intent, 'task.create'); assert.ok(r.action?.id);
-  const t = ok(await api('ravi', 'GET', `/tasks/${r.action.id}`)); assert.match(t.title, /shuttering/);
-  r = await ask('acc', 'कल 4 बजे Patel ji के साथ meeting लगाओ'); assert.equal(r.intent, 'meeting.create');
+  // changes are only prepared – they happen after the person approves (central Shree approval)
+  r = await ask('site', 'Ravi को task दो कि कल तक shuttering साफ़ करे'); assert.equal(r.intent, 'task.create'); assert.ok(r.confirm?.action_id, 'task waits for approval');
+  const done = ok(await api('site', 'POST', `/assistant/actions/${r.confirm.action_id}/approve`)); assert.ok(done.ok, JSON.stringify(done));
+  const t = ok(await api('ravi', 'GET', `/tasks/${done.result.id}`)); assert.match(t.title, /shuttering/);
+  r = await ask('acc', 'कल 4 बजे Patel ji के साथ meeting लगाओ'); assert.equal(r.intent, 'meeting.create'); if (!/host/.test(r.reply)) assert.ok(r.confirm?.action_id, 'meeting waits for approval');
   r = await ask('admin', 'blah blah'); assert.equal(r.intent, 'unknown');
   const log = ok(await api('admin', 'GET', '/assistant/log')); assert.ok(log.length >= 10);
   assert.equal((await api('ravi', 'GET', '/assistant/log')).status, 403);

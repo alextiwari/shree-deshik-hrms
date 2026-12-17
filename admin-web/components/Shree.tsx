@@ -6,8 +6,8 @@ import { getLang, setLang } from '@/lib/i18n';
 
 /** "Shree" voice assistant on the website: type or speak (mic), she answers by role and can also speak the answer. */
 type Msg = { me: boolean; text: string; action?: any; confirm?: any; done?: string };
-const EX = { hi: ['कल से 2 दिन की छुट्टी चाहिए', 'आज 1 घंटा late आऊँगा', 'आज किसका birthday है?', 'English में बात करो', 'आज कितने लोग आए?', 'Ayodhya पर कौन है?', 'मेरे task बताओ', 'आज की meetings', 'Sanjan पर cement कितना है?', 'आज का ख़र्च'],
-  en: ['Leave from tomorrow for 2 days', 'I will be 1 hour late today', 'Whose birthday is today?', 'Hindi mein baat karo', 'How many present today?', 'Who is at Ayodhya?', 'My tasks', "Today's meetings", 'Cement stock at Sanjan', 'Expense today'] };
+const EX = { hi: ['आज का business report दिखाओ', 'Pending payments दिखाओ', 'कितने units available हैं?', 'कल से 2 दिन की छुट्टी चाहिए', 'आज 1 घंटा late आऊँगा', 'आज किसका birthday है?', 'English में बात करो', 'आज कितने लोग आए?', 'Ayodhya पर कौन है?', 'मेरे task बताओ', 'आज की meetings', 'Sanjan पर cement कितना है?', 'आज का ख़र्च'],
+  en: ["Today's business report", 'Show pending payments', 'How many units are available?', 'Leave from tomorrow for 2 days', 'I will be 1 hour late today', 'Whose birthday is today?', 'Hindi mein baat karo', 'How many present today?', 'Who is at Ayodhya?', 'My tasks', "Today's meetings", 'Cement stock at Sanjan', 'Expense today'] };
 
 export default function Shree() {
   const lang = typeof window === 'undefined' ? 'en' : getLang(); const en = lang === 'en';
@@ -16,7 +16,7 @@ export default function Shree() {
   const [tucked, setTucked] = useState(false);
   useEffect(() => { try { setTucked(localStorage.getItem('sdi.shreeTucked') === '1'); } catch {} }, []);
   const tuck = (t: boolean) => { setTucked(t); if (t) setOpen(false); try { localStorage.setItem('sdi.shreeTucked', t ? '1' : '0'); } catch {} }; const [msgs, setMsgs] = useState<Msg[]>([]); const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false); const [listening, setListening] = useState(false); const [speak, setSpeak] = useState(true);
+  const [conv, setConv] = useState<number | null>(null); const [busy, setBusy] = useState(false); const [listening, setListening] = useState(false); const [speak, setSpeak] = useState(true);
   const rec = useRef<any>(null); const box = useRef<HTMLDivElement>(null); const router = useRouter();
   const SR = typeof window !== 'undefined' ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
 
@@ -42,7 +42,11 @@ export default function Shree() {
   async function confirm(i: number) {
     const c = msgs[i].confirm; setMsgs(m => m.map((x, j) => j === i ? { ...x, done: 'sending' } : x)); setBusy(true);
     try {
-      const r = await (c.method === 'PATCH' ? patch(c.path, c.body) : post(c.path, c.body)); const no = r?.request_no ?? r?.req_no;
+      // new servers: approve the stored request (checked again on the server, done once); older servers: call the API directly
+      let r: any;
+      if (c.action_id) { const x = await post(`/assistant/actions/${c.action_id}/approve`, {}); if (!x.ok) throw new Error(x.error || (en ? 'Could not be done' : 'नहीं हो पाया')); r = x.result; }
+      else r = await (c.method === 'PATCH' ? patch(c.path, c.body) : post(c.path, c.body));
+      const no = r?.request_no ?? r?.req_no;
       const txt = `${c.success}${no ? ` (${no})` : ''}`;
       setMsgs(m => [...m.map((x, j) => j === i ? { ...x, done: 'ok' } : x), { me: false, text: txt, action: c.open ? { type: 'open', page: c.open } : undefined }]); say(txt);
     } catch (e: any) { setMsgs(m => [...m.map((x, j) => j === i ? { ...x, done: undefined } : x), { me: false, text: `⚠️ ${e.message}`, action: c.open ? { type: 'open', page: c.open } : undefined }]); }
@@ -52,10 +56,10 @@ export default function Shree() {
     q = q.trim(); if (!q || busy) return; setText('');
     const pi = pendingIdx();
     if (pi >= 0 && YES.test(q)) { setMsgs(m => [...m, { me: true, text: q }]); await confirm(pi); return; }
-    if (pi >= 0 && NO.test(q)) { const t = en ? 'OK, not sent.' : 'ठीक है, नहीं भेजा।'; setMsgs(m => [...m.map((x, j) => j === pi ? { ...x, done: 'cancel' } : x), { me: true, text: q }, { me: false, text: t }]); say(t); return; }
+    if (pi >= 0 && NO.test(q)) { const ac = msgs[pi].confirm?.action_id; if (ac) post(`/assistant/actions/${ac}/cancel`, {}).catch(() => {}); const t = en ? 'OK, not sent.' : 'ठीक है, नहीं भेजा।'; setMsgs(m => [...m.map((x, j) => j === pi ? { ...x, done: 'cancel' } : x), { me: true, text: q }, { me: false, text: t }]); say(t); return; }
     setMsgs(m => [...m, { me: true, text: q }]); setBusy(true);
     try {
-      const r = await post('/assistant/ask', { text: q, lang });
+      const r = await post('/assistant/ask', { text: q, lang, save: true, ...(conv ? { conversation_id: conv } : {}) }); if (r.conversation_id) setConv(r.conversation_id);
       if (r.action?.type === 'set_lang') { setMsgs(m => [...m, { me: false, text: r.reply }]); say(r.reply); setTimeout(() => setLang(r.action.lang === 'en' ? 'en' : 'hi'), 1800); return; }
       setMsgs(m => [...m, { me: false, text: r.reply, action: r.action, confirm: r.confirm }]); say(r.reply);
     }
@@ -80,12 +84,13 @@ export default function Shree() {
       {!open && <button className="shree-hide" title={en ? 'Hide to the side' : 'साइड में छुपाएँ'} aria-label="Hide Shree" onClick={() => tuck(true)}>›</button>}</div>}
     {open && <div className="shree-panel">
       <div className="shree-head"><div className="shree-av">श्री</div><div style={{ flex: 1 }}><b>Shree</b><div className="small" style={{ opacity: .8 }}>{en ? 'Your assistant – voice or text' : 'आपकी assistant – बोलिए या लिखिए'}</div></div>
+        <button className="shree-ic" title={en ? 'New chat' : 'नई बातचीत'} onClick={() => { setConv(null); setMsgs([]); }}>＋</button>
         <button className="shree-ic" title={en ? 'Speak answers' : 'जवाब बोलकर सुनाएँ'} onClick={() => { setSpeak(!speak); if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); }}>{speak ? '🔊' : '🔇'}</button></div>
       <div className="shree-body" ref={box}>
-        {msgs.map((m, i) => <div key={i} className={`shree-msg ${m.me ? 'me' : ''}`}><div>{m.text}</div>
-          {m.confirm && !m.done && <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}><button className="btn sm primary" onClick={() => confirm(i)}>✓ {en ? 'Yes, send' : 'हाँ, भेज दो'}</button>
+        {msgs.map((m, i) => <div key={i} className={`shree-msg ${m.me ? 'me' : ''}`}><div style={{ whiteSpace: 'pre-line' }}>{m.text}</div>
+          {m.confirm && !m.done && <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}><button className="btn sm primary" onClick={() => confirm(i)}>✓ {en ? 'Approve & do it' : 'हाँ, कर दो'}</button>
             {m.confirm.open && <button className="btn sm" onClick={() => act({ type: 'open', page: m.confirm.open })}>✏️ {en ? 'Change' : 'बदलो'}</button>}
-            <button className="btn sm" onClick={() => setMsgs(x => [...x.map((y, j) => j === i ? { ...y, done: 'cancel' } : y), { me: false, text: en ? 'OK, not sent.' : 'ठीक है, नहीं भेजा।' }])}>{en ? 'Cancel' : 'रहने दो'}</button></div>}
+            <button className="btn sm" onClick={() => { if (m.confirm.action_id) post(`/assistant/actions/${m.confirm.action_id}/cancel`, {}).catch(() => {}); setMsgs(x => [...x.map((y, j) => j === i ? { ...y, done: 'cancel' } : y), { me: false, text: en ? 'OK, not sent.' : 'ठीक है, नहीं भेजा।' }]); }}>{en ? 'Cancel' : 'रहने दो'}</button></div>}
           {m.done === 'ok' && <div className="small mt" style={{ color: '#16834A', fontWeight: 700 }}>✓ {en ? 'Sent' : 'भेज दिया'}</div>}
           {m.action && !m.me && <button className="btn sm mt" onClick={() => act(m.action)}>{en ? 'Open' : 'खोलें'} →</button>}</div>)}
         {busy && <div className="shree-msg"><i>{en ? 'Shree is thinking…' : 'Shree सोच रही है…'}</i></div>}

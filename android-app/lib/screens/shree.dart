@@ -118,16 +118,19 @@ class _ShreeState extends State<ShreeChat> {
 
   static final _yes = RegExp(r'^(haan|ha|haa|han|hanji|haanji|ji haan|yes|yeah|ok|okay|theek hai|thik hai|bhej do|bhejo|send|send it|kar do|karo|confirm|हाँ|हां|हा|जी हाँ|ठीक है|भेज दो|भेजो|कर दो)[\s!.।]*$', caseSensitive: false);
   static final _no = RegExp(r'^(nahi|nahin|na|no|cancel|rehne do|mat bhejo|ruko|नहीं|ना|रहने दो|मत भेजो|रुको)[\s!.।]*$', caseSensitive: false);
+  int? conv;
+  void _cancelOnServer(Map m) { final id = (m['confirm'] as Map?)?['action_id']; if (id != null) Api.I.post('/assistant/actions/$id/cancel', {}).catchError((_) => null); }
   Map? get _pending { for (final m in msgs.reversed) { if (m['me'] == true) continue; return m['confirm'] != null && m['done'] == null ? m : null; } return null; }
 
   Future<void> send(String q) async {
     if (q.trim().isEmpty) return;
     final p = _pending;
     if (p != null && _yes.hasMatch(q.trim())) { setState(() { msgs.add({'me': true, 'text': q.trim()}); input.clear(); }); await _confirm(p); return; }
-    if (p != null && _no.hasMatch(q.trim())) { setState(() { msgs.add({'me': true, 'text': q.trim()}); input.clear(); p['done'] = 'cancel'; msgs.add({'me': false, 'text': L.t('ठीक है, नहीं भेजा।')}); }); _down(); _say(L.t('ठीक है, नहीं भेजा।')); return; }
+    if (p != null && _no.hasMatch(q.trim())) { _cancelOnServer(p); setState(() { msgs.add({'me': true, 'text': q.trim()}); input.clear(); p['done'] = 'cancel'; msgs.add({'me': false, 'text': L.t('ठीक है, नहीं भेजा।')}); }); _down(); _say(L.t('ठीक है, नहीं भेजा।')); return; }
     setState(() { msgs.add({'me': true, 'text': q.trim()}); thinking = true; input.clear(); }); _down();
     try {
-      final r = Map<String, dynamic>.from(await Api.I.post('/assistant/ask', {'text': q.trim(), 'lang': L.lang.value}));
+      final r = Map<String, dynamic>.from(await Api.I.post('/assistant/ask', {'text': q.trim(), 'lang': L.lang.value, 'save': true, if (conv != null) 'conversation_id': conv}));
+      if (r['conversation_id'] != null) conv = r['conversation_id'] as int;
       final a = r['action'];
       if (a is Map && a['type'] == 'set_lang') { await L.set('${a['lang']}'); await _initTts(); }
       if (!mounted) return; setState(() { msgs.add({'me': false, 'text': r['reply'], 'action': a is Map && a['type'] != 'set_lang' ? a : null, 'confirm': r['confirm']}); thinking = false; }); _down();
@@ -141,7 +144,12 @@ class _ShreeState extends State<ShreeChat> {
     final c = Map<String, dynamic>.from(m['confirm']); setState(() { m['done'] = 'sending'; thinking = true; }); _down();
     try {
       final path = '${c['path']}'; final body = Map<String, dynamic>.from(c['body'] ?? {});
-      final r = c['method'] == 'PATCH' ? await Api.I.patch(path, body) : await Api.I.post(path, body);
+      dynamic r;
+      if (c['action_id'] != null) {   // central approval: the server checks the person and rights again and does it once
+        final x = Map<String, dynamic>.from(await Api.I.post('/assistant/actions/${c['action_id']}/approve', {}));
+        if (x['ok'] != true) throw '${x['error'] ?? L.t('नहीं हो पाया')}';
+        r = x['result'];
+      } else { r = c['method'] == 'PATCH' ? await Api.I.patch(path, body) : await Api.I.post(path, body); }
       final no = r is Map ? (r['request_no'] ?? r['req_no'] ?? r['request']?['request_no']) : null;
       final txt = '${c['success']}${no != null ? ' ($no)' : ''}';
       if (!mounted) return; setState(() { m['done'] = 'ok'; thinking = false; msgs.add({'me': false, 'text': txt, 'action': c['open'] != null ? {'type': 'open', 'page': c['open']} : null}); }); _down(); _say(txt);
@@ -180,7 +188,7 @@ class _ShreeState extends State<ShreeChat> {
             if (m['confirm'] != null && m['done'] == null) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 6, runSpacing: 6, children: [
               FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: Brand.ok, minimumSize: const Size(0, 38)), onPressed: () => _confirm(m), icon: const Icon(Icons.check, size: 18), label: Text(L.t('हाँ, भेज दो'))),
               if ((m['confirm'] as Map)['open'] != null) OutlinedButton.icon(style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38)), onPressed: () => _act({'type': 'open', 'page': (m['confirm'] as Map)['open']}), icon: const Icon(Icons.edit, size: 18), label: Text(L.t('बदलो'))),
-              TextButton(style: TextButton.styleFrom(minimumSize: const Size(0, 38)), onPressed: () => setState(() { m['done'] = 'cancel'; msgs.add({'me': false, 'text': L.t('ठीक है, नहीं भेजा।')}); }), child: Text(L.t('रहने दो'))),
+              TextButton(style: TextButton.styleFrom(minimumSize: const Size(0, 38)), onPressed: () { _cancelOnServer(m); setState(() { m['done'] = 'cancel'; msgs.add({'me': false, 'text': L.t('ठीक है, नहीं भेजा।')}); }); }, child: Text(L.t('रहने दो'))),
             ])),
             if (m['done'] == 'ok') Padding(padding: const EdgeInsets.only(top: 4), child: Text('✓ ${L.t('भेज दिया')}', style: const TextStyle(color: Brand.ok, fontWeight: FontWeight.w700))),
             if (m['action'] is Map && (m['action'] as Map)['type'] != null) TextButton(onPressed: () => _act(m['action'] as Map), child: Text(L.t('खोलें →')))]))),

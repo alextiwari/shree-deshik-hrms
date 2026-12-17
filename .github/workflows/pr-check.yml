@@ -2,8 +2,8 @@ name: pr-check
 # Checks pull requests and work branches (tests + Android compile). Separate from build.yml so these runs
 # do not use up build numbers – the app version (1.2.N) only goes up with real updates on main.
 on:
-  pull_request: { branches: [main] }
-  push: { branches: ['app-*', 'agent/**', 'claude/**', 'security/**'] }
+  pull_request: { branches: [main, 'feature/**'] }
+  push: { branches: ['app-*', 'agent/**', 'claude/**', 'security/**', 'feature/**'] }
   workflow_dispatch: {}
 permissions: { contents: read }
 jobs:

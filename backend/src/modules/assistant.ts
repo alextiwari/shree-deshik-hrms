@@ -10,6 +10,8 @@ import { FrontDeskController } from './frontdesk';
 import { Approvals } from '../core/approvals';
 import { LeaveEngine } from './leave-engine';
 import { shreeActions } from './shree-actions';
+import { matchTool, findProject, runTool } from './shree-tools';
+import { ShreeApprovals, ShreeChats } from './shree-core';
 import { ShreeAi } from './shree-ai';
 
 /**
@@ -26,18 +28,24 @@ const HI_NUM: Record<string, number> = { 'एक': 1, 'दो': 2, 'तीन': 
 @Controller()
 export class AssistantController {
   private tasks: TasksController; private desk: FrontDeskController;
-  constructor(private db: Db, private audit: Audit, private notify: Notify, private calc: Calc, private engine: LeaveEngine, private approvals: Approvals, private ai: ShreeAi) {
+  constructor(private db: Db, private audit: Audit, private notify: Notify, private calc: Calc, private engine: LeaveEngine, private approvals: Approvals, private ai: ShreeAi, private ap: ShreeApprovals, private chats: ShreeChats) {
     this.tasks = new TasksController(db, audit, notify); this.desk = new FrontDeskController(db, audit, notify, calc);
   }
 
   @Post('assistant/ask') async ask(@Body() b: any, @User() u: AuthUser) {
-    const d = pick(b, { text: { type: 'string', required: true, maxLen: 500 }, lang: { type: 'string', enum: ['hi', 'en', 'gu'] } });
+    const d = pick(b, { text: { type: 'string', required: true, maxLen: 500 }, lang: { type: 'string', enum: ['hi', 'en', 'gu'] }, conversation_id: { type: 'int', min: 1 }, save: 'bool' });
     const ul = d.lang ?? (await this.db.one('SELECT language FROM users WHERE id=$1', [u.userId]).catch(() => null))?.language; const en = ul === 'en' || (!ul && !/[ऀ-ॿ]/.test(d.text));
     const me = u.employeeId ? await this.db.one('SELECT first_name FROM employees WHERE id=$1', [u.employeeId]) : null;
     let a: Ans;
-    try { a = await this.answer(d.text.trim(), u, en); } catch (e: any) { a = { reply: e?.response?.message ?? e?.message ?? (en ? 'Something went wrong, please say it again.' : 'कुछ गड़बड़ हो गई, फिर से बोलिए।'), intent: 'error' }; if (typeof a.reply !== 'string') a.reply = String(a.reply); }
+    // saved chat (only when the client asks for it – older app versions keep working without)
+    const conv = d.conversation_id || d.save ? await this.chats.open(u, d.conversation_id, d.text) : null;
+    const cx: any = { project: conv?.context?.project ?? null };
+    try { a = await this.answer(d.text.trim(), u, en, 0, cx); } catch (e: any) { a = { reply: e?.response?.message ?? e?.message ?? (en ? 'Something went wrong, please say it again.' : 'कुछ गड़बड़ हो गई, फिर से बोलिए।'), intent: 'error' }; if (typeof a.reply !== 'string') a.reply = String(a.reply); }
     await this.db.q('INSERT INTO assistant_log(user_id, question, intent, reply) VALUES ($1,$2,$3,$4)', [u.userId, d.text, a.intent, a.reply.slice(0, 1000)]).catch(() => {});
-    return { ...a, name: me?.first_name ?? null, lang: en ? 'en' : 'hi' };
+    // every change goes through the central approval: stored, bound to this person, approved once, then executed by the server
+    if (a.confirm) { const p = await this.ap.prepare(u, conv?.id ?? null, a.intent, a.reply, a.confirm); if (p) a.confirm = { ...a.confirm, ...p }; else a = { intent: a.intent + '.blocked', reply: en ? 'Sorry, I am not allowed to do this change.' : 'माफ़ कीजिए, यह बदलाव मुझे करने की अनुमति नहीं है।' }; }
+    if (conv) { await this.chats.add(conv.id, 'user', d.text); await this.chats.add(conv.id, 'shree', a.reply, a.intent, a.confirm ? { action_id: a.confirm.action_id } : null); if (cx.next) await this.chats.setContext(conv.id, cx.next); }
+    return { ...a, name: me?.first_name ?? null, lang: en ? 'en' : 'hi', conversation_id: conv?.id ?? null };
   }
   @Perm('audit.read') @Get('assistant/log') log(@Query('limit') l: string) {
     return this.db.q(`SELECT l.*, COALESCE(e.first_name || ' ' || COALESCE(e.last_name,''), u.email) who FROM assistant_log l LEFT JOIN users u ON u.id=l.user_id LEFT JOIN employees e ON e.id=u.employee_id ORDER BY l.id DESC LIMIT $1`, [Math.min(Number(l) || 200, 1000)]);
@@ -86,9 +94,13 @@ export class AssistantController {
     return new Date(`${day}T${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}:00+05:30`);
   }
 
-  private async answer(text: string, u: AuthUser, en = false, depth = 0): Promise<Ans> {
+  private async answer(text: string, u: AuthUser, en = false, depth = 0, cx: any = {}): Promise<Ans> {
     const t = text.toLowerCase(); const today = istDate(); const T = (h: string, e: string) => en ? e : h; const NO = en ? NO_EN : NO_HI; const NOPROF = T('आपका employee profile नहीं जुड़ा है।', 'Your employee profile is not linked.');
     // ---------- work commands with a confirm step (leave, WFH, permission, approvals, expense, advance, material, language, screens)
+    // "show / tell / how many" questions about company data go to the read tools first (so "pending leave requests dikhao" is not taken as a leave application)
+    const asks = /(dikhao|dikha|batao|bata|show|list|kitne|kitni|kaun|कितने|कितनी|दिखाओ|बताओ|कौन|report|रिपोर्ट|summary)/i.test(t) && !/(mujhe|muje|meri|mera|मुझे|मेरी|मेरा|\bmy\b|\bi\b)/i.test(t);
+    const early = asks ? matchTool(text) : null;
+    if (early) { const project = await findProject(this.db, text, cx.project); const r = await runTool(early, { db: this.db, u, en, project }); cx.next = { project: project ?? cx.project ?? null, tool: early }; return { intent: r.intent, reply: r.reply, items: r.items }; }
     const act = await shreeActions({ db: this.db, engine: this.engine, approvals: this.approvals, u, text, en });
     if (act) return act;
     // ---------- date / day / time
@@ -101,8 +113,11 @@ export class AssistantController {
       const p = await this.findPerson(text, u); if (!p) return { intent: 'task.create', reply: T('किसको task देना है? नाम साफ़ बोलिए, जैसे "Vansh को task दो कि कल तक cement भेजे"।', 'Whom should I give the task? Say the name clearly, e.g. "Assign Vansh a task that cement is sent by tomorrow".') };
       const title = text.replace(/.*?(कि|ki|that)\s+/i, '').replace(/^(.*?)(को|ko)\s+(task|काम|टास्क)\s+(दो|do|de|देना)\s*/i, '').trim() || text;
       const due = has(t, 'कल', 'tomorrow', 'kal') ? new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10) : has(t, 'आज', 'today', 'aaj') ? today : undefined;
-      const r: any = await this.tasks.create({ title: title.slice(0, 200), assigned_to: p.id, due_date: due, priority: has(t, 'urgent', 'जल्दी', 'ज़रूरी') ? 'urgent' : 'medium' }, u);
-      return { intent: 'task.create', reply: T(`ठीक है, ${p.name} को task दे दिया: "${title}"${due ? ` – ${due === today ? 'आज' : 'कल'} तक` : ''}। उन्हें सूचना चली गई।`, `Done, task given to ${p.name}: "${title}"${due ? ` – by ${due === today ? 'today' : 'tomorrow'}` : ''}. They have been notified.`), action: { type: 'task', id: r.id } };
+      const pri = has(t, 'urgent', 'जल्दी', 'ज़रूरी') ? 'urgent' : has(t, 'high', 'important', 'zaroori', 'ज़रूरी') ? 'high' : 'medium';
+      const dueTxt = due ? (due === today ? T('आज', 'today') : T('कल', 'tomorrow')) : T('कोई तारीख नहीं', 'no date');
+      // a change → only after the person approves it (central approval, checked again on the server when executed)
+      return { intent: 'task.create', reply: T(`यह task बनाऊँ?\n• किसको: ${p.name}\n• काम: ${title}\n• कब तक: ${dueTxt}\n• Priority: ${pri}`, `Create this task?\n• For: ${p.name}\n• Task: ${title}\n• Due: ${dueTxt}\n• Priority: ${pri}`),
+        confirm: { method: 'POST', path: '/tasks', body: { title: title.slice(0, 200), assigned_to: p.id, due_date: due, priority: pri }, success: T(`${p.name} को task दे दिया ✓ उन्हें सूचना चली गई।`, `Task given to ${p.name} ✓ They have been notified.`), open: 'tasks' } };
     }
     if (has(t, 'meeting लगाओ', 'meeting lagao', 'meeting fix', 'meeting book', 'मीटिंग लगाओ', 'मीटिंग', 'meeting rakh', 'meeting रखो', 'appointment', 'book a meeting', 'schedule a meeting', 'schedule meeting', 'set a meeting', 'set up a meeting', 'fix a meeting')) {
       const when = this.when(text);
@@ -113,13 +128,8 @@ export class AssistantController {
       if (!self && !can(u, 'meetings.request') && !can(u, '*')) return { intent: 'meeting.create', reply: NO };
       const withM = text.match(/\bwith\s+(.+?)(?:\s+(?:tomorrow|today|day after|at|on|for)\b|$)/i);
       const who = withM ? withM[1].trim() : text.replace(/.*?(बजे|baje|am|pm)\s*/i, '').replace(/(के साथ|ke sath|ke saath|with)?\s*(meeting|मीटिंग|appointment).*/i, '').trim() || 'Meeting';
-      try {
-        const m: any = await this.desk.create({ host_user_id: host.id, visitor_name: who, start_at: when.toISOString(), minutes: 30, purpose: 'other' }, u);
-        return { intent: 'meeting.create', reply: m.status === 'approved' ? T(`${istTime(when)} बजे ${who} के साथ meeting fix कर दी ✓`, `Meeting with ${who} fixed at ${istTime(when)} ✓`) : T(`${host.name?.trim()} को ${istTime(when)} बजे की request भेज दी। जवाब आते ही बताऊँगी।`, `Request sent to ${host.name?.trim()} for ${istTime(when)}. I will tell you when they reply.`), action: { type: 'meeting', id: m.id } };
-      } catch (e: any) {
-        const free = e?.response?.free as string[] | undefined;
-        return { intent: 'meeting.create', reply: T(`${istTime(when)} पहले से book है।${free?.length ? ` ख़ाली समय: ${free.slice(0, 3).map(istTime).join(', ')}।` : ''}`, `${istTime(when)} is already booked.${free?.length ? ` Free times: ${free.slice(0, 3).map(istTime).join(', ')}.` : ''}`) };
-      }
+      return { intent: 'meeting.create', reply: T(`यह meeting लगाऊँ?\n• किसके साथ: ${who}\n• कब: ${when.toLocaleDateString('hi-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })} ${istTime(when)}\n• 30 मिनट`, `Book this meeting?\n• With: ${who}\n• When: ${when.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })} ${istTime(when)}\n• 30 minutes`),
+        confirm: { method: 'POST', path: '/meetings', body: { host_user_id: host.id, visitor_name: who, start_at: when.toISOString(), minutes: 30, purpose: 'other' }, success: T(`${istTime(when)} बजे ${who} के साथ meeting लग गई ✓`, `Meeting with ${who} booked at ${istTime(when)} ✓`), open: 'meetings' } };
     }
     if (has(t, 'punch in', 'पंच इन', 'हाज़िरी लगाओ', 'हाजिरी लगाओ', 'attendance लगाओ', 'punch karo', 'punch करो')) return { intent: 'punch', reply: T('Punch screen खोल रही हूँ – selfie और location के साथ punch कर दीजिए।', 'Opening the punch screen – please punch with selfie and location.'), action: { type: 'go', tab: 0 } };
 
@@ -197,10 +207,14 @@ export class AssistantController {
       return { intent: 'tasks', reply: T(`आज ${r.done} task पूरे हुए, ${r.late} देर से चल रहे हैं, ${r.check} check करने बाकी हैं।`, `Today ${r.done} tasks done, ${r.late} overdue, ${r.check} waiting for your check.`), action: { type: 'open', page: 'tasks' } };
     }
     if (/^\s*(hello|hi|hey|hii|namaste|नमस्ते|हेलो|हैलो|good morning|सुप्रभात)\b/i.test(t) && t.trim().split(/\s+/).length <= 4) return { intent: 'hello', reply: T('नमस्ते! मैं Shree हूँ। हाज़िरी, task, material, meetings, visitors – कुछ भी पूछिए।', 'Hello! I am Shree. Ask me anything about attendance, tasks, material, meetings or visitors.') };
+    // ---------- read tools: business numbers, dues, units, absent, leave, sales performance (only what the person's rights allow)
+    const tool = matchTool(text);
+    if (tool) { const project = await findProject(this.db, text, cx.project); const r = await runTool(tool, { db: this.db, u, en, project }); cx.next = { project: project ?? cx.project ?? null, tool }; return { intent: r.intent, reply: r.reply, items: r.items }; }
     if (depth === 0 && await this.ai.ready()) {
       const plan = await this.ai.plan(text, en);
+      if (plan.kind === 'tool') { const project = plan.project ? await findProject(this.db, plan.project, null) : await findProject(this.db, text, cx.project); const r = await runTool(plan.name, { db: this.db, u, en, project }); cx.next = { project: project ?? cx.project ?? null, tool: plan.name }; return { intent: 'ai.' + r.intent, reply: r.reply, items: r.items }; }
       if (plan.kind === 'answer') return { intent: 'ai.answer', reply: plan.text };
-      if (plan.kind === 'command') { const r = await this.answer(plan.text, u, en, 1); if (r.intent !== 'unknown') return { ...r, intent: 'ai.' + r.intent }; }
+      if (plan.kind === 'command') { const r = await this.answer(plan.text, u, en, 1, cx); if (r.intent !== 'unknown') return { ...r, intent: 'ai.' + r.intent }; }
       if (plan.kind === 'attendance') return { ...(await this.attendanceOn(plan, u, en)), intent: 'ai.attendance' };
       if (plan.kind === 'person_tasks') return { ...(await this.personTasks(plan.person, u, en)), intent: 'ai.person_tasks' };
       return { intent: 'ai.unknown', reply: T('माफ़ कीजिए, यह समझ नहीं आया। थोड़ा और साफ़ बोलिए – जैसे "आज कितने लोग आए?" या "मेरे task"।', 'Sorry, I did not get that. Please say it a little more clearly – e.g. "How many came today?" or "my tasks".') };
