@@ -16,6 +16,7 @@ import { idParam, pick } from '../core/validate';
 import { istDate } from './calc';
 import { phone10, scheduleOf } from './crm-lib';
 import { costSheet } from './crm-charges';
+import { bookingDue } from './booking-extras';
 
 const EDIT_FIELDS = ['buyer_name', 'phone', 'buyer_email', 'buyer_address', 'buyer_dob', 'buyer_anniversary', 'owner_user_id', 'remarks'] as const;
 type EditField = typeof EDIT_FIELDS[number];
@@ -346,6 +347,13 @@ export class CrmCustomersController {
       const p = await this.possessionOf(b);
       if (p.summary.required_done < p.summary.required) throw new ConflictException(`${p.summary.required - p.summary.required_done} required checklist item(s) are still pending`);
       if (p.summary.open_snags) throw new ConflictException(`${p.summary.open_snags} snag(s) are still open`);
+      // possession only after the money is cleared – a manager can still hand over with a written reason
+      const due = await bookingDue(this.db.pool, b.id);
+      if (due > 0) {
+        const why = typeof body?.dues_override_reason === 'string' ? body.dues_override_reason.trim() : '';
+        if (!why || !(can(u, 'crm.price.approve') || can(u, '*'))) throw new ConflictException(`₹${due.toLocaleString('en-IN')} is still due on this booking – collect it first (or a manager hands over with a reason)`);
+        await this.db.q('INSERT INTO crm_booking_history(booking_id, kind, summary, reason, by_user) VALUES ($1,$2,$3,$4,$5)', [b.id, 'possession', `Handed over with ₹${due.toLocaleString('en-IN')} still due`, why.slice(0, 300), u.userId]);
+      }
     }
     const before = await this.db.one('SELECT * FROM crm_handover WHERE booking_id=$1', [b.id]);
     await this.db.q(`INSERT INTO crm_handover(booking_id, status, keys, meters, planned_on, handed_over_on, note, updated_by, updated_at) VALUES ($1, COALESCE($2,'not_started'), COALESCE($3::jsonb,'[]'), COALESCE($4::jsonb,'[]'), $5, $6, $7, $8, now())

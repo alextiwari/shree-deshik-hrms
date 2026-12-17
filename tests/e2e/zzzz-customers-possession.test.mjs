@@ -135,7 +135,10 @@ test('possession checklist per project, handover rules, PDF maker with approval,
   assert.equal(ps.handover.customer_ack_at != null, true); assert.equal(ps.snags.filter(s => s.raised_by_customer).length, 1);
 
   ok(await api('site', 'PATCH', `/crm/snags/${ps.snags.find(s => s.raised_by_customer).id}`, { status: 'closed' }));
-  ok(await api('site', 'PUT', `/crm/bookings/${b1.id}/handover`, { status: 'handed_over' }));
+  // money still due → no possession; a manager can hand over with a written reason
+  const due = await api('site', 'PUT', `/crm/bookings/${b1.id}/handover`, { status: 'handed_over' });
+  if (due.status === 409) { assert.match(due.body.message, /due/); ok(await api('admin', 'PUT', `/crm/bookings/${b1.id}/handover`, { status: 'handed_over', dues_override_reason: 'Balance via bank loan next week' })); }
+  else ok(due);
   const rep = ok(await api('admin', 'GET', `/crm/possession-report?project_id=${P.id}`)); assert.equal(rep.rows.find(x => x.id === b1.id).handover, 'handed_over');
   assert.equal(rep.rows.find(x => x.id === b2.id).required_pending, 1);
 });

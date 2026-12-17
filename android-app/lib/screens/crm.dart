@@ -504,7 +504,7 @@ Future<bool?> bookSheet(BuildContext context, Map u, Map p, Map? lead) async {
   final today = DateTime.now().toIso8601String().substring(0, 10);
   // own plan rows: name, %, when (booking / stage / days)
   final stages = <Map<String, dynamic>>[];
-  final pays = <Map<String, dynamic>>[{'date': today, 'amt': TextEditingController(), 'mode': 'RTGS', 'ref': TextEditingController()}];
+  final pays = <Map<String, dynamic>>[{'date': today, 'amt': TextEditingController(), 'mode': 'RTGS', 'ref': TextEditingController(), 'bank': TextEditingController(), 'l4': TextEditingController()}];
   num net() => (num.tryParse(price.text) ?? 0) - (num.tryParse(disc.text) ?? 0);
   void fillFromPlan() { stages.clear(); final pl = plans.firstWhere((x) => x['id'] == planId, orElse: () => null);
     for (final st in (pl?['stages'] as List? ?? [{'name': 'Booking amount', 'pct': 10, 'when': 'booking'}, {'name': 'Balance', 'pct': 90, 'when': 'stage'}])) {
@@ -535,20 +535,27 @@ Future<bool?> bookSheet(BuildContext context, Map u, Map p, Map? lead) async {
         Text('${pctTotal()}% = ${inr(net() * pctTotal() / 100)}', style: TextStyle(fontWeight: FontWeight.w800, color: (pctTotal() - 100).abs() < 0.01 ? Brand.ok : Brand.err))]),
     ],
     head('4', 'Payments received till now'),
-    for (final (i, py) in pays.indexed) Padding(padding: const EdgeInsets.only(bottom: 8), child: Row(children: [
+    for (final (i, py) in pays.indexed) ...[Padding(padding: const EdgeInsets.only(bottom: 4), child: Row(children: [
       InkWell(onTap: () async { final d = await showDatePicker(context: s, firstDate: DateTime(2015), lastDate: DateTime.now(), initialDate: DateTime.tryParse('${py['date']}') ?? DateTime.now()); if (d != null) set(() => py['date'] = d.toIso8601String().substring(0, 10)); },
         child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12), decoration: BoxDecoration(border: Border.all(color: Colors.black26), borderRadius: BorderRadius.circular(10)), child: Text('${py['date']}'.substring(5), style: const TextStyle(fontWeight: FontWeight.w700)))), const SizedBox(width: 6),
       Expanded(child: TextField(controller: py['amt'] as TextEditingController, keyboardType: TextInputType.number, decoration: InputDecoration(isDense: true, labelText: L.t('Amount ₹')))), const SizedBox(width: 6),
       SizedBox(width: 96, child: DropdownButtonFormField<String>(value: py['mode'] as String, isExpanded: true, decoration: const InputDecoration(isDense: true), items: [for (final x in meta['pay_modes']) DropdownMenuItem(value: '$x', child: Text('$x', overflow: TextOverflow.ellipsis))], onChanged: (v) => set(() => py['mode'] = v ?? 'RTGS'))),
       IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () => set(() => pays.removeAt(i)))])),
-    Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: () => set(() => pays.add({'date': today, 'amt': TextEditingController(), 'mode': pays.isEmpty ? 'RTGS' : pays.last['mode'], 'ref': TextEditingController()})), icon: const Icon(Icons.add), label: Text(L.t('Add payment')))),
+    Padding(padding: const EdgeInsets.only(bottom: 10), child: Row(children: [
+      Expanded(flex: 3, child: TextField(controller: py['ref'] as TextEditingController, decoration: InputDecoration(isDense: true, labelText: L.t(py['mode'] == 'Cheque' || py['mode'] == 'DD' ? 'Cheque no.' : 'UTR / txn no.')))), const SizedBox(width: 6),
+      Expanded(flex: 3, child: TextField(controller: py['bank'] as TextEditingController, decoration: InputDecoration(isDense: true, labelText: L.t("Payer's bank")))), const SizedBox(width: 6),
+      Expanded(flex: 2, child: TextField(controller: py['l4'] as TextEditingController, keyboardType: TextInputType.number, maxLength: 4, decoration: InputDecoration(isDense: true, counterText: '', labelText: L.t('A/c last 4'))))]))],
+    Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: () => set(() => pays.add({'date': today, 'amt': TextEditingController(), 'mode': pays.isEmpty ? 'RTGS' : pays.last['mode'], 'ref': TextEditingController(), 'bank': TextEditingController(), 'l4': TextEditingController()})), icon: const Icon(Icons.add), label: Text(L.t('Add payment')))),
     if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: const TextStyle(color: Brand.err))),
     const SizedBox(height: 14),
     FilledButton(style: FilledButton.styleFrom(backgroundColor: Brand.orange, padding: const EdgeInsets.symmetric(vertical: 14)), onPressed: busy ? null : () async {
       if (name.text.trim().isEmpty || phone.text.replaceAll(RegExp(r'\D'), '').length < 10) { set(() => err = L.t('Buyer name and 10 digit mobile needed')); return; }
       if (own && (pctTotal() - 100).abs() > 0.01) { set(() => err = L.t('Instalments must add up to 100%')); return; }
       set(() => busy = true);
-      final payments = [for (final py in pays) if ((num.tryParse((py['amt'] as TextEditingController).text) ?? 0) > 0) {'paid_on': py['date'], 'amount': num.parse((py['amt'] as TextEditingController).text), 'mode': py['mode']}];
+      final payments = [for (final py in pays) if ((num.tryParse((py['amt'] as TextEditingController).text) ?? 0) > 0) {'paid_on': py['date'], 'amount': num.parse((py['amt'] as TextEditingController).text), 'mode': py['mode'],
+        if ((py['ref'] as TextEditingController).text.trim().isNotEmpty) (py['mode'] == 'Cheque' || py['mode'] == 'DD' ? 'instrument_no' : 'reference'): (py['ref'] as TextEditingController).text.trim(),
+        if ((py['bank'] as TextEditingController).text.trim().isNotEmpty) 'payer_bank': (py['bank'] as TextEditingController).text.trim(),
+        if (RegExp(r'^\d{4}$').hasMatch((py['l4'] as TextEditingController).text.trim())) 'payer_acc_last4': (py['l4'] as TextEditingController).text.trim()}];
       final custom = own ? [for (final st in stages) {'stage': (st['name'] as TextEditingController).text.trim(), 'pct': num.tryParse((st['pct'] as TextEditingController).text) ?? 0, 'when': st['when'], if (st['when'] == 'days') 'days': num.tryParse((st['days'] as TextEditingController).text) ?? 30}] : null;
       try { await Api.I.post('/crm/bookings', {'unit_id': u['id'], if (lead != null) 'lead_id': lead['id'], 'buyer_name': name.text.trim(), 'phone': phone.text.trim(), if (num.tryParse(price.text) != null) 'price': num.parse(price.text), 'discount': num.tryParse(disc.text) ?? 0,
           if (num.tryParse(agr.text) != null) 'agreement_value': num.parse(agr.text), if (!own && planId != null) 'plan_id': planId, if (custom != null) 'custom_stages': custom, 'payments': payments});

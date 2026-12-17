@@ -18,7 +18,7 @@ const cr = (n: any) => { const x = Number(n || 0); return x >= 1e7 ? `₹${(x / 
 const hello = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
 
 export function TodayWork() {
-  const { me, branding } = useApp(); const T = useLoad<any>('/me/today'); const toast = useToast();
+  const { me, branding, can } = useApp(); const T = useLoad<any>('/me/today'); const toast = useToast();
   const [appr, setAppr] = useState(0); const [lead, setLead] = useState<number | null>(null); const [bk, setBk] = useState<number | null>(null); const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => { get('/approvals/inbox').then(x => setAppr(x.length)).catch(() => {}); }, []);
   const d = T.data; const name = me?.employee?.first_name ?? (me as any)?.display_name ?? '';
@@ -53,7 +53,9 @@ export function TodayWork() {
     <div className="tw-hero">
       <div><small>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</small><h1>{hello()}{name ? `, ${name}` : ''}</h1>
         <p>{T.loading ? 'Checking your work…' : total ? <>You have <b>{total}</b> things to do today. Start from the top.</> : 'Nothing pending right now. 🎉'}</p></div>
-      <button className="btn" onClick={() => T.reload()}><I.RefreshCw size={14} />Refresh</button>
+      <div className="row" style={{ gap: 6, marginLeft: 'auto', flexWrap: 'wrap' }}>
+        {can('reports.read', 'crm.receipts', 'crm.leads.all') && <button className="btn" onClick={async () => { try { const r = await get('/reports/daily-text'); window.open(r.whatsapp, '_blank'); } catch (e: any) { toast(e.message, true); } }}><I.Send size={14} />Daily report → WhatsApp</button>}
+        <button className="btn" onClick={() => T.reload()}><I.RefreshCw size={14} />Refresh</button></div>
     </div>
     <FestiveBanner />
     <ErrorBox e={T.error} />

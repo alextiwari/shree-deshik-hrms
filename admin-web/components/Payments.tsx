@@ -8,6 +8,7 @@ import { Badge, ErrorBox, Modal, PageHead, useLoad, useToast } from './ui';
 import { api, apiBase, fmtDate, fmtDT, get, inr, upload } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
 import { BookingModal } from './Crm';
+import { TdsRegister, TokenRegister } from './BookingExtras';
 
 export const PAYER: Record<string, string> = { buyer: 'Buyer', co_applicant: 'Co-applicant', bank_loan: 'Bank (home loan)', relative: 'Relative', company: 'Company', other: 'Other' };
 export const CHQ: Record<string, [string, string]> = { pdc: ['Post-dated', 'b-blue'], in_hand: ['In hand', 'b-amber'], deposited: ['Deposited', 'b-orange'], cleared: ['Cleared', 'b-green'], bounced: ['Bounced', 'b-red'], failed: ['Failed', 'b-red'], returned: ['Returned', 'plain'], cancelled: ['Cancelled', 'plain'] };
@@ -41,11 +42,11 @@ export function PayDetails({ v, set, mode, accounts, open: open0 = false }: { v:
 /* ------------------------------------------------------------------ cheque register + verification + bank statement + accounts */
 export function ChequeRegister() {
   const { can } = useApp(); const acc = can('crm.receipts'); const [tab, setTab] = useState('open');
-  const T: [string, string, any][] = [['open', 'Cheques in hand', I.Wallet], ['pdc', 'Post-dated', I.CalendarClock], ['bounced', 'Bounced & failed', I.CircleX], ['cleared', 'Cleared', I.CircleCheck], ...(acc ? [['verify', 'Receipts to verify', I.ShieldCheck], ['bank', 'Bank statement', I.FileSpreadsheet], ['accounts', 'Company accounts', I.Landmark]] as any : [])];
+  const T: [string, string, any][] = [['open', 'Cheques in hand', I.Wallet], ['pdc', 'Post-dated', I.CalendarClock], ['bounced', 'Bounced & failed', I.CircleX], ['cleared', 'Cleared', I.CircleCheck], ['tokens', 'Token / EOI', I.Ticket], ...(acc ? [['verify', 'Receipts to verify', I.ShieldCheck], ['bank', 'Bank statement', I.FileSpreadsheet], ['tds', 'TDS 1% / Form 16B', I.ReceiptIndianRupee], ['accounts', 'Company accounts', I.Landmark]] as any : [])];
   return <><PageHead title="Payments & cheques" sub="Every cheque from the day it is received till it clears or bounces. Only cleared money counts as received." />
     <div className="pcc-tabs">{T.map(([k, l, Ic]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><Ic size={15} />{l}</button>)}</div>
     {['open', 'pdc', 'bounced', 'cleared'].includes(tab) && <ChequeList status={tab === 'open' ? 'in_hand,deposited' : tab === 'bounced' ? 'bounced,failed,returned' : tab} canAct={acc} />}
-    {tab === 'verify' && <Verify />}{tab === 'bank' && <BankMatch />}{tab === 'accounts' && <CompanyAccounts />}</>;
+    {tab === 'tokens' && <TokenRegister />}{tab === 'tds' && <TdsRegister />}{tab === 'verify' && <Verify />}{tab === 'bank' && <BankMatch />}{tab === 'accounts' && <CompanyAccounts />}</>;
 }
 export function ChequeList({ status, bookingId, canAct, onChanged }: { status?: string; bookingId?: number; canAct: boolean; onChanged?: () => void }) {
   const q = new URLSearchParams(); if (status) q.set('status', status); if (bookingId) q.set('booking_id', String(bookingId));

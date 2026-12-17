@@ -17,6 +17,7 @@ import { CallBtns, WaSend } from '@/components/CallBtns';
 import { ProjectLocation } from '@/components/ProjectLocation';
 import { BookingEditor, fromPlan, PaymentsEditor, StagesEditor, toApi, type Pay, type Stage } from '@/components/BookingEdit';
 import { AddCheque, ChequeList, PayDetails, useAccounts } from '@/components/Payments';
+import { BookingExtras } from '@/components/BookingExtras';
 
 /* ============================================================ helpers */
 export const ST_LABEL: Record<string, string> = { new: 'New', very_interested: 'Very interested', warm: 'Warm', cold: 'Cold', in_followup: 'In follow-up', ready_to_visit: 'Ready to visit', visit_done: 'Visit done', negotiation: 'Negotiation', booked: 'Booked', lost: 'Lost',
@@ -276,6 +277,7 @@ export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: 
       <PayDetails v={r} set={ch => setR({ ...r, ...ch })} mode={r.mode} accounts={accs.data ?? []} />
       <div className="row mt"><button className="btn primary" onClick={async () => { try { await post(`/crm/bookings/${id}/receipts`, { ...r, amount: Number(r.amount) }); toast('Payment recorded'); setR(null); setErr(null); B.reload(); onChanged?.(); } catch (e) { setErr(e); } }}>Save receipt</button><button className="btn" onClick={() => setR(null)}>Cancel</button></div></div>
       : <button className="btn primary mt" onClick={() => setR({ paid_on: new Date().toISOString().slice(0, 10), amount: bal > 0 ? bal : '', mode: 'RTGS' })}><I.Plus size={14} />Record payment</button>)}
+    {!ph && <BookingExtras id={id} active={b.status === 'active'} canEdit={!!m?.me.bookings} canMoney={!!m?.me.receipts} onChanged={() => { B.reload(); onChanged?.(); }} />}
     {!ph && <><h3 className="row">Cheques & attempts {b.status === 'active' && (m?.me.receipts || m?.me.bookings) && <button className="btn sm right" onClick={() => setChq(true)}><I.Plus size={13} />Cheque / DD / failed attempt</button>}</h3>
       <ChequeList bookingId={id} canAct={!!m?.me.receipts} onChanged={() => { B.reload(); onChanged?.(); }} /></>}
     {chq && <AddCheque bookingId={id} onClose={() => setChq(false)} onDone={() => { setChq(false); toast('Saved in the cheque register'); B.reload(); }} />}
