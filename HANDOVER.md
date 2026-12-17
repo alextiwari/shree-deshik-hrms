@@ -434,3 +434,8 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - Web: components/BookingEdit.tsx (StagesEditor, PaymentsEditor, BookingEditor); New booking form has 4 steps; booking window → "Edit booking".
 - App: bookSheet has agreement value, project/own plan, several payments. Sales app colours = website "Premium Navy & Orange" (light): kGold is now orange #E8611A, kNavy #0F1B2D, white cards on #F3F4F7.
 - Booking form PDF already uses the company's 12-page form (backend/assets/booking-form-original.pdf) – the file sent on 15 Dec is identical.
+
+## v1.2.5 — PR #43 and #32 taken over (Dec 2026)
+- PR #43 (Inventory screen) was not merged (old base, conflicts, duplicated the Projects menu). Its screen `components/InventoryHub.tsx` now lives inside the Command Center tab "Availability & clients" (`fixedPid`) and on /projects-hub/ below the project cards (`embed`, all projects): KPIs, availability donut, project-wise table, unit list, layout view, bookings & clients grouped per project, unit side drawer. CSS block "Inventory Management (project-wise)" in globals.css.
+- Bug fix from #43: putting an available unit on hold now saves hold_until / hold_by (the old CASE read the old status); inventory list returns hold_by_name. Checked in tests/e2e/crm.test.mjs.
+- PR #32 (CI hardening): main already had read-only permissions, write only for release, tests gate release, screenshots as artifact. Added: no signing key on pull_request runs. Versions stay 1.2.x; flutter analyze stays non-fatal for warnings.

@@ -63,6 +63,8 @@ jobs:
       # Stable signing key so new versions install over old ones. Add repo secret ANDROID_KEYSTORE_BASE64 (the .jks file, base64).
       # Without it a debug key is used (each build differs → uninstall the old app before installing).
       - name: Release signing (optional)
+        # never hand the signing key to pull-request runs (PR #32); PR builds use debug signing
+        if: github.event_name != 'pull_request'
         working-directory: android-app
         env: { KS: '${{ secrets.ANDROID_KEYSTORE_BASE64 }}', KS_PASS: '${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' }
         run: |

@@ -8,7 +8,9 @@ import { api, download, patch, post, put, upload, inr, fmtDate, fmtDT, fileUrl }
 import { ProjectLocation } from './ProjectLocation';
 import { StagesAndUpdates } from './Crm2';
 import { ChargeEditor } from './ChargeEditor';
+import { useApp } from '@/lib/ctx';
 import { PlanOcr, SmartExcelUpload } from './SmartUpload';
+import { InventoryHub } from './InventoryHub';
 
 /* ------------------------------------------------------------------ shared bits */
 export const PTYPE: Record<string, [string, any, string]> = {
@@ -36,7 +38,7 @@ function SectionForm({ title, icon, pid, section, fields, value, onSaved, can, e
 
 /* ------------------------------------------------------------------ project list + create */
 export function ProjectsHubList() {
-  const L = useLoad<any[]>('/projects-hub'); const [q, setQ] = useState(''); const [t, setT] = useState(''); const [nw, setNw] = useState(false); const [xl, setXl] = useState(false);
+  const L = useLoad<any[]>('/projects-hub'); const { can } = useApp(); const [q, setQ] = useState(''); const [t, setT] = useState(''); const [nw, setNw] = useState(false); const [xl, setXl] = useState(false);
   useEffect(() => { if (new URLSearchParams(location.search).get('new')) setNw(true); }, []);
   const rows = (L.data ?? []).filter(p => (!t || p.crm_type === t) && (!q || `${p.name} ${p.code} ${p.location}`.toLowerCase().includes(q.toLowerCase())));
   return <>
@@ -52,6 +54,8 @@ export function ProjectsHubList() {
           <div className="proj-stats"><span><b>{p.total}</b>units</span><span style={{ color: '#16a34a' }}><b>{p.available}</b>free</span><span style={{ color: '#dc2626' }}><b>{p.booked + p.sold}</b>sold</span><span><b>{cr(p.received)}</b>received</span></div>
           {p.total > 0 && <div className="pbar"><i className="g" style={{ width: `${(p.booked + p.sold) / p.total * 100}%` }} /><i className="a" style={{ width: `${p.hold / p.total * 100}%` }} /></div>}</div></a>; })}
       {L.data && !rows.length && <div className="card empty" style={{ gridColumn: '1/-1' }}>No project here yet. <button className="btn sm primary" onClick={() => setNw(true)}>Create project</button></div>}</div>
+    {can('crm.inventory', 'crm.inventory.manage') && <><div className="row mt mb" style={{ gap: 8 }}><h2 style={{ margin: 0, fontSize: 18 }}>Inventory, bookings & clients – all projects</h2><span className="small muted">Click a project card or row to see only that project · double-click a row to open its Command Center</span></div>
+    <InventoryHub embed /></>}
     {nw && <CreateProject onClose={() => setNw(false)} />}
     {xl && <SmartExcelUpload projects={L.data ?? []} onClose={() => setXl(false)} onDone={() => { setXl(false); L.reload(); }} />}
   </>;
@@ -78,20 +82,20 @@ function CreateProject({ onClose }: { onClose: () => void }) {
 }
 
 /* ------------------------------------------------------------------ the Command Center */
-const TABS: [string, string, any][] = [['overview', 'Overview', I.LayoutDashboard], ['details', 'Details', I.ClipboardList], ['about', 'About', I.BookOpen], ['by', 'Project by', I.Landmark], ['inventory', 'Inventory', I.Box],
+const TABS: [string, string, any][] = [['overview', 'Overview', I.LayoutDashboard], ['details', 'Details', I.ClipboardList], ['about', 'About', I.BookOpen], ['by', 'Project by', I.Landmark], ['inventory', 'Inventory', I.Box], ['avail', 'Availability & clients', I.PieChart],
   ['jv', 'JV & ownership', I.Handshake], ['charges', 'Charges', I.IndianRupee], ['plans', 'Payment plans', I.CalendarClock], ['amenities', 'Amenities', I.Trees], ['docs', 'Documents & media', I.FolderOpen],
   ['construction', 'Construction', I.HardHat], ['sales', 'Sales', I.TrendingUp], ['custom', 'Custom sections', I.LayoutTemplate]];
 
 export function ProjectCommandCenter() {
-  const [id, setId] = useState<number | null>(null); const [tab, setTab] = useState('overview');
+  const [id, setId] = useState<number | null>(null); const [tab, setTab] = useState('overview'); const appCan = useApp().can;
   useEffect(() => { const q = new URLSearchParams(location.search); setId(Number(q.get('id')) || null); const t = q.get('tab'); if (t) setTab(t); }, []);
   const D = useLoad<any>(id ? `/projects-hub/${id}` : null, [id]);
   const go = (t: string) => { setTab(t); try { const u = new URL(location.href); u.searchParams.set('tab', t); history.replaceState(null, '', u.toString()); } catch {} };
   if (!id) return <div className="empty">Choose a project from <a href="/projects-hub/">Projects</a>.</div>;
   if (D.error) return <ErrorBox e={D.error} />;
   const d = D.data; if (!d) return <div className="empty">Loading…</div>;
-  const p = d.project; const k = d.kpis; const can = d.edit_allowed; const st = STATUS[p.status] ?? [p.status, ''];
-  const tabs = TABS.filter(([t]) => t !== 'jv' || d.jv_allowed);
+  const p = d.project; const k = d.kpis; const can = d.edit_allowed; const useAppCan = appCan; const st = STATUS[p.status] ?? [p.status, ''];
+  const tabs = TABS.filter(([t]) => (t !== 'jv' || d.jv_allowed) && (t !== 'avail' || useAppCan('crm.inventory', 'crm.inventory.manage')));
   return <div className="pcc">
     <div className="pcc-crumb small muted"><a href="/projects-hub/">Projects</a> <I.ChevronRight size={12} /> {p.name} <I.ChevronRight size={12} /> <b>{TABS.find(t => t[0] === tab)?.[1]}</b></div>
     <div className="pcc-head card">
@@ -109,6 +113,7 @@ export function ProjectCommandCenter() {
       {tab === 'about' && <About d={d} reload={D.reload} />}
       {tab === 'by' && <ProjectBy d={d} reload={D.reload} go={go} />}
       {tab === 'inventory' && <Inventory d={d} reload={D.reload} />}
+      {tab === 'avail' && <InventoryHub fixedPid={p.id} />}
       {tab === 'jv' && d.jv_allowed && <Jv d={d} reload={D.reload} />}
       {tab === 'charges' && <Charges d={d} />}
       {tab === 'plans' && <Plans d={d} reload={D.reload} />}
