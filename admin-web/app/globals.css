@@ -825,3 +825,34 @@ button.own-badge { cursor: pointer; padding: 7px 12px; font-size: 13px; } button
 .cl-steps span.on { color: var(--c-text); font-weight: 700; } .cl-steps span.on i { background: var(--c-success); border-color: var(--c-success); }
 .cl-steps span.on::before { background: var(--c-success); }
 .cl-steps em { font-style: normal; font-weight: 500; font-size: 11px; color: var(--c-text-muted); }
+/* one menu entry, sibling pages as tabs */
+.page-tabs { display: flex; gap: 4px; overflow-x: auto; margin: 0 0 14px; padding: 4px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 12px; }
+.page-tabs a { display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 9px; font-weight: 600; font-size: 13.5px; color: var(--c-text-muted); white-space: nowrap; text-decoration: none; }
+.page-tabs a:hover { background: var(--c-surface-alt); color: var(--c-text); }
+.page-tabs a.on { background: var(--c-primary); color: #fff; }
+/* Today – my work */
+.tw-hero { display: flex; align-items: flex-end; gap: 16px; padding: 22px 24px; margin-bottom: 14px; border-radius: 16px; color: #fff; background: linear-gradient(120deg, #0F1B2D 0%, #1b2d48 60%, #E97039 160%); box-shadow: var(--shadow-sm); }
+.tw-hero small { opacity: .75; font-weight: 600; } .tw-hero h1 { margin: 2px 0 4px; font-size: 26px; color: #fff; } .tw-hero p { margin: 0; opacity: .9; }
+.tw-hero .btn { margin-left: auto; background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.25); }
+.tw-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.tw-chip { display: inline-flex; align-items: center; gap: 7px; padding: 9px 14px; border-radius: 999px; background: var(--c-surface); border: 1px solid var(--c-border); text-decoration: none; color: var(--c-text); font-size: 13.5px; }
+.tw-chip.red { border-color: #f3b4b4; background: #fdeeee; color: #a61b1b; } .tw-chip.amber { border-color: #f5d39a; background: #fff6e6; color: #8a5300; } .tw-chip.blue { border-color: #b9d3f5; background: #eef5ff; color: #1d4f91; }
+.tw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 14px; align-items: start; }
+@media (max-width: 560px) { .tw-grid { grid-template-columns: 1fr; } .tw-hero { flex-direction: column; align-items: flex-start; } .tw-hero .btn { margin-left: 0; } }
+.tw-card { overflow: hidden; border-top: 3px solid var(--tw, var(--c-primary)); }
+.t-blue { --tw: #2f6fd1; } .t-violet { --tw: #7b4fd1; } .t-orange { --tw: #E97039; } .t-green { --tw: #1f9d55; } .t-amber { --tw: #d99000; } .t-red { --tw: #d23b3b; } .t-navy { --tw: #0F1B2D; } .t-grey { --tw: #8a94a6; }
+.tw-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--c-border); }
+.tw-head h3 { margin: 0; font-size: 15px; } .tw-head .right { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; }
+.tw-ic { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: var(--tw); background: color-mix(in srgb, var(--tw) 12%, transparent); }
+.tw-count { min-width: 24px; padding: 1px 8px; border-radius: 999px; background: var(--tw); color: #fff; font-weight: 700; font-size: 12px; text-align: center; }
+.tw-total { font-weight: 700; font-size: 13px; color: var(--c-text-muted); }
+.tw-late { display: flex; gap: 6px; align-items: center; padding: 7px 14px; background: #fdeeee; color: #a61b1b; font-size: 12.5px; font-weight: 600; }
+.tw-list { max-height: 420px; overflow-y: auto; }
+.tw-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--c-border); cursor: pointer; color: var(--c-text); text-decoration: none; flex-wrap: wrap; }
+.tw-row:hover { background: var(--c-surface-alt); } .tw-row:last-child { border-bottom: 0; }
+.tw-row > b:first-child { min-width: 120px; } .tw-row .muted { font-size: 12.5px; flex: 1; min-width: 120px; }
+.tw-tag { font-size: 12px; padding: 2px 8px; border-radius: 7px; background: var(--c-surface-alt); color: var(--c-text-muted); white-space: nowrap; font-weight: 600; }
+.tw-tag.red { background: #fdeeee; color: #b42323; } .tw-tag.amber { background: #fff3dd; color: #8a5300; }
+.tw-amt { margin-left: auto; white-space: nowrap; }
+.tw-empty { display: flex; align-items: center; gap: 7px; padding: 16px 14px; color: var(--c-success); font-size: 13.5px; }
+.tw-more { display: block; padding: 9px 14px; font-size: 13px; font-weight: 600; border-top: 1px solid var(--c-border); }

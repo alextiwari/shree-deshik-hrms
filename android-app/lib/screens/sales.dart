@@ -10,6 +10,7 @@ import '../core/session.dart';
 import 'common.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'crm.dart';
+import 'today.dart';
 import 'project_center.dart';
 
 /// Sales CRM – premium dark navy + gold app (own bottom menu: Home · Leads · Tasks · Projects · Reports · More).
@@ -91,6 +92,7 @@ class _SalesHomeS extends State<SalesHome> {
       Padding(padding: const EdgeInsets.fromLTRB(14, 6, 14, 24), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _greeting(c),
         const SizedBox(height: 14),
+        const TodayCard(),
         Row(children: [
           _kpi(Icons.groups_rounded, kGold, mo['leads'], 'Total Leads', tr['leads'], () => widget.app.go(1)), _kpi(Icons.call, kGreen, mo['calls'], 'Calls Done', tr['calls'], () => open(c, const TelecallPage())),
           _kpi(Icons.location_on, kBlue, mo['visits'], 'Site Visits', tr['visits'], () => open(c, const SalesVisits())), _kpi(Icons.handshake, kPurple, mo['bookings'], 'Bookings', tr['bookings'], () => open(c, const BookingsPage()))]),

@@ -453,3 +453,8 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
   - Cancelled booking → "Move money to another booking" (refund row mode Transfer + receipt mode Transfer).
   - Booking editor: agreement date, registry date, registry no.
 - Still to do in D: token/EOI, joint owners, document checklist, late-payment interest, TDS 1% (16B), GST split, collection forecast, daily owner WhatsApp report, possession only after dues, cheque photo OCR, mobile payment detail fields.
+
+## v1.2.10 – shorter menu + "Today – my work"
+- `admin-web/lib/menu-merge.ts`: pages that do one job show as ONE menu entry (Leave, Attendance, Shifts & roster, Departments & designations, Payroll & salary slips, Expenses & reimbursements, Accounts & ledgers, All projects, Inventory & units, Customers, Collections & dues, Home loans, Users roles & permissions). The pages are unchanged; Shell shows them as tabs (`.page-tabs`) on top. Rights and Customize-menu still work per page.
+- `/today/` (website, first menu entry, opened once per session instead of `/`) and `TodayCard`/`TodayPage` in the app (`android-app/lib/screens/today.dart`, on employee home and Sales home) – both from `GET /me/today` (`backend/src/modules/today.ts`, read-only): my tasks, follow-ups, site visits, instalments due (own clients; all clients with crm.receipts), receipts to verify, cheques to deposit / not cleared / bounced, on leave today, missed punch-outs, papers ending; counts of approvals, leave requests, team late follow-ups/tasks, unassigned leads. One-tap Call / WhatsApp / Seen in bank / Deposited / Cleared.
+- Website no longer sends people with only Sales / Loan rights to the employee preview `/m/` – they now get the website with their Sales menu.

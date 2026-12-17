@@ -14,6 +14,7 @@ import 'sitework.dart';
 import 'construction.dart';
 import 'insurance.dart';
 import 'checklists.dart';
+import 'today.dart';
 import '../core/lang.dart';
 import '../core/selfie_camera.dart';
 import '../core/offline.dart';
@@ -270,6 +271,7 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
         ]))),
       Transform.translate(offset: const Offset(0, -60), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         for (final m in (today?['missed_out'] as List? ?? [])) ...[_missedCard(c, Map.from(m)), const SizedBox(height: 12)],
+        const TodayCard(),
         punchCard,
         if (overCard != null) ...[const SizedBox(height: 12), overCard],
         const SizedBox(height: 14), Section(L.t('Quick actions')),
