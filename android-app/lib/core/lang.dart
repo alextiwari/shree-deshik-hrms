@@ -21,6 +21,8 @@ class L {
     // ---- project map
     "Location": {'hi': "लोकेशन", 'gu': "લોકેશન"},
     // ---- project command center (phone)
+    "Site visit photo": {'hi': "साइट विज़िट फ़ोटो", 'gu': "સાઇટ વિઝિટ ફોટો"},
+    "Take a photo at the site? It is saved with this visit.": {'hi': "साइट पर फ़ोटो लें? यह इसी विज़िट के साथ सेव होगी।", 'gu': "સાઇટ પર ફોટો લો? તે આ વિઝિટ સાથે સેવ થશે."},
     "Cheque no.": {'hi': "चेक नंबर", 'gu': "ચેક નંબર"},
     "UTR / txn no.": {'hi': "UTR / लेन-देन नंबर", 'gu': "UTR / વ્યવહાર નંબર"},
     "Payer's bank": {'hi': "भेजने वाले का बैंक", 'gu': "મોકલનારની બેંક"},

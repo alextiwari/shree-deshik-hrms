@@ -250,7 +250,14 @@ class _SVB extends State<SalesVisitsBody> {
   int k = 0;
   Future<void> checkin(BuildContext c, Map v) async {
     final p = await Tracker.accurate(maxWait: const Duration(seconds: 8));
-    try { await Api.I.post('/crm/visits/${v['id']}/checkin', {if (p != null) 'latitude': p.latitude, if (p != null) 'longitude': p.longitude}); if (c.mounted) toast(c, L.t('Checked in ✓')); setState(() => k++); } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); }
+    try { await Api.I.post('/crm/visits/${v['id']}/checkin', {if (p != null) 'latitude': p.latitude, if (p != null) 'longitude': p.longitude}); if (c.mounted) toast(c, L.t('Checked in ✓')); setState(() => k++); } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); return; }
+    // a photo with the client at the site (proof of the visit) – optional
+    if (!c.mounted) return;
+    final take = await showDialog<bool>(context: c, builder: (d) => AlertDialog(title: Text(L.t('Site visit photo')), content: Text(L.t('Take a photo at the site? It is saved with this visit.')),
+      actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: Text(L.t('Later'))), FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(L.t('Take photo')))]));
+    if (take != true) return;
+    try { final x = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1600); if (x == null) return;
+      await Api.I.upload('/crm/visits/${v['id']}/photo', File(x.path)); if (c.mounted) toast(c, L.t('Photo saved ✓')); setState(() => k++); } catch (e) { if (c.mounted) toast(c, e.toString(), error: true); }
   }
   Future<void> outcome(BuildContext c, Map v) async {
     final o = await showModalBottomSheet<String>(context: c, builder: (s) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [Padding(padding: const EdgeInsets.all(12), child: Text(L.t('How was the visit?'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),

@@ -13,7 +13,7 @@ import { SampleBtn } from '@/components/Sample';
 import { QuotationModal, shareOnWhatsApp } from '@/components/Quotes';
 import { BookingFormPanel, TemplatePick } from '@/components/BookingForm';
 import { LoginShare, PartnerDetail, PostSales, StagesAndUpdates } from '@/components/Crm2';
-import { CallBtns, WaSend } from '@/components/CallBtns';
+import { CallBtns, MicBtn, WaSend } from '@/components/CallBtns';
 import { ProjectLocation } from '@/components/ProjectLocation';
 import { BookingEditor, fromPlan, PaymentsEditor, StagesEditor, toApi, type Pay, type Stage } from '@/components/BookingEdit';
 import { AddCheque, ChequeList, PayDetails, useAccounts } from '@/components/Payments';
@@ -63,7 +63,7 @@ export function LeadModal({ id, onClose, onChanged }: { id: number; onClose: () 
     {mode === 'fu' && <div className="card card-in mb"><div className="form">
       <Fld label="Status" req><select value={f.status} onChange={e => setF({ ...f, status: e.target.value })}>{m.statuses.filter((s: string) => s !== 'booked').map((s: string) => <option key={s} value={s}>{ST_LABEL[s]}</option>)}</select></Fld>
       {f.status !== 'lost' ? <Fld label="Next follow-up" req><input type="datetime-local" value={f.next} onChange={e => setF({ ...f, next: e.target.value })} /></Fld> : <Fld label="Why lost"><input value={f.lost ?? ''} onChange={e => setF({ ...f, lost: e.target.value })} /></Fld>}
-      <Fld label="What did the customer say?" req full><textarea value={f.remark ?? ''} onChange={e => setF({ ...f, remark: e.target.value })} /></Fld></div>
+      <Fld label="What did the customer say?" req full><div className="row" style={{ gap: 6, alignItems: 'flex-start' }}><textarea style={{ flex: 1 }} value={f.remark ?? ''} onChange={e => setF({ ...f, remark: e.target.value })} /><MicBtn onText={t => setF((x: any) => ({ ...x, remark: `${x.remark ? x.remark + ' ' : ''}${t}` }))} /></div></Fld></div>
       <div className="row mt"><button className="btn primary" onClick={() => run(() => post(`/crm/leads/${id}/followup`, { status: f.status, remark: f.remark, next_followup_at: f.status === 'lost' ? undefined : iso(f.next), lost_reason: f.lost }), 'Follow-up saved – reminder set')}>Save</button><button className="btn" onClick={() => setMode('')}>Cancel</button></div></div>}
     {mode === 'call' && <div className="card card-in mb"><b>How did the call go?</b><div className="crm-dispo mt">{[['interested', '✅ Interested'], ['callback', '⏰ Call back'], ['connected', '💬 Talked'], ['not_reachable', '📵 Not reachable'], ['not_interested', '✖ Not interested'], ['wrong_number', '☒ Wrong number']].map(([k, t]) =>
       <button key={k} onClick={() => run(() => post(`/crm/leads/${id}/call`, { outcome: k, duration_sec: Number(f.min || 0) * 60, note: f.note, next_followup_at: k === 'callback' ? iso(f.next || localDT()) : undefined }), 'Call saved')}>{t}</button>)}</div>
@@ -158,7 +158,7 @@ export function NewLead({ onClose, onDone }: { onClose: () => void; onDone: (l: 
         <Fld label="Priority">{chip('priority', ['High', 'Normal', 'Low'])}</Fld>
         {m.me.all ? <Fld label="Assign to"><select value={v.owner_user_id ?? ''} onChange={e => setV({ ...v, owner_user_id: Number(e.target.value) || undefined })}><option value="">Automatic (round-robin)</option>{m.staff.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Fld> : <span />}
         <Fld label="Next follow-up"><input type="datetime-local" value={d.next_followup_at ?? ''} onChange={sd('next_followup_at')} /></Fld>
-        <Fld label="First remark – what did the customer say?" full><textarea value={d.remark ?? ''} onChange={sd('remark')} /></Fld>
+        <Fld label="First remark – what did the customer say?" full><div className="row" style={{ gap: 6, alignItems: 'flex-start' }}><textarea style={{ flex: 1 }} value={d.remark ?? ''} onChange={sd('remark')} /><MicBtn onText={t => setD((x: any) => ({ ...x, remark: `${x.remark ? x.remark + ' ' : ''}${t}` }))} /></div></Fld>
         <label className="nl-chk full"><input type="checkbox" checked={!!d.consent} onChange={e => setD({ ...d, consent: e.target.checked })} /> Customer agreed to get WhatsApp / SMS updates</label></div></div>
     </div>
     <aside className="nl-side"><div className="card"><b>{v.name || 'New customer'}</b><div className="muted small">{v.phone || 'mobile'} · {m.projects.find((p: any) => p.id === v.project_id)?.name ?? 'project'}</div>

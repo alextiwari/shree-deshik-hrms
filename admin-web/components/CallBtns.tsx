@@ -64,3 +64,16 @@ export function WaSend({ leadId, name, onClose, onSent }: { leadId: number; name
       <a className="btn wa-btn" href={k ? `https://wa.me/91${p10(k.phone)}?text=${encodeURIComponent(text)}` : undefined} target="_blank" rel="noreferrer" onClick={() => onSent?.(chosen.map(x => x.label).join(', '))}><WaIcon size={16} />Open WhatsApp</a>
     </div></div></div>;
 }
+
+/** 🎤 Speak instead of typing (Chrome / Edge speech recognition, free). The words are added to the text. */
+export function MicBtn({ onText, lang }: { onText: (t: string) => void; lang?: string }) {
+  const [on, setOn] = useState(false);
+  const SR = typeof window !== 'undefined' ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
+  if (!SR) return null;
+  const go = () => {
+    if (on) return; const r = new SR(); r.lang = lang ?? (typeof document !== 'undefined' && document.documentElement.lang === 'en' ? 'en-IN' : 'hi-IN'); r.interimResults = false; r.continuous = false;
+    r.onresult = (e: any) => { const t = Array.from(e.results).map((x: any) => x[0].transcript).join(' ').trim(); if (t) onText(t); };
+    r.onend = () => setOn(false); r.onerror = () => setOn(false); setOn(true); r.start();
+  };
+  return <button type="button" className={`btn sm mic-btn${on ? ' on' : ''}`} title="Speak / बोलिए" onClick={go}>{on ? <><I.Mic size={13} />…</> : <I.Mic size={13} />}</button>;
+}

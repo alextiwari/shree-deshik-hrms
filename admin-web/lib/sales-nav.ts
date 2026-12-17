@@ -9,6 +9,7 @@ export const SALES_MODULES: SalesModule[] = [
   { key: 'presales', label: 'Pre-sales', icon: I.UserSearch, links: [
     { href: '/crm/', label: 'Sales dashboard', perm: [...LEADS, 'crm.bookings'], icon: I.LayoutDashboard },
     { href: '/crm/leads/', label: 'Leads & follow-ups', perm: LEADS, icon: I.Contact },
+    { href: '/crm/pipeline/', label: 'Pipeline board', perm: LEADS, icon: I.Columns3 },
     { href: '/crm/telecall/', label: 'Telecalling', perm: ['crm.telecall'], icon: I.PhoneCall },
     { href: '/crm/visits/', label: 'Site visits', perm: LEADS, icon: I.MapPin },
     { href: '/crm/quotations/', label: 'Quotations', perm: LEADS, icon: I.FileText },

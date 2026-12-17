@@ -910,3 +910,18 @@ body[data-fest="festival"] .shree-fab::after, body[data-fest="rakhi"] .shree-fab
 .bx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; margin: 12px 0; }
 .bx-docs { display: grid; gap: 4px; } .bx-doc { display: flex; align-items: center; gap: 6px; font-size: 13px; } .bx-doc select { width: auto; padding: 3px 6px; font-size: 12px; }
 .bx-doc label.btn { cursor: pointer; }
+/* pipeline board */
+.pl-board { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 10px; align-items: flex-start; }
+.pl-col { flex: 0 0 250px; background: var(--c-surface-alt); border-radius: 12px; border: 1px solid var(--c-border); max-height: calc(100vh - 230px); display: flex; flex-direction: column; }
+.pl-col.over { outline: 2px dashed var(--c-primary); }
+.pl-head { display: flex; justify-content: space-between; padding: 10px 12px; border-top: 4px solid; border-radius: 12px 12px 0 0; background: var(--c-surface); font-size: 13.5px; }
+.pl-head span { background: var(--c-surface-alt); border-radius: 999px; padding: 0 8px; font-weight: 700; }
+.pl-cards { padding: 8px; display: grid; gap: 8px; overflow-y: auto; }
+.pl-card { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 10px; padding: 9px 10px; cursor: grab; box-shadow: var(--shadow-sm); font-size: 13px; }
+.pl-card.late { border-left: 3px solid var(--c-danger); } .pl-card.sel { outline: 2px solid var(--c-primary); }
+.pl-score { font-size: 11px; font-weight: 800; background: color-mix(in srgb, var(--c-primary) 14%, transparent); color: var(--c-primary); border-radius: 6px; padding: 1px 6px; }
+.pl-late { color: var(--c-danger); font-weight: 600; }
+.pl-bulk { position: sticky; top: 64px; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; margin-bottom: 10px; border-radius: 12px; background: #0F1B2D; color: #fff; }
+.pl-bulk select, .pl-bulk input { width: auto; padding: 5px 8px; font-size: 13px; }
+.mic-btn.on { background: var(--c-danger); color: #fff; border-color: var(--c-danger); animation: mic-pulse 1s infinite; }
+@keyframes mic-pulse { 50% { opacity: .6; } }
