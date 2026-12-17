@@ -108,7 +108,7 @@ class _PartnerS extends State<PartnerApp> {
   }
   Widget teamPart(BuildContext c, Map t) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     Section(L.t('My team')),
-    if (t['mode'] != 'off') Card(child: ListTile(leading: const Icon(Icons.account_tree_outlined, color: Brand.primary), title: Text('${L.t('Team commission')} ${inr(t['earned'])}', style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text('${L.t('Paid')} ${inr(t['paid'])}'))),
+    if (t['mode'] != 'off') Card(child: ListTile(leading: const Icon(Icons.account_tree_outlined, color: Brand.orange), title: Text('${L.t('Team commission')} ${inr(t['earned'])}', style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text('${L.t('Paid')} ${inr(t['paid'])}'))),
     for (final x in t['direct']) Card(child: ListTile(dense: true, leading: const Icon(Icons.person_outline), title: Text('${x['name']}'), subtitle: Text(x['is_active'] == true ? '${x['bookings']} ${L.t('bookings')}' : L.t('Waiting for approval')))),
     if (t['mode'] != 'off') for (final b in t['bookings']) Card(child: ListTile(dense: true, title: Text('${b['seller']} · ${b['project']} ${b['unit']}'), subtitle: Text('${b['pct']}%  ·  ${L.t('Paid')} ${inr(b['paid'])}'), trailing: Text(inr(b['earned']), style: const TextStyle(fontWeight: FontWeight.w800)))),
     Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: OutlinedButton.icon(onPressed: () => addSub(c), icon: const Icon(Icons.person_add_alt_1), label: Text(L.t('Add sub-broker')))),
