@@ -11,6 +11,7 @@ import { ChargeEditor } from './ChargeEditor';
 import { useApp } from '@/lib/ctx';
 import { PlanOcr, SmartExcelUpload } from './SmartUpload';
 import { CrmInventory } from './Crm';
+import { UnitGenerator } from './UnitGenerator';
 import { ProjectsPlan } from './Plan';
 import { InventoryHub } from './InventoryHub';
 
@@ -232,7 +233,7 @@ const ST: Record<string, string> = { available: 'b-green', hold: 'b-amber', book
 function Inventory({ d, reload }: { d: any; reload: () => void }) {
   const p = d.project; const can = d.edit_allowed; const toast = useToast();
   const U = useLoad<any[]>(`/projects-hub/${p.id}/units`, [p.id]); const [sel, setSel] = useState<Set<number>>(new Set()); const [fs, setFs] = useState(''); const [fo, setFo] = useState(''); const [q, setQ] = useState('');
-  const [bulk, setBulk] = useState<any>(null); const [own, setOwn] = useState<any>(null); const [err, setErr] = useState<any>(null); const [ocr, setOcr] = useState(false); const [xl, setXl] = useState(false);
+  const [bulk, setBulk] = useState<any>(null); const [gen, setGen] = useState(false); const [own, setOwn] = useState<any>(null); const [err, setErr] = useState<any>(null); const [ocr, setOcr] = useState(false); const [xl, setXl] = useState(false);
   const [jr, setJr] = useState<any>({ rate: p.profile?.jantri?.rate ?? '', basis: d.jantri.basis, round: p.profile?.jantri?.round ?? 1 });
   const rows = (U.data ?? []).filter(x => (!fs || x.status === fs) && (!fo || (fo === 'none' ? !x.owner_kind && !x.owner_partner_id : String(x.owner_partner_id ?? x.owner_kind) === fo)) && (!q || `${x.label} ${x.block ?? ''} ${x.config ?? ''} ${x.buyer_name ?? ''}`.toLowerCase().includes(q.toLowerCase())));
   const all = rows.length > 0 && rows.every(x => sel.has(x.id)); const tv = rows.reduce((a, x) => a + (x.agreement?.value ?? 0), 0);
@@ -244,7 +245,8 @@ function Inventory({ d, reload }: { d: any; reload: () => void }) {
           <div className="fld"><label>Round to</label><select disabled={!can} value={jr.round} onChange={e => setJr({ ...jr, round: e.target.value })}>{[1, 10, 100, 1000].map(n => <option key={n} value={n}>₹{n}</option>)}</select></div></div>
           <p className="small muted" style={{ marginBottom: 0 }}>Agreement value = area × Jantri rate. A unit's own Jantri rate (bulk edit) wins over the project rate. Example: 1,170 sq ft × ₹2,200 = ₹25,74,000.</p></div></div>
       <div className="card"><div className="card-b"><div className="pcc-money small-money">{[['Units', rows.length], ['Available', rows.filter(x => x.status === 'available').length], ['Booked / sold', rows.filter(x => ['booked', 'sold'].includes(x.status)).length], ['Agreement value', cr(tv)]].map(([l, v]) => <div key={l as string}><small>{l}</small><b>{v}</b></div>)}</div>
-        <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}><a className="btn sm" href={`/crm/inventory/?project=${p.id}`}><I.Plus size={14} />Add units</a>{can && <><button className="btn sm" onClick={() => setXl(true)}><I.FileSpreadsheet size={14} />Smart Excel upload</button><button className="btn sm" onClick={() => setOcr(true)}><I.ScanText size={14} />Units from plan photo</button></>}<a className="btn sm" href={`/crm/units/?project=${p.id}`}><I.Table2 size={14} />Bulk edit sheet</a><a className="btn sm" href={`/crm/plans/?project=${p.id}`}><I.Box size={14} />2D / 3D plan</a></div></div></div>
+        <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}>{can && <button className="btn sm primary" onClick={() => setGen(true)}><I.Wand2 size={14} />Unit generator</button>}{can && <><button className="btn sm" onClick={() => setXl(true)}><I.FileSpreadsheet size={14} />Smart Excel upload</button><button className="btn sm" onClick={() => setOcr(true)}><I.ScanText size={14} />Units from plan photo</button></>}<a className="btn sm" href={`/crm/units/?project=${p.id}`}><I.Table2 size={14} />Bulk edit sheet</a><button className="btn sm" onClick={() => download(`/crm/projects/${p.id}/units/template`, `${p.name} units template.xlsx`).catch(e => toast(e.message, true))}><I.FileDown size={14} />Excel template</button>
+          <button className="btn sm" title="Change prices / status / areas in Excel and upload the same file again" onClick={() => download(`/crm/projects/${p.id}/units/template?with_units=1`, `${p.name} units (current).xlsx`).catch(e => toast(e.message, true))}><I.FileDown size={14} />Current units → Excel</button><a className="btn sm" href={`/crm/plans/?project=${p.id}`}><I.Box size={14} />2D / 3D plan</a></div></div></div>
     </div>
     <div className="card"><div className="card-b">
       <div className="row mb" style={{ gap: 6, flexWrap: 'wrap' }}><select value={fs} onChange={e => setFs(e.target.value)} style={{ width: 'auto' }}><option value="">All status</option>{Object.keys(ST).map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}</select>
@@ -259,9 +261,10 @@ function Inventory({ d, reload }: { d: any; reload: () => void }) {
           <td className="num">{x.agreement?.value ? <b>{inr(x.agreement.value)}</b> : <span className="small muted">{x.agreement?.area ? 'set Jantri rate' : 'area missing'}</span>}</td>
           <td><Badge c={ST[x.status]}>{x.status}</Badge>{x.buyer_name && <div className="small muted">{x.buyer_name}</div>}</td>
           {d.jv_allowed && p.is_jv && <td><OwnerBadge x={x} /></td>}</tr>)}
-        {U.data && !rows.length && <tr><td colSpan={10} className="empty">No units. Add them with “Add units / import Excel”.</td></tr>}</tbody></table></div></div></div>
+        {U.data && !rows.length && <tr><td colSpan={10} className="empty">No units yet. Make them with “Unit generator” or upload an Excel sheet.</td></tr>}</tbody></table></div></div></div>
     {bulk && <BulkUnits pid={p.id} ids={[...sel]} onClose={() => setBulk(null)} onDone={() => { setBulk(null); U.reload(); reload(); }} />}
     {ocr && <PlanOcr pid={p.id} ptype={p.crm_type} onClose={() => setOcr(false)} onDone={() => { setOcr(false); U.reload(); reload(); }} />}
+    {gen && <UnitGenerator project={{ id: p.id, name: p.name, crm_type: p.crm_type }} onClose={() => setGen(false)} onDone={() => { setGen(false); U.reload(); reload(); }} />}
     {xl && <SmartExcelUpload projects={[{ id: p.id, name: p.name, crm_type: p.crm_type }]} onClose={() => setXl(false)} onDone={() => { setXl(false); U.reload(); reload(); }} />}
     {own && <AssignOwner d={d} ids={[...sel]} onClose={() => setOwn(null)} onDone={() => { setOwn(null); setSel(new Set()); U.reload(); }} />}
   </div>;

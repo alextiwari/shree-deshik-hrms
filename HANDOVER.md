@@ -479,3 +479,8 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 ## v1.2.14 – projects and inventory in one place
 - Menu: one entry "Projects & inventory" (`lib/menu-merge.ts`, key `projects`) for All projects, Projects & units, Inventory overview, Bulk edit units, 3D & site plan, Project charges, Project templates, Projects (sites) and Project register – the pages show as tabs on top. "Create project" stays as its own quick link (active only on `?new=1`).
 - Project page (Command Center) has two more tabs: "Live units & booking" (`CrmInventory fixedPid`) and "3D & site plan" (`ProjectsPlan fixedPid`), so units, hold / book, Excel upload, bulk update and 3D are done without leaving the project.
+
+## v1.2.15 – Unit generator + Excel template inside the project
+- Project → Inventory tab: **Unit generator** (`admin-web/components/UnitGenerator.tsx`). Building: wings × floors (0 = ground, label `AG01`) × units per floor, a type/area/price/facing per unit position (A101 = wing A, floor 1, unit 01). Plots/villas/shops: prefix + number range (+ 01/001 digits). Always **Preview** first (count, sample, which numbers already exist), then Create.
+- Backend `backend/src/modules/unit-tools.ts`: `POST crm/projects/:id/units/generate` (crm.inventory.manage; `dry_run` default true; max 1,500; existing unit numbers never touched; prices from non-approvers go to price approval) and `GET crm/projects/:id/units/template[?with_units=1]` (xlsx with headings for the project type that match the Excel importer + "How to fill" sheet; `with_units=1` = current units, so edit + upload again = bulk edit).
+- Buttons: "Excel template", "Current units → Excel". Test: `tests/e2e/zzzzz-unit-generator.test.mjs` (full suite 167/167).
