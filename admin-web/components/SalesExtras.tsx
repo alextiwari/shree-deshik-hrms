@@ -6,10 +6,11 @@ import { DataTable } from '@/components/DataTable';
 import { ErrorBox, PageHead, useLoad } from '@/components/ui';
 import { inr, fmtDate, fmtDT, patch } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
+import { AddSubBroker, TeamCommissionCard, TeamPanel } from './BulkTools';
 
 type Node = { id: number; name: string; contact_person?: string; designation?: string | null; sponsor_id: number | null; is_active: boolean; commission_pct?: number; bookings: number; business: number | null; kids: Node[]; team: number; teamBiz: number };
 export function AssociateTree() {
-  const L = useLoad<any[]>('/crm/partners/tree'); const [q, setQ] = useState(''); const [open, setOpen] = useState<Record<number, boolean>>({});
+  const L = useLoad<any[]>('/crm/partners/tree'); const [q, setQ] = useState(''); const [open, setOpen] = useState<Record<number, boolean>>({}); const { can } = useApp(); const mgr = can('crm.leads.all'); const [team, setTeam] = useState<any>(null); const [add, setAdd] = useState<any>(null);
   const roots = useMemo(() => {
     const all = new Map<number, Node>(); for (const r of L.data ?? []) all.set(r.id, { ...r, kids: [], team: 0, teamBiz: 0 });
     const top: Node[] = []; for (const n of all.values()) { const p = n.sponsor_id ? all.get(n.sponsor_id) : null; p ? p.kids.push(n) : top.push(n); }
@@ -23,13 +24,16 @@ export function AssociateTree() {
         {n.kids.length ? <button className="iconbtn" onClick={() => setOpen({ ...open, [n.id]: !isOpen })} title={isOpen ? 'Close' : 'Open'}>{isOpen ? <I.ChevronDown size={15} /> : <I.ChevronRight size={15} />}</button> : <span style={{ width: 30 }} />}
         <div style={{ flex: 1 }}><b>{n.name}</b>{n.designation && <span className="badge plain" style={{ marginLeft: 6 }}>{n.designation}</span>}<div className="small muted">Level {lvl + 1}{n.commission_pct != null ? ` · own commission ${n.commission_pct}%` : ''} · {n.bookings} booking(s){n.business != null ? ` · ${inr(n.business)}` : ''}</div></div>
         {n.kids.length > 0 && <div className="small" style={{ textAlign: 'right' }}><b>{n.team}</b> in team<div className="muted">{n.teamBiz ? inr(n.teamBiz) : ''}</div></div>}
+        {mgr && <div className="row" style={{ gap: 4 }}>{n.kids.length > 0 && <button className="btn sm" onClick={() => setTeam(n)} title="Team commission"><I.IndianRupee size={13} />Team</button>}<button className="btn sm" onClick={() => setAdd(n)} title="Add a sub-broker under this associate"><I.UserPlus size={13} />Sub-broker</button></div>}
       </div>
       {isOpen && n.kids.map(k => row(k, lvl + 1))}
     </div>; };
-  return <><PageHead title="Associate tree" sub="Who brought whom. Set the sponsor of an associate in Associates → open the associate → Sponsor." />
+  return <><PageHead title="Associate tree" sub="Who brought whom – CP and the sub-brokers under him. Add a sub-broker with the button on an associate, or change the sponsor in Associates → open the associate → Sponsor." />
+    {mgr && <TeamCommissionCard onChanged={L.reload} />}
     <div className="card"><div className="card-h"><h3>{(L.data ?? []).length} associates</h3><input placeholder="Search associate…" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 240 }} /></div>
       <div className="card-b">{L.error ? <ErrorBox e={L.error} /> : !L.data ? 'Loading…' : !roots.length ? <div className="empty">No associates yet.</div> : roots.map(r => row(r, 0))}
-        <p className="small muted mt">Level-wise commission (upline share) is not calculated yet – it starts once the company decides the commission rule.</p></div></div></>;
+        <p className="small muted mt">Inactive (grey) associates include sub-broker requests waiting for approval.</p></div></div>
+    {team && <TeamPanel p={team} onClose={() => setTeam(null)} />}{add && <AddSubBroker sponsor={add} onClose={() => setAdd(null)} onDone={() => { setAdd(null); L.reload(); }} />}</>;
 }
 
 const REPORTS: { key: string; label: string; group: string; perm: string[]; dates?: boolean; money?: string[]; dateCols?: string[] }[] = [

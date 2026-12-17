@@ -25,6 +25,7 @@ const MANAGER_ONLY: EditField[] = ['buyer_name', 'phone', 'owner_user_id'];
 const LABEL: Record<EditField, string> = { buyer_name: 'Name', phone: 'Mobile', buyer_email: 'Email', buyer_address: 'Address', buyer_dob: 'Date of birth', buyer_anniversary: 'Anniversary', owner_user_id: 'Sales person', remarks: 'Remarks' };
 const XL_COLS: [string, EditField | null][] = [['Booking ID', null], ['Project', null], ['Unit', null], ['Name', 'buyer_name'], ['Mobile', 'phone'], ['Email', 'buyer_email'], ['Address', 'buyer_address'],
   ['Date of birth (YYYY-MM-DD)', 'buyer_dob'], ['Anniversary (YYYY-MM-DD)', 'buyer_anniversary'], ['Sales person email', 'owner_user_id'], ['Remarks', 'remarks']];
+export const CUSTOMER_XL_COLS: [string, string | null][] = XL_COLS;
 
 export const POSSESSION_DEFAULTS: [string, string][] = [
   ['legal', 'Sale deed'], ['legal', 'Allotment letter'], ['legal', 'Agreement for sale'], ['legal', 'Possession letter'], ['legal', 'BU / occupancy permission'], ['legal', 'Completion certificate'],

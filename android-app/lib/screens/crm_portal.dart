@@ -89,11 +89,37 @@ class _PartnerS extends State<PartnerApp> {
     return ListView(padding: const EdgeInsets.fromLTRB(10, 10, 10, 90), children: [for (final p in ps) Card(child: ExpansionTile(title: Text('${p['name']}', style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text('${p['available']} ${L.t('free')} / ${p['total']} · ${L.t('Price from')} ${p['price_from'] != null ? crs(p['price_from']) : '—'}'), children: [
       Padding(padding: const EdgeInsets.fromLTRB(10, 0, 10, 12), child: Wrap(spacing: 6, runSpacing: 6, children: [for (final u in (inv['units'] as List).where((u) => u['project_id'] == p['id'])) Tooltip(message: '${u['config'] ?? ''} ${u['area_sqft'] ?? ''} sq ft ${u['facing'] ?? ''}', child: Container(width: 74, padding: const EdgeInsets.symmetric(vertical: 7), decoration: BoxDecoration(color: u['status'] == 'available' ? const Color(0xFFBFE8C4) : u['status'] == 'hold' ? const Color(0xFFF6E3A8) : const Color(0xFFDCD9D5), borderRadius: BorderRadius.circular(9)),
         child: Column(children: [Text('${u['label']}', style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.black87)), Text(u['status'] == 'available' && u['rate'] != null ? crs(u['rate']) : stl('${u['status']}'), style: const TextStyle(fontSize: 10.5, color: Colors.black54))])))]))]))]); });
-  Widget money(BuildContext c) => Loader<Map>(key: ValueKey('m$k'), load: () async => Map.from(await Api.I.get('/partner/bookings')), builder: (c, d, reload) => ListView(padding: const EdgeInsets.fromLTRB(10, 10, 10, 90), children: [
+  Future<void> addSub(BuildContext c) async {
+    final name = TextEditingController(), person = TextEditingController(), phone = TextEditingController(); String? err; bool busy = false;
+    final ok = await showModalBottomSheet<bool>(context: c, isScrollControlled: true, builder: (s) => StatefulBuilder(builder: (s, set) => Padding(padding: EdgeInsets.fromLTRB(18, 8, 18, MediaQuery.of(s).viewInsets.bottom + 20), child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(L.t('Add sub-broker'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)), const SizedBox(height: 4),
+      Text(L.t('The sales team approves and sets the commission'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5)), const SizedBox(height: 10),
+      TextField(controller: name, decoration: InputDecoration(labelText: '${L.t('Firm / name')} *')), const SizedBox(height: 8),
+      TextField(controller: person, decoration: InputDecoration(labelText: L.t('Contact person'))), const SizedBox(height: 8),
+      TextField(controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: '${L.t('Mobile Number')} *', prefixText: '+91 ')),
+      if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: const TextStyle(color: Brand.err))), const SizedBox(height: 14),
+      FilledButton(onPressed: busy ? null : () async {
+        if (name.text.trim().isEmpty || phone.text.replaceAll(RegExp(r'\D'), '').length < 10) { set(() => err = L.t('Name and 10 digit mobile needed')); return; }
+        set(() => busy = true);
+        try { await Api.I.post('/partner/team', {'name': name.text.trim(), 'phone': phone.text.trim(), if (person.text.trim().isNotEmpty) 'contact_person': person.text.trim()}); if (s.mounted) Navigator.pop(s, true); }
+        catch (e) { set(() { err = e.toString(); busy = false; }); } }, child: Text(L.t('Send for approval'))),
+    ])))));
+    if (ok == true && c.mounted) { toast(c, L.t('Sent – the sales team will approve and set the commission')); setState(() => k++); }
+  }
+  Widget teamPart(BuildContext c, Map t) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    Section(L.t('My team')),
+    if (t['mode'] != 'off') Card(child: ListTile(leading: const Icon(Icons.account_tree_outlined, color: Brand.primary), title: Text('${L.t('Team commission')} ${inr(t['earned'])}', style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text('${L.t('Paid')} ${inr(t['paid'])}'))),
+    for (final x in t['direct']) Card(child: ListTile(dense: true, leading: const Icon(Icons.person_outline), title: Text('${x['name']}'), subtitle: Text(x['is_active'] == true ? '${x['bookings']} ${L.t('bookings')}' : L.t('Waiting for approval')))),
+    if (t['mode'] != 'off') for (final b in t['bookings']) Card(child: ListTile(dense: true, title: Text('${b['seller']} · ${b['project']} ${b['unit']}'), subtitle: Text('${b['pct']}%  ·  ${L.t('Paid')} ${inr(b['paid'])}'), trailing: Text(inr(b['earned']), style: const TextStyle(fontWeight: FontWeight.w800)))),
+    Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: OutlinedButton.icon(onPressed: () => addSub(c), icon: const Icon(Icons.person_add_alt_1), label: Text(L.t('Add sub-broker')))),
+  ]);
+  Widget money(BuildContext c) => Loader<Map>(key: ValueKey('m$k'), load: () async { final b = Map.from(await Api.I.get('/partner/bookings')); try { b['team'] = Map.from(await Api.I.get('/partner/team')); } catch (_) {} return b; }, builder: (c, d, reload) => ListView(padding: const EdgeInsets.fromLTRB(10, 10, 10, 90), children: [
     Section(L.t('Bookings & commission')), if ((d['bookings'] as List).isEmpty) Padding(padding: const EdgeInsets.all(20), child: Text(L.t('No bookings yet'))),
     for (final b in d['bookings']) Card(child: ListTile(title: Text('${b['buyer_name']}', style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text('${b['project']} · ${b['unit']} · ${dmy(b['booked_on'])}\n${L.t('Sale value')} ${crs(b['net'])}'), isThreeLine: true,
       trailing: SizedBox(width: 110, child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [Text(inr(b['commission']), style: const TextStyle(fontWeight: FontWeight.w800)), Text('${L.t('Paid')} ${inr(b['paid'])}', style: const TextStyle(fontSize: 11.5))])))),
     if ((d['payouts'] as List).isNotEmpty) ...[Section(L.t('Payments to you')), for (final p in d['payouts']) Card(child: ListTile(dense: true, leading: const Icon(Icons.check_circle, color: Brand.ok), title: Text(inr(p['amount'])), subtitle: Text('${dmy(p['paid_on'])}  ${p['reference'] ?? ''}')))],
+
+    if (d['team'] is Map) teamPart(c, d['team'] as Map),
   ]));
   @override Widget build(BuildContext c) {
     final p = me?['partner'];

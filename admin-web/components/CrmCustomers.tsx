@@ -1,5 +1,6 @@
 'use client';
 /** Issue #41 — bookings dashboard, customer edit (one / bulk), possession checklist, PDF maker with approval, digital handover, buyer side. */
+import { BulkDeals } from './BulkTools';
 import { useEffect, useMemo, useState } from 'react';
 import { CallBtns, Pbar } from '@/components/CallBtns';
 import * as I from 'lucide-react';
@@ -175,7 +176,7 @@ function DocApprovals({ onOpen }: { onOpen: (id: number) => void }) {
 export function BookingsHub({ BookingModal, BookingImport }: { BookingModal: any; BookingImport: any }) {
   const { can } = useApp(); const [pid, setPid] = useState(() => typeof window === 'undefined' ? '' : (new URLSearchParams(location.search).get('project') ?? '').replace(/\D/g, '')); const [oid, setOid] = useState(''); const [tab, setTab] = useState('bookings'); const [id, setId] = useState<number | null>(null);
   const D = useLoad<any>(`/crm/bookings-dashboard?${new URLSearchParams({ ...(pid ? { project_id: pid } : {}), ...(oid ? { owner_user_id: oid } : {}) })}`, [pid, oid]);
-  const [sel, setSel] = useState<Set<number>>(new Set()); const [bulk, setBulk] = useState(false); const [imp, setImp] = useState(false); const [q, setQ] = useState(''); const [due, setDue] = useState(false);
+  const [sel, setSel] = useState<Set<number>>(new Set()); const [bulk, setBulk] = useState(false); const [deals, setDeals] = useState(false); const [imp, setImp] = useState(false); const [q, setQ] = useState(''); const [due, setDue] = useState(false);
   const x = D.data; const t = x?.totals;
   const rows = useMemo(() => (x?.rows ?? []).filter((r: any) => (!due || r.due_now > 0) && (!q || `${r.buyer_name} ${r.phone} ${r.unit} ${r.project}`.toLowerCase().includes(q.toLowerCase()))), [x, q, due]);
   const allSel = rows.length > 0 && rows.every((r: any) => sel.has(r.id));
@@ -185,7 +186,8 @@ export function BookingsHub({ BookingModal, BookingImport }: { BookingModal: any
     <PageHead title="Bookings & buyers" sub="Sale value, collections, dues, loans and possession of every booking. Customer details can be changed one by one or in bulk.">
       {can('crm.bookings') && <button className="btn" onClick={() => setImp(true)}><I.FileSpreadsheet size={15} />Import bookings</button>}
       <a className="btn" href="/crm/collections/"><I.IndianRupee size={15} />Collections</a>
-      <button className="btn primary" onClick={() => setBulk(true)}><I.Users size={15} />Update customers{sel.size ? ` (${sel.size})` : ''}</button></PageHead>
+      <button className="btn" onClick={() => setBulk(true)}><I.Users size={15} />Update customers{sel.size ? ` (${sel.size})` : ''}</button>
+      {can('crm.bookings', 'crm.receipts') && <button className="btn primary" onClick={() => setDeals(true)}><I.FileSpreadsheet size={15} />Bulk edit – deals & payments{sel.size ? ` (${sel.size})` : ''}</button>}</PageHead>
     <ErrorBox e={D.error} />
     <div className="row mb" style={{ gap: 6, flexWrap: 'wrap' }}><select value={pid} onChange={e => { setPid(e.target.value); setSel(new Set()); }}><option value="">All projects</option>{x?.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
       {x?.people.length > 0 && <select value={oid} onChange={e => setOid(e.target.value)}><option value="">All sales people</option>{x.people.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}</div>
@@ -198,7 +200,7 @@ export function BookingsHub({ BookingModal, BookingImport }: { BookingModal: any
     <Tabs tabs={[['bookings', 'Bookings'], ['project', 'By project'], ['people', 'By sales person'], ['possession', 'Possession'], ...(can('crm.docs.approve', 'crm.leads.all', 'crm.receipts') ? [['docs', 'Document approvals'] as [string, string]] : [])]} value={tab} onChange={setTab} />
     <div className="card mt"><div className="card-b">
       {tab === 'bookings' && <><div className="row mb" style={{ gap: 6 }}><input placeholder="Search buyer, mobile, unit" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 280 }} /><label className="row" style={{ gap: 6 }}><input type="checkbox" checked={due} onChange={e => setDue(e.target.checked)} />Only with dues now</label>
-        <span className="right small muted">{sel.size ? `${sel.size} selected` : 'Tick rows to update many customers together'}</span></div>
+        <span className="right small muted">{sel.size ? `${sel.size} selected` : 'Tick rows to update many bookings together'}</span></div>
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th><input type="checkbox" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(rows.map((r: any) => r.id)))} /></th><th>Buyer</th><th>Unit</th><th className="num">Sale value</th><th>Payment received</th><th className="num">Outstanding</th><th>Due</th><th>Loan</th><th>Handover</th><th>Sales person</th></tr></thead><tbody>
           {rows.map((r: any) => <tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => setId(r.id)}><td onClick={e => e.stopPropagation()}><input type="checkbox" checked={sel.has(r.id)} onChange={() => { const s = new Set(sel); s.has(r.id) ? s.delete(r.id) : s.add(r.id); setSel(s); }} /></td>
             <td><div className="row" style={{ gap: 10, flexWrap: 'nowrap' }}><div><b>{r.buyer_name}</b><div className="small muted">{r.phone}</div></div><CallBtns phone={r.phone} /></div></td><td><b style={{ whiteSpace: 'nowrap' }}>{r.unit}</b><div className="small muted">{r.project}</div></td><td className="num">{cr(r.net)}</td><td style={{ minWidth: 150 }}>{r.received == null ? '—' : <><Pbar r={r} /><div className="small" style={{ marginTop: 4 }}><b>{cr(r.received)}</b> <span className="muted">{r.net ? Math.round(100 * r.received / r.net) : 0}% received</span></div></>}</td><td className="num"><b style={{ color: r.outstanding > 0 ? 'var(--c-warning)' : 'var(--c-success)' }}>{cr(r.outstanding)}</b></td>
@@ -212,6 +214,7 @@ export function BookingsHub({ BookingModal, BookingImport }: { BookingModal: any
     </div></div>
     {imp && <BookingImport onClose={() => setImp(false)} onDone={() => { setImp(false); D.reload(); }} />}
     {bulk && <BulkUpdate projectId={pid} selected={(x?.rows ?? []).filter((r: any) => sel.has(r.id))} onClose={() => setBulk(false)} onDone={() => { D.reload(); setSel(new Set()); }} />}
+    {deals && <BulkDeals projectId={pid} selected={(x?.rows ?? []).filter((r: any) => sel.has(r.id))} onClose={() => setDeals(false)} onDone={() => { D.reload(); setSel(new Set()); }} />}
     {id && <BookingModal id={id} onClose={() => setId(null)} onChanged={D.reload} />}
   </>;
 }

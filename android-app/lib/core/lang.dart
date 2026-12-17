@@ -21,6 +21,14 @@ class L {
     // ---- project map
     "Location": {'hi': "लोकेशन", 'gu': "લોકેશન"},
     // ---- project command center (phone)
+    "Add sub-broker": {'hi': "सब-ब्रोकर जोड़ें", 'gu': "સબ-બ્રોકર ઉમેરો"},
+    "Team commission": {'hi': "टीम कमीशन", 'gu': "ટીમ કમિશન"},
+    "Waiting for approval": {'hi': "मंज़ूरी का इंतज़ार", 'gu': "મંજૂરીની રાહ"},
+    "Firm / name": {'hi': "फ़र्म / नाम", 'gu': "ફર્મ / નામ"},
+    "Contact person": {'hi': "संपर्क व्यक्ति", 'gu': "સંપર્ક વ્યક્તિ"},
+    "bookings": {'hi': "बुकिंग", 'gu': "બુકિંગ"},
+    "The sales team approves and sets the commission": {'hi': "सेल्स टीम मंज़ूरी देकर कमीशन तय करेगी", 'gu': "સેલ્સ ટીમ મંજૂરી આપી કમિશન નક્કી કરશે"},
+    "Sent – the sales team will approve and set the commission": {'hi': "भेज दिया – सेल्स टीम मंज़ूरी देकर कमीशन तय करेगी", 'gu': "મોકલ્યું – સેલ્સ ટીમ મંજૂરી આપી કમિશન નક્કી કરશે"},
     "3D view": {'hi': "3D व्यू", 'gu': "3D વ્યૂ"},
     "Open 3D view": {'hi': "3D व्यू खोलें", 'gu': "3D વ્યૂ ખોલો"},
     "Turn with your finger, pinch to zoom": {'hi': "उँगली से घुमाएँ, दो उँगली से ज़ूम करें", 'gu': "આંગળીથી ફેરવો, બે આંગળીથી ઝૂમ કરો"},
