@@ -3701,7 +3701,14 @@
 "Add unit type": "यूनिट टाइप जोड़ें",
 "Read unit numbers": "यूनिट नंबर पढ़ें",
 "Details found – tick what to fill": "मिली जानकारी – जो भरना है उस पर टिक करें",
-"Unit types found": "मिले यूनिट टाइप"
+"Unit types found": "मिले यूनिट टाइप",
+"Project Excel (details)": "प्रोजेक्ट एक्सेल (डिटेल्स)",
+"Project Excel – all details": "प्रोजेक्ट एक्सेल – पूरी डिटेल",
+"Download sample": "सैंपल डाउनलोड करें",
+"Download with data": "डेटा के साथ डाउनलोड करें",
+"Choose Excel": "एक्सेल चुनें",
+"Attach this file": "यह फ़ाइल जोड़ें",
+"File attached": "फ़ाइल जुड़ी"
 },
 "hi_en": {
 "आज (Owner)": "Today (Owner)",
@@ -4398,7 +4405,14 @@
 "यूनिट टाइप जोड़ें": "Add unit type",
 "यूनिट नंबर पढ़ें": "Read unit numbers",
 "मिली जानकारी – जो भरना है उस पर टिक करें": "Details found – tick what to fill",
-"मिले यूनिट टाइप": "Unit types found"
+"मिले यूनिट टाइप": "Unit types found",
+"प्रोजेक्ट एक्सेल (डिटेल्स)": "Project Excel (details)",
+"प्रोजेक्ट एक्सेल – पूरी डिटेल": "Project Excel – all details",
+"सैंपल डाउनलोड करें": "Download sample",
+"डेटा के साथ डाउनलोड करें": "Download with data",
+"एक्सेल चुनें": "Choose Excel",
+"यह फ़ाइल जोड़ें": "Attach this file",
+"फ़ाइल जुड़ी": "File attached"
 },
 "hi_fix": {
 "आज (Owner)": "आज (मालिक)",

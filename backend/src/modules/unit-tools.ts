@@ -23,6 +23,31 @@ const COLS: Record<string, string[]> = {
 };
 type GenUnit = { label: string; block: string | null; floor: number | null; config: string | null; category: string | null; area_sqft: number | null; rate: number | null; facing: string | null };
 
+/** The "Units" sheet: headings for the project type (they match the Excel importer), with the given units or two examples. */
+export function unitsSheet(wb: ExcelJS.Workbook, crmType: string | null, units: any[] | null) {
+  const type = COLS[crmType ?? ''] ? crmType! : 'apartment'; const cols = COLS[type];
+  const ws = wb.addWorksheet('Units');
+    ws.addRow(cols); ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }; ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE97039' } };
+    cols.forEach((c, i) => { ws.getColumn(i + 1).width = Math.max(12, c.length + 2); });
+    const val = (u: any, c: string) => c.startsWith('Unit') || c.startsWith('Plot no') ? u.label : c === 'Category' ? u.category : c === 'Block / wing' ? u.block : c === 'Floor' ? u.floor : c === 'Type (BHK)' ? u.config
+      : /^Carpet/.test(c) ? u.carpet_sqft : /^Saleable/.test(c) ? u.saleable_sqft ?? u.area_sqft : /^Plot area/.test(c) ? u.area_sqft : /^Construction/.test(c) ? u.construction_sqft : c === 'Price (₹)' ? (u.rate != null ? Number(u.rate) : null)
+      : c === 'Facing' ? u.facing : c === 'Status' ? u.status : c === 'Jantri rate' ? (u.jantri_rate != null ? Number(u.jantri_rate) : null) : null;
+    if (units) {
+      for (const u of units) ws.addRow(cols.map(c => val(u, c) ?? null));
+    } else {
+      const ex: Record<string, any[][]> = { apartment: [['A101', 'A', 1, '2BHK', 720, 1050, 3500000, 'East', 'available', ''], ['A102', 'A', 1, '3BHK', 980, 1450, 4800000, 'West', 'available', '']],
+        mixed: [['S01', 'Shop', 'A', 0, '', 220, 300, 2500000, 'East', 'available', ''], ['A101', 'Flat', 'A', 1, '2BHK', 720, 1050, 3500000, 'East', 'available', '']],
+        commercial: [['S01', 'Shop', 'A', 0, 220, 300, 2500000, 'East', 'available'], ['O101', 'Office', 'A', 1, 400, 550, 4000000, 'North', 'available']],
+        row_house: [['1', '3BHK', 1200, 1650, 6500000, 'East', 'available', ''], ['2', '3BHK', 1200, 1650, 6500000, 'East', 'available', '']],
+        plot: [['1', 'Residential plot', 1500, 1800000, 'East', 'available', ''], ['2', 'Corner plot', 1800, 2400000, 'North-East', 'available', '']],
+        industrial: [['G1', 'Shed', 10000, 6000, 15000000, 'East', 'available'], ['G2', 'Industrial plot', 12000, '', 9000000, 'West', 'available']],
+        farm_land: [['1', 'Farm plot', 43560, 2500000, 'East', 'available']] };
+      for (const r of ex[type]) ws.addRow(r);
+    }
+  ws.views = [{ state: 'frozen', ySplit: 1 }]; return ws;
+}
+export const UNITS_ORDER = `ORDER BY block NULLS FIRST, floor NULLS FIRST, length(label), label`;
+
 @Controller()
 export class UnitToolsController {
   constructor(private db: Db, private audit: Audit) {}
@@ -75,26 +100,8 @@ export class UnitToolsController {
   /** Excel template for this project's type; with_units=1 fills it with the current units (edit + upload again = bulk edit). */
   @Perm('crm.inventory', 'crm.inventory.manage') @Get('crm/projects/:id/units/template') async template(@Param('id') id: string, @Query('with_units') wu: string, @Res() res: any) {
     const p = await this.db.one('SELECT id, name, crm_type FROM projects WHERE id=$1', [idParam(id)]); if (!p) throw new NotFoundException('Project not found');
-    const type = COLS[p.crm_type] ? p.crm_type : 'apartment'; const cols = COLS[type];
-    const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Units');
-    ws.addRow(cols); ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }; ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE97039' } };
-    cols.forEach((c, i) => { ws.getColumn(i + 1).width = Math.max(12, c.length + 2); });
-    const val = (u: any, c: string) => c.startsWith('Unit') || c.startsWith('Plot no') ? u.label : c === 'Category' ? u.category : c === 'Block / wing' ? u.block : c === 'Floor' ? u.floor : c === 'Type (BHK)' ? u.config
-      : /^Carpet/.test(c) ? u.carpet_sqft : /^Saleable/.test(c) ? u.saleable_sqft ?? u.area_sqft : /^Plot area/.test(c) ? u.area_sqft : /^Construction/.test(c) ? u.construction_sqft : c === 'Price (₹)' ? (u.rate != null ? Number(u.rate) : null)
-      : c === 'Facing' ? u.facing : c === 'Status' ? u.status : c === 'Jantri rate' ? (u.jantri_rate != null ? Number(u.jantri_rate) : null) : null;
-    if (wu === '1' || wu === 'true') {
-      const units = await this.db.q(`SELECT * FROM crm_units WHERE project_id=$1 ORDER BY block NULLS FIRST, floor NULLS FIRST, length(label), label`, [p.id]);
-      for (const u of units) ws.addRow(cols.map(c => val(u, c) ?? null));
-    } else {
-      const ex: Record<string, any[][]> = { apartment: [['A101', 'A', 1, '2BHK', 720, 1050, 3500000, 'East', 'available', ''], ['A102', 'A', 1, '3BHK', 980, 1450, 4800000, 'West', 'available', '']],
-        mixed: [['S01', 'Shop', 'A', 0, '', 220, 300, 2500000, 'East', 'available', ''], ['A101', 'Flat', 'A', 1, '2BHK', 720, 1050, 3500000, 'East', 'available', '']],
-        commercial: [['S01', 'Shop', 'A', 0, 220, 300, 2500000, 'East', 'available'], ['O101', 'Office', 'A', 1, 400, 550, 4000000, 'North', 'available']],
-        row_house: [['1', '3BHK', 1200, 1650, 6500000, 'East', 'available', ''], ['2', '3BHK', 1200, 1650, 6500000, 'East', 'available', '']],
-        plot: [['1', 'Residential plot', 1500, 1800000, 'East', 'available', ''], ['2', 'Corner plot', 1800, 2400000, 'North-East', 'available', '']],
-        industrial: [['G1', 'Shed', 10000, 6000, 15000000, 'East', 'available'], ['G2', 'Industrial plot', 12000, '', 9000000, 'West', 'available']],
-        farm_land: [['1', 'Farm plot', 43560, 2500000, 'East', 'available']] };
-      for (const r of ex[type]) ws.addRow(r);
-    }
+    const wb = new ExcelJS.Workbook();
+    unitsSheet(wb, p.crm_type, wu === '1' || wu === 'true' ? await this.db.q(`SELECT * FROM crm_units WHERE project_id=$1 ${UNITS_ORDER}`, [p.id]) : null);
     const h = wb.addWorksheet('How to fill');
     [['One row per unit. Keep the first row (headings) as it is.'], ['Unit no must be unique in the project. A unit that already exists is UPDATED; a new number is ADDED.'], ['Status: available / hold / blocked (booked units keep their status).'],
       ['Facing: ' + FACING.join(', ')], ['Price is the full unit price in rupees (no commas needed). New prices may wait for manager approval.'], ['Upload: Project → Inventory → Excel upload.']].forEach(r => h.addRow(r));

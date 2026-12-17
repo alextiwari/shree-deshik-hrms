@@ -2,6 +2,7 @@
 // Project Command Center: one project, one place. Everything here saves to the database and is used by the rest of the
 // system (inventory, bookings, WhatsApp kit, letters, collections …) through the same project and unit records.
 import { SmartProjectUpload, UnitTypes } from './ProjectSmart';
+import { ProjectExcel } from './ProjectExcel';
 import { ReactNode, useEffect, useMemo, useState } from 'react';
 import * as I from 'lucide-react';
 import { Badge, ErrorBox, Modal, PageHead, useLoad, useToast } from './ui';
@@ -42,12 +43,13 @@ function SectionForm({ title, icon, pid, section, fields, value, onSaved, can, e
 
 /* ------------------------------------------------------------------ project list + create */
 export function ProjectsHubList() {
-  const L = useLoad<any[]>('/projects-hub'); const { can } = useApp(); const [q, setQ] = useState(''); const [t, setT] = useState(''); const [nw, setNw] = useState(false); const [xl, setXl] = useState(false);
+  const L = useLoad<any[]>('/projects-hub'); const { can } = useApp(); const [q, setQ] = useState(''); const [t, setT] = useState(''); const [nw, setNw] = useState(false); const [xl, setXl] = useState(false); const [px, setPx] = useState(false);
   useEffect(() => { if (new URLSearchParams(location.search).get('new')) setNw(true); }, []);
   const rows = (L.data ?? []).filter(p => (!t || p.crm_type === t) && (!q || `${p.name} ${p.code} ${p.location}`.toLowerCase().includes(q.toLowerCase())));
   return <>
-    <PageHead title="Projects" sub="Every project in one place – open a project to manage its details, inventory, JV, charges, plans, documents and more."><button className="btn" onClick={() => setXl(true)}><I.FileSpreadsheet size={15} />Upload inventory Excel</button><a className="btn" href="/projects-hub/templates/"><I.LayoutTemplate size={15} />Templates</a><button className="btn primary" onClick={() => setNw(true)}><I.Plus size={15} />Create project</button></PageHead>
+    <PageHead title="Projects" sub="Every project in one place – open a project to manage its details, inventory, JV, charges, plans, documents and more.">{can('crm.inventory.manage', 'org.manage') && <button className="btn" onClick={() => setPx(true)}><I.Sheet size={15} />Project Excel (details)</button>}<button className="btn" onClick={() => setXl(true)}><I.FileSpreadsheet size={15} />Upload inventory Excel</button><a className="btn" href="/projects-hub/templates/"><I.LayoutTemplate size={15} />Templates</a><button className="btn primary" onClick={() => setNw(true)}><I.Plus size={15} />Create project</button></PageHead>
     <ErrorBox e={L.error} />
+    {px && <ProjectExcel onClose={() => setPx(false)} onDone={id => { location.href = `/projects-hub/view/?id=${id}`; }} />}
     <div className="ptype-row mb">{[['', 'All', I.LayoutGrid, '#0F1B2D'] as any, ...Object.entries(PTYPE).map(([k, v]) => [k, v[0], v[1], v[2]])].map(([k, l, Ic, c]) => { const n = (L.data ?? []).filter(p => !k || p.crm_type === k).length;
       return <button key={k} className={`ptype-chip${t === k ? ' on' : ''}`} style={{ ['--pc' as any]: c }} onClick={() => setT(k)}><Ic size={16} />{l}<b>{n}</b></button>; })}
       <input className="right" placeholder="Search project" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 240 }} /></div>
@@ -91,7 +93,7 @@ const TABS: [string, string, any][] = [['overview', 'Overview', I.LayoutDashboar
   ['inventory', 'Inventory', I.Box], ['live', 'Live units & booking', I.Grid3x3], ['avail', 'Availability & clients', I.PieChart], ['plan3d', '3D & 2D plans', I.Rotate3d], ['sales', 'Sales', I.TrendingUp]];
 const INV_TABS = ['inventory', 'live', 'avail', 'plan3d', 'sales'];
 export function ProjectCommandCenter() {
-  const [id, setId] = useState<number | null>(null); const [tab, setTab] = useState('overview'); const appCan = useApp().can; const [smart, setSmart] = useState(false);
+  const [id, setId] = useState<number | null>(null); const [tab, setTab] = useState('overview'); const appCan = useApp().can; const [smart, setSmart] = useState(false); const [px, setPx] = useState(false);
   useEffect(() => { const q = new URLSearchParams(location.search); setId(Number(q.get('id')) || null); const t = q.get('tab'); if (t) setTab(t); }, []);
   const D = useLoad<any>(id ? `/projects-hub/${id}` : null, [id]);
   const go = (t: string) => { setTab(t); try { const u = new URL(location.href); u.searchParams.set('tab', t); history.replaceState(null, '', u.toString()); } catch {} };
@@ -110,9 +112,10 @@ export function ProjectCommandCenter() {
       <div className="pcc-kpis">{[['Total units', k.total, I.Home, '#2563EB'], ['Available', k.available, I.CircleCheck, '#16A34A'], ['Booked', k.booked, I.CalendarCheck, '#E8611A'], ['Sold', k.sold, I.Handshake, '#DC2626']].map(([l, n, Ic, c]: any) =>
         <div key={l} className="pcc-kpi" style={{ ['--pc' as any]: c }}><span><Ic size={20} /></span><div><b>{n}</b><small>{l}</small></div></div>)}</div>
     </div>
-    {can && <div className="row mb" style={{ gap: 8, flexWrap: 'wrap' }}><button className="btn primary" onClick={() => setSmart(true)}><I.UploadCloud size={16} />Smart upload – any file</button><span className="small muted">Brochure, price list, Excel, floor plans, approvals, photos, 3D – recognised and filled in automatically</span></div>}
+    {can && <div className="row mb" style={{ gap: 8, flexWrap: 'wrap' }}><button className="btn primary" onClick={() => setSmart(true)}><I.UploadCloud size={16} />Smart upload – any file</button><button className="btn" onClick={() => setPx(true)}><I.Sheet size={16} />Project Excel – all details</button><span className="small muted">Smart upload reads brochures & files by itself · Project Excel = all details in one sheet</span></div>}
     {([['Project', TABS.filter(([t]) => !INV_TABS.includes(t))], ['Inventory', TABS.filter(([t]) => INV_TABS.includes(t))]] as [string, any[]][]).map(([g, list]) => <div key={g} className="pcc-tabs"><span className="pcc-tabs-g">{g}</span>{tabs.filter(x => list.includes(x)).map(([t, l, Ic]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => go(t)}><Ic size={16} />{l}</button>)}</div>)}
     {smart && <SmartProjectUpload d={d} onClose={() => setSmart(false)} onDone={D.reload} />}
+    {px && <ProjectExcel project={{ id: p.id, name: p.name }} onClose={() => setPx(false)} onDone={() => D.reload()} />}
     <div className="pcc-body">
       {tab === 'overview' && <Overview d={d} go={go} reload={D.reload} />}
       {tab === 'details' && <Details d={d} reload={D.reload} />}
