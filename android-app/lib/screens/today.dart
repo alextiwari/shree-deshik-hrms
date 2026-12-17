@@ -36,7 +36,7 @@ class _TodayCardS extends State<TodayCard> {
         const SizedBox(height: 10),
         Wrap(spacing: 6, runSpacing: 6, children: [for (final s in secs) Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), decoration: BoxDecoration(color: (_col[s['key']] ?? Brand.orange).withValues(alpha: .1), borderRadius: BorderRadius.circular(20)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(_ic[s['key']] ?? Icons.circle, size: 15, color: _col[s['key']]), const SizedBox(width: 5), Text('${s['count']} ${L.t('${s['title']}')}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _col[s['key']]))]))]),
-      ]))));
+      ])))));
   }
 }
 
