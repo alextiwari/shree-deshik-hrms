@@ -21,6 +21,8 @@ class L {
     // ---- project map
     "Location": {'hi': "लोकेशन", 'gu': "લોકેશન"},
     // ---- project command center (phone)
+    "Old chats": {'hi': "पुरानी बातचीत", 'gu': "જૂની વાતચીત"},
+    "New chat": {'hi': "नई बातचीत", 'gu': "નવી વાતચીત"},
     "Speed": {'hi': "रफ़्तार", 'gu': "ઝડપ"},
     "Voices marked \"needs internet\" sound the most natural.": {'hi': "इंटरनेट वाली आवाज़ें सबसे स्वाभाविक लगती हैं।", 'gu': "\"needs internet\" વાળા અવાજ સૌથી કુદરતી લાગે છે."},
     "Festival calendar": {'hi': "त्योहार कैलेंडर", 'gu': "તહેવાર કેલેન્ડર"},

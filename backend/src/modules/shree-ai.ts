@@ -13,7 +13,8 @@ import { istDate } from './calc';
  * Before anything leaves the server, numbers that could be Aadhaar / PAN / bank / phone / email are masked.
  */
 const KEY = 'shree_ai';
-const TOOL_NAMES = ['business_today', 'pending_payments', 'available_units', 'absent_today', 'pending_leave', 'sales_performance'];
+import { AGENT_TOOL_NAMES } from './shree-agents';
+const TOOL_NAMES_FN = () => AGENT_TOOL_NAMES().filter(n => n !== 'customer_search');
 const MODELS = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
 export type AiPlan =
   | { kind: 'answer'; text: string }
@@ -85,7 +86,7 @@ Reply ONLY with one JSON object, no other text. Choose exactly one:
 2. {"kind":"attendance","date":"YYYY-MM-DD","to":"YYYY-MM-DD or omit","site":"<site name or omit>","person":"<person first name or omit>","what":"count|who|late|absent"} – attendance questions about a specific day, range or person (e.g. "15 tarikh ko kitne aaye", "kal kaun late aaya", "pichhle hafte Ramesh kitne din aaya").
 3. {"kind":"person_tasks","person":"<first name>"} – what work / tasks someone else has (e.g. "Ajay bhai ko kya kya kaam diya hai").
 4. {"kind":"answer","text":"<short helpful answer, max 2 sentences, in ${en ? 'English' : 'simple Hindi (Devanagari)'}>"} – general questions not about company data: today's date/day/time, festivals, simple facts, how to use a phone. Never invent company numbers, names, money or attendance.
-5. {"kind":"tool","name":"business_today|pending_payments|available_units|absent_today|pending_leave|sales_performance","project":"<project name or omit>"} – company numbers: today's business / sales / collection / bookings, pending or overdue payments, available units, who is absent today, pending leave requests, sales team performance.
+5. {"kind":"tool","name":"<one of: ${TOOL_NAMES_FN().join('|')}>","project":"<project name or omit>"} – company numbers and reports: today's business, daily_report = full business briefing, monthly_report = this vs last month, hr_summary, late_today, overtime_month, leads_today, followup_list, inactive_leads, conversion, collection_report, collection_forecast = expected money, expenses_project, project_status = construction progress / delays, low_stock, pending_payments, available_units, absent_today, pending_leave, sales_performance, app_health.
 If the sentence is incomplete or unclear, use {"kind":"answer","text":"<one short polite question asking what they mean>"}.`;
     try {
       const out = await this.call(c.key, c.model, system, redact(text).slice(0, 400));
@@ -94,7 +95,7 @@ If the sentence is incomplete or unclear, use {"kind":"answer","text":"<one shor
       if (j.kind === 'command' && typeof j.text === 'string' && j.text.trim()) return { kind: 'command', text: j.text.trim().slice(0, 300) };
       if (j.kind === 'attendance' && iso(j.date)) return { kind: 'attendance', date: iso(j.date)!, to: iso(j.to), site: typeof j.site === 'string' ? j.site.slice(0, 60) : undefined, person: typeof j.person === 'string' ? j.person.slice(0, 40) : undefined, what: ['count', 'who', 'late', 'absent'].includes(j.what) ? j.what : 'count' };
       if (j.kind === 'person_tasks' && typeof j.person === 'string' && j.person.trim()) return { kind: 'person_tasks', person: j.person.trim().slice(0, 40) };
-      if (j.kind === 'tool' && TOOL_NAMES.includes(j.name)) return { kind: 'tool', name: j.name, project: typeof j.project === 'string' ? j.project.slice(0, 60) : undefined };
+      if (j.kind === 'tool' && TOOL_NAMES_FN().includes(j.name)) return { kind: 'tool', name: j.name, project: typeof j.project === 'string' ? j.project.slice(0, 60) : undefined };
       if (j.kind === 'answer' && typeof j.text === 'string' && j.text.trim()) return { kind: 'answer', text: j.text.trim().slice(0, 500) };
     } catch (e: any) { this.log.warn(`Gemini: ${e?.message ?? e}`); }
     return { kind: 'none' };

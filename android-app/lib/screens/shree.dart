@@ -174,6 +174,21 @@ class _ShreeState extends State<ShreeChat> {
     if (page != null) Navigator.push(context, MaterialPageRoute(builder: (_) => page!));
   }
 
+  /// Saved chats (only mine): open one to continue, or delete it.
+  Future<void> _history() async {
+    List rows = []; try { rows = List.from(await Api.I.get('/assistant/conversations')); } catch (_) {}
+    if (!mounted) return;
+    await showModalBottomSheet(context: context, isScrollControlled: true, builder: (sc) => StatefulBuilder(builder: (sc, set) => SafeArea(child: SizedBox(height: MediaQuery.of(sc).size.height * .6, child: Column(children: [
+      Padding(padding: const EdgeInsets.all(14), child: Text(L.t('Old chats'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+      if (rows.isEmpty) Padding(padding: const EdgeInsets.all(20), child: Text(L.t('Nothing pending'))),
+      Expanded(child: ListView(children: [for (final r in rows) ListTile(title: Text('${r['title']}', maxLines: 1, overflow: TextOverflow.ellipsis), subtitle: Text('${r['last'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
+        onTap: () async { try { final d = Map<String, dynamic>.from(await Api.I.get('/assistant/conversations/${r['id']}'));
+          if (!mounted) return; setState(() { conv = r['id'] as int; msgs..clear()..addAll([for (final m in (d['messages'] as List)) {'me': m['role'] == 'user', 'text': m['text'], if ((m['meta'] as Map?)?['action_id'] != null) 'done': 'old'}]); }); } catch (_) {}
+          if (sc.mounted) Navigator.pop(sc); _down(); },
+        trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async { try { await Api.I.delete('/assistant/conversations/${r['id']}'); } catch (_) {} set(() => rows.remove(r)); }))])),
+    ])))));
+  }
+
   @override Widget build(BuildContext c) {
     final t = Theme.of(c);
     return Column(children: [
@@ -181,6 +196,8 @@ class _ShreeState extends State<ShreeChat> {
         child: Row(children: [const CircleAvatar(backgroundColor: Brand.orange, child: Icon(Icons.graphic_eq, color: Colors.white)), const SizedBox(width: 10),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Shree', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)), Text(L.t('आपकी assistant'), style: TextStyle(color: Colors.white70, fontSize: 12))])),
           IconButton(tooltip: speak ? L.t('आवाज़ बंद') : L.t('आवाज़ चालू'), icon: Icon(speak ? Icons.volume_up : Icons.volume_off, color: Colors.white), onPressed: () { setState(() => speak = !speak); if (!speak) _tts.stop(); }),
+          IconButton(tooltip: L.t('Old chats'), icon: const Icon(Icons.history, color: Colors.white), onPressed: _history),
+          IconButton(tooltip: L.t('New chat'), icon: const Icon(Icons.add_comment_outlined, color: Colors.white), onPressed: () => setState(() { conv = null; msgs..clear()..add({'me': false, 'text': L.t('नमस्ते! मैं Shree हूँ 🙏 Mic दबाकर बोलिए या लिखिए।')}); })),
           IconButton(icon: const Icon(Icons.close, color: Colors.white), onPressed: () => Navigator.pop(c))])),
       Expanded(child: ListView(controller: scroll, padding: const EdgeInsets.all(12), children: [
         for (final m in msgs) Align(alignment: m['me'] == true ? Alignment.centerRight : Alignment.centerLeft, child: Container(

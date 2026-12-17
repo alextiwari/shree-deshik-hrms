@@ -10,7 +10,8 @@ import { FrontDeskController } from './frontdesk';
 import { Approvals } from '../core/approvals';
 import { LeaveEngine } from './leave-engine';
 import { shreeActions } from './shree-actions';
-import { matchTool, findProject, runTool } from './shree-tools';
+import { matchTool, findProject } from './shree-tools';
+import { matchAgentTool, runAgentTool } from './shree-agents';
 import { festivalAsked, festivalAnswer, festivalNow } from './festivals';
 import { ShreeApprovals, ShreeChats } from './shree-core';
 import { ShreeAi } from './shree-ai';
@@ -95,13 +96,21 @@ export class AssistantController {
     return new Date(`${day}T${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}:00+05:30`);
   }
 
+  /** Master Shree: pick the agent tool for a sentence (exact agent tools first, then the general ones). */
+  private pickTool(text: string): { name: string; args?: any } | null { const a = matchAgentTool(text); if (a) return a; const t = matchTool(text); return t ? { name: t } : null; }
+  private async useTool(p: { name: string; args?: any }, text: string, u: AuthUser, en: boolean, cx: any): Promise<Ans> {
+    const project = await findProject(this.db, text, cx.project);
+    const r: any = await runAgentTool(p.name, { db: this.db, u, en, project }, p.args ?? {});
+    cx.next = { project: project ?? cx.project ?? null, tool: p.name };
+    return { intent: r.intent, reply: r.reply, items: r.items, agent: r.agent } as any;
+  }
   private async answer(text: string, u: AuthUser, en = false, depth = 0, cx: any = {}): Promise<Ans> {
     const t = text.toLowerCase(); const today = istDate(); const T = (h: string, e: string) => en ? e : h; const NO = en ? NO_EN : NO_HI; const NOPROF = T('आपका employee profile नहीं जुड़ा है।', 'Your employee profile is not linked.');
     // ---------- work commands with a confirm step (leave, WFH, permission, approvals, expense, advance, material, language, screens)
     // "show / tell / how many" questions about company data go to the read tools first (so "pending leave requests dikhao" is not taken as a leave application)
     const asks = /(dikhao|dikha|batao|bata|show|list|kitne|kitni|kaun|कितने|कितनी|दिखाओ|बताओ|कौन|report|रिपोर्ट|summary)/i.test(t) && !/(mujhe|muje|meri|mera|मुझे|मेरी|मेरा|\bmy\b|\bi\b)/i.test(t);
-    const early = asks ? matchTool(text) : null;
-    if (early) { const project = await findProject(this.db, text, cx.project); const r = await runTool(early, { db: this.db, u, en, project }); cx.next = { project: project ?? cx.project ?? null, tool: early }; return { intent: r.intent, reply: r.reply, items: r.items }; }
+    const early = asks ? this.pickTool(text) : null;
+    if (early) return this.useTool(early, text, u, en, cx);
     // ---------- festivals: "Diwali kab hai", "agle tyohar", "is mahine ke tyohar" (not "Diwali par chutti chahiye")
     const fq = festivalAsked(text);
     if (fq && !/(chutti|chhutti|leave|छुट्टी|wfh)/i.test(t)) return { intent: 'festival', reply: await festivalAnswer(this.db, fq, text, en ? 'en' : 'hi') };
@@ -212,11 +221,11 @@ export class AssistantController {
     }
     if (/^\s*(hello|hi|hey|hii|namaste|नमस्ते|हेलो|हैलो|good morning|सुप्रभात)\b/i.test(t) && t.trim().split(/\s+/).length <= 4) { const fs = await festivalNow(this.db).catch(() => null); const g = fs?.season ? (en ? fs.season.en : fs.season.hi) + '\n' : ''; return { intent: 'hello', reply: g + T('नमस्ते! मैं Shree हूँ। हाज़िरी, task, material, meetings, visitors – कुछ भी पूछिए।', 'Hello! I am Shree. Ask me anything about attendance, tasks, material, meetings or visitors.') }; }
     // ---------- read tools: business numbers, dues, units, absent, leave, sales performance (only what the person's rights allow)
-    const tool = matchTool(text);
-    if (tool) { const project = await findProject(this.db, text, cx.project); const r = await runTool(tool, { db: this.db, u, en, project }); cx.next = { project: project ?? cx.project ?? null, tool }; return { intent: r.intent, reply: r.reply, items: r.items }; }
+    const tool = this.pickTool(text);
+    if (tool) return this.useTool(tool, text, u, en, cx);
     if (depth === 0 && await this.ai.ready()) {
       const plan = await this.ai.plan(text, en);
-      if (plan.kind === 'tool') { const project = plan.project ? await findProject(this.db, plan.project, null) : await findProject(this.db, text, cx.project); const r = await runTool(plan.name, { db: this.db, u, en, project }); cx.next = { project: project ?? cx.project ?? null, tool: plan.name }; return { intent: 'ai.' + r.intent, reply: r.reply, items: r.items }; }
+      if (plan.kind === 'tool') { const r = await this.useTool({ name: plan.name, args: { q: plan.project } }, plan.project ? `${plan.project} ${text}` : text, u, en, cx); return { ...r, intent: 'ai.' + r.intent }; }
       if (plan.kind === 'answer') return { intent: 'ai.answer', reply: plan.text };
       if (plan.kind === 'command') { const r = await this.answer(plan.text, u, en, 1, cx); if (r.intent !== 'unknown') return { ...r, intent: 'ai.' + r.intent }; }
       if (plan.kind === 'attendance') return { ...(await this.attendanceOn(plan, u, en)), intent: 'ai.attendance' };

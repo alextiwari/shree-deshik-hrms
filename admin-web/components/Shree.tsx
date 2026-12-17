@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { patch, post } from '@/lib/api';
+import { del, get, patch, post } from '@/lib/api';
 import { getLang, setLang } from '@/lib/i18n';
 import { chooseVoice, chosenVoice, setSpeed, speak, speed, stop, voicesFor } from '@/lib/voice';
 import { seasonText, useFestNow } from './Festivals';
@@ -18,7 +18,7 @@ export default function Shree() {
   const [tucked, setTucked] = useState(false);
   useEffect(() => { try { setTucked(localStorage.getItem('sdi.shreeTucked') === '1'); } catch {} }, []);
   const tuck = (t: boolean) => { setTucked(t); if (t) setOpen(false); try { localStorage.setItem('sdi.shreeTucked', t ? '1' : '0'); } catch {} }; const [msgs, setMsgs] = useState<Msg[]>([]); const [text, setText] = useState('');
-  const [conv, setConv] = useState<number | null>(null); const [busy, setBusy] = useState(false); const [listening, setListening] = useState(false); const [speak_, setSpeak] = useState(true); const [vset, setVset] = useState(false); const [, bump] = useState(0); const fest = useFestNow();
+  const [conv, setConv] = useState<number | null>(null); const [busy, setBusy] = useState(false); const [listening, setListening] = useState(false); const [speak_, setSpeak] = useState(true); const [vset, setVset] = useState(false); const [hist, setHist] = useState<any[] | null>(null); const [hq, setHq] = useState(''); const [, bump] = useState(0); const fest = useFestNow();
   const rec = useRef<any>(null); const box = useRef<HTMLDivElement>(null); const router = useRouter();
   const SR = typeof window !== 'undefined' ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
 
@@ -80,6 +80,7 @@ export default function Shree() {
       {!open && <button className="shree-hide" title={en ? 'Hide to the side' : 'साइड में छुपाएँ'} aria-label="Hide Shree" onClick={() => tuck(true)}>›</button>}</div>}
     {open && <div className="shree-panel">
       <div className="shree-head"><div className="shree-av">श्री</div><div style={{ flex: 1 }}><b>Shree</b><div className="small" style={{ opacity: .8 }}>{en ? 'Your assistant – voice or text' : 'आपकी assistant – बोलिए या लिखिए'}</div></div>
+        <button className="shree-ic" title={en ? 'Old chats' : 'पुरानी बातचीत'} onClick={async () => { if (hist) { setHist(null); return; } setHist(await get('/assistant/conversations').catch(() => [])); }}>🕘</button>
         <button className="shree-ic" title={en ? 'New chat' : 'नई बातचीत'} onClick={() => { setConv(null); setMsgs([]); }}>＋</button>
         <button className="shree-ic" title={en ? 'Speak answers' : 'जवाब बोलकर सुनाएँ'} onClick={() => { setSpeak(!speak_); stop(); }}>{speak_ ? '🔊' : '🔇'}</button>
         <button className="shree-ic" title={en ? 'Voice & speed' : 'आवाज़ और रफ़्तार'} onClick={() => setVset(!vset)}>⚙</button></div>
@@ -90,6 +91,13 @@ export default function Shree() {
         <label>{en ? 'Speed' : 'रफ़्तार'}<input type="range" min={0.8} max={1.25} step={0.05} defaultValue={speed()} onChange={e => setSpeed(Number(e.target.value))} /></label>
         <button className="btn sm" onClick={() => speak(en ? 'Namaste! Today we have two follow up calls and one site visit. Shall I show them?' : 'नमस्ते! आज दो follow-up call और एक site visit है। दिखाऊँ?', vl)}>▶ {en ? 'Test' : 'सुनें'}</button>
         <div className="small" style={{ opacity: .75 }}>{en ? '★ = most natural. Microsoft Edge has the most natural free voices.' : '★ = सबसे natural आवाज़। Microsoft Edge में सबसे natural मुफ़्त आवाज़ें हैं।'}</div>
+      </div>}
+      {hist && <div className="shree-hist">
+        <input value={hq} onChange={e => setHq(e.target.value)} onKeyDown={async e => { if (e.key === 'Enter') setHist(await get(`/assistant/conversations?q=${encodeURIComponent(hq)}`).catch(() => [])); }} placeholder={en ? 'Search old chats…' : 'पुरानी बातचीत खोजें…'} />
+        {!hist.length && <div className="small" style={{ opacity: .7, padding: 8 }}>{en ? 'No saved chat yet.' : 'अभी कोई बातचीत save नहीं है।'}</div>}
+        {hist.map(c => <div key={c.id} className="shree-hrow"><button onClick={async () => { const d = await get(`/assistant/conversations/${c.id}`); setConv(c.id); setMsgs(d.messages.map((m: any) => ({ me: m.role === 'user', text: m.text, done: m.meta?.action_id ? 'old' : undefined }))); setHist(null); }}>
+          <b>{c.title}</b><small>{new Date(c.updated_at).toLocaleString(en ? 'en-IN' : 'hi-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small></button>
+          <button title={en ? 'Delete' : 'हटाएँ'} onClick={async () => { await del(`/assistant/conversations/${c.id}`).catch(() => {}); setHist(h => (h ?? []).filter(x => x.id !== c.id)); }}>🗑</button></div>)}
       </div>}
       <div className="shree-body" ref={box}>
         {msgs.map((m, i) => <div key={i} className={`shree-msg ${m.me ? 'me' : ''}`}><div style={{ whiteSpace: 'pre-line' }}>{m.text}</div>
