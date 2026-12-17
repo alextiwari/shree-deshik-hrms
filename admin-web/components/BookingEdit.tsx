@@ -5,6 +5,7 @@ import * as I from 'lucide-react';
 import { ErrorBox, Modal, useLoad, useToast } from './ui';
 import { api, fmtDate, fmtDT, inr } from '@/lib/api';
 import { useMeta } from './Crm';
+import { PayDetails, useAccounts } from './Payments';
 
 export type Stage = { stage: string; by: 'pct' | 'amount'; value: any; when: 'booking' | 'days' | 'date' | 'stage'; days?: any; due_date?: string };
 const WHEN: Record<string, string> = { booking: 'At booking', days: 'Days after booking', date: 'On a date', stage: 'On construction stage' };
@@ -41,17 +42,18 @@ export function StagesEditor({ net, value, onChange, plans }: { net: number; val
   </div>;
 }
 
-export type Pay = { paid_on: string; amount: any; mode: string; reference?: string };
+export type Pay = { paid_on: string; amount: any; mode: string; reference?: string; [k: string]: any };
 /** Several payments received – date, amount, mode, cheque / UTR. */
 export function PaymentsEditor({ value, onChange, modes, maxDate }: { value: Pay[]; onChange: (p: Pay[]) => void; modes: string[]; maxDate?: string }) {
-  const set = (i: number, ch: Partial<Pay>) => onChange(value.map((s, j) => j === i ? { ...s, ...ch } : s));
+  const accs = useAccounts(); const set = (i: number, ch: Partial<Pay>) => onChange(value.map((s, j) => j === i ? { ...s, ...ch } : s));
   const tot = value.reduce((a, p) => a + (Number(p.amount) || 0), 0);
   return <div>{value.map((p, i) => <div key={i} className="row mb" style={{ gap: 6, flexWrap: 'wrap' }}>
       <input type="date" value={p.paid_on} max={maxDate} onChange={e => set(i, { paid_on: e.target.value })} style={{ maxWidth: 160 }} />
       <input type="number" placeholder="Amount ₹" value={p.amount} onChange={e => set(i, { amount: e.target.value })} style={{ maxWidth: 150 }} />
       <select value={p.mode} onChange={e => set(i, { mode: e.target.value })} style={{ maxWidth: 130 }}>{modes.map(x => <option key={x}>{x}</option>)}</select>
       <input placeholder="Cheque / UTR no." value={p.reference ?? ''} onChange={e => set(i, { reference: e.target.value })} style={{ maxWidth: 180 }} />
-      <button type="button" className="btn sm" onClick={() => onChange(value.filter((_, j) => j !== i))}><I.X size={12} /></button></div>)}
+      <button type="button" className="btn sm" onClick={() => onChange(value.filter((_, j) => j !== i))}><I.X size={12} /></button>
+      <div style={{ flexBasis: '100%' }}><PayDetails v={p} set={ch => set(i, ch)} mode={p.mode} accounts={accs.data ?? []} /></div></div>)}
     <div className="row" style={{ gap: 8 }}><button type="button" className="btn sm" onClick={() => onChange([...value, { paid_on: maxDate ?? new Date().toISOString().slice(0, 10), amount: '', mode: value[value.length - 1]?.mode ?? 'RTGS' }])}><I.Plus size={13} />Add payment</button>
       {value.length > 0 && <span className="right small">Total received <b>{inr(tot)}</b></span>}</div></div>;
 }
@@ -64,7 +66,7 @@ export function BookingEditor({ id, onClose, onChanged }: { id: number; onClose:
   const [v, setV] = useState<any>({}); const [st, setSt] = useState<Stage[]>([]); const [planName, setPlanName] = useState(''); const [pays, setPays] = useState<Pay[]>([]); const [ed, setEd] = useState<any>(null); const [mv, setMv] = useState<any>({ project_id: '', unit_id: '', price: '' });
   const plans = useLoad<any[]>(b ? `/crm/plans?project_id=${b.project_id}` : null, [b?.project_id]);
   const units = useLoad<any[]>(mv.project_id ? `/crm/projects/${mv.project_id}/units` : null, [mv.project_id]);
-  useEffect(() => { if (!b) return; setV({ buyer_name: b.buyer_name, phone: b.phone, email: b.email ?? '', buyer_address: b.buyer_address ?? '', booked_on: String(b.booked_on).slice(0, 10), price: b.price, discount: b.discount, agreement_value: b.agreement_value ?? '', partner_id: b.partner_id ?? '', owner_user_id: b.owner_user_id ?? '', loan_bank: b.loan_bank ?? '', loan_amount: b.loan_amount ?? '', loan_status: b.loan_status ?? '', note: b.note ?? '' });
+  useEffect(() => { if (!b) return; setV({ buyer_name: b.buyer_name, phone: b.phone, email: b.email ?? '', buyer_address: b.buyer_address ?? '', booked_on: String(b.booked_on).slice(0, 10), price: b.price, discount: b.discount, agreement_value: b.agreement_value ?? '', partner_id: b.partner_id ?? '', owner_user_id: b.owner_user_id ?? '', loan_bank: b.loan_bank ?? '', loan_amount: b.loan_amount ?? '', loan_status: b.loan_status ?? '', note: b.note ?? '', agreement_date: b.agreement_date ? String(b.agreement_date).slice(0, 10) : '', registry_date: b.registry_date ? String(b.registry_date).slice(0, 10) : '', registry_no: b.registry_no ?? '' });
     setSt(fromSchedule(d.schedule, String(b.booked_on))); setPlanName(b.custom_plan ? b.plan : `Own plan – ${b.buyer_name}`); setMv((x: any) => ({ ...x, project_id: x.project_id || String(b.project_id) })); }, [d]);
   const net = useMemo(() => r2((Number(v.price) || 0) - (Number(v.discount) || 0)), [v.price, v.discount]);
   const done = (msg: string) => { toast(msg); setReason(''); setErr(null); D.reload(); onChanged?.(); };
@@ -78,6 +80,9 @@ export function BookingEditor({ id, onClose, onChanged }: { id: number; onClose:
     {tab === 'details' && <><div className="form">
       {[['buyer_name', 'Buyer name', 'text'], ['phone', 'Mobile', 'text'], ['email', 'Email', 'text'], ['booked_on', 'Booking date', 'date']].map(([k, l, t]) => <div key={k} className="fld"><label>{l}</label><input type={t} value={v[k] ?? ''} onChange={e => setV({ ...v, [k]: e.target.value })} /></div>)}
       <div className="fld full"><label>Address</label><input value={v.buyer_address} onChange={e => setV({ ...v, buyer_address: e.target.value })} /></div>
+      <div className="fld"><label>Agreement signed on</label><input type="date" value={v.agreement_date} onChange={e => setV({ ...v, agreement_date: e.target.value })} /></div>
+      <div className="fld"><label>Registry / sale deed on</label><input type="date" value={v.registry_date} onChange={e => setV({ ...v, registry_date: e.target.value })} /></div>
+      <div className="fld"><label>Registry no.</label><input value={v.registry_no} onChange={e => setV({ ...v, registry_no: e.target.value })} /></div>
       <div className="fld"><label>Price ₹</label><input type="number" disabled={!R.price} value={v.price} onChange={e => setV({ ...v, price: e.target.value })} /></div>
       <div className="fld"><label>Discount ₹</label><input type="number" disabled={!R.price} value={v.discount} onChange={e => setV({ ...v, discount: e.target.value })} /></div>
       <div className="fld"><label>Agreement value ₹ (registered)</label><input type="number" disabled={!R.price} value={v.agreement_value} onChange={e => setV({ ...v, agreement_value: e.target.value })} placeholder={String(net)} /></div>

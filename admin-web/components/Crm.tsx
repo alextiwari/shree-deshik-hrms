@@ -16,6 +16,7 @@ import { LoginShare, PartnerDetail, PostSales, StagesAndUpdates } from '@/compon
 import { CallBtns, WaSend } from '@/components/CallBtns';
 import { ProjectLocation } from '@/components/ProjectLocation';
 import { BookingEditor, fromPlan, PaymentsEditor, StagesEditor, toApi, type Pay, type Stage } from '@/components/BookingEdit';
+import { AddCheque, ChequeList, PayDetails, useAccounts } from '@/components/Payments';
 
 /* ============================================================ helpers */
 export const ST_LABEL: Record<string, string> = { new: 'New', very_interested: 'Very interested', warm: 'Warm', cold: 'Cold', in_followup: 'In follow-up', ready_to_visit: 'Ready to visit', visit_done: 'Visit done', negotiation: 'Negotiation', booked: 'Booked', lost: 'Lost',
@@ -254,11 +255,14 @@ export function CostSheet({ b, onChanged }: { b: any; onChanged?: () => void }) 
 }
 
 export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged?: () => void }) {
-  const B = useLoad<any>(`/crm/bookings/${id}`); const meta = useMeta(); const toast = useToast(); const [r, setR] = useState<any>(null); const [edit, setEdit] = useState(false); const [err, setErr] = useState<any>(null); const b = B.data; const m = meta.data;
+  const B = useLoad<any>(`/crm/bookings/${id}`); const meta = useMeta(); const toast = useToast(); const [r, setR] = useState<any>(null); const [edit, setEdit] = useState(false); const accs = useAccounts(); const [chq, setChq] = useState(false); const [mv, setMv] = useState<any>(null); const [err, setErr] = useState<any>(null); const b = B.data; const m = meta.data;
   if (!b) return <Modal title="Booking" onClose={onClose}><div className="empty">Loading…</div></Modal>;
   const bal = b.net - (b.received ?? 0); const ph = !!b.payments_hidden;
   return <Modal size="lg" title={`Booking #${b.id} – ${b.buyer_name}`} onClose={onClose}>
-    {b.status === 'active' && m?.me.bookings && <div className="row mb" style={{ justifyContent: 'flex-end' }}><button className="btn primary" onClick={() => setEdit(true)}><I.PencilLine size={15} />Edit booking (plan, payments, price, unit)</button></div>}
+    <div className="row mb" style={{ justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}>
+      <a className="btn" href={`/crm/client/?phone=${encodeURIComponent(b.phone)}`}><I.Contact size={15} />Client page</a>
+      <a className="btn" href={`/crm/soa/?id=${b.id}`} target="_blank" rel="noreferrer"><I.FileText size={15} />Statement of account</a>
+      {b.status === 'active' && m?.me.bookings && <button className="btn primary" onClick={() => setEdit(true)}><I.PencilLine size={15} />Edit booking (plan, payments, price, unit)</button>}</div>
     {edit && <BookingEditor id={id} onClose={() => setEdit(false)} onChanged={() => { B.reload(); onChanged?.(); }} />}
     <div className="grid g3 mb"><Stat icon={<I.IndianRupee size={18} />} label="Net price" value={cr(b.net)} /><Stat icon={<I.Wallet size={18} />} label="Received" value={cr(b.received)} color="var(--c-success)" /><Stat icon={<I.Hourglass size={18} />} label="Balance" value={cr(bal)} color={bal > 0 ? 'var(--c-warning)' : 'var(--c-success)'} /></div>
     <div className="progress mb"><div style={{ width: `${Math.min(100, b.received / b.net * 100)}%`, background: 'var(--c-success)' }} /></div>
@@ -266,11 +270,20 @@ export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: 
     <div className="kv"><span className="muted">Home loan</span><span className="row">{b.loan_bank ? <>{b.loan_bank} · {cr(b.loan_amount)}<select value={b.loan_status ?? 'docs_pending'} onChange={async e => { await patch(`/crm/bookings/${id}`, { loan_status: e.target.value }); B.reload(); }}>{['docs_pending', 'in_process', 'sanctioned', 'disbursed'].map(x => <option key={x} value={x}>{x.replace('_', ' ')}</option>)}</select></> : 'Self funded'}</span></div>
     {!ph && <CostSheet b={b} onChanged={() => B.reload()} />}
     <h3>Receipts</h3><ErrorBox e={err} />
-    {ph && <div className="note">Payment details are hidden for your login.</div>}{(b.receipts ?? []).map((x: any) => <div key={x.id} className="kv"><span>{x.receipt_no} · {fmtDate(x.paid_on)} · {x.mode}{x.reference ? ' · ' + x.reference : ''} <a className="small" href={`/crm/letter/?kind=receipt&id=${id}&receipt=${x.id}`} target="_blank" rel="noreferrer">receipt PDF</a></span><b>{inr(x.amount)}</b></div>)}{!b.receipts.length && <div className="muted">No payment yet</div>}
+    {ph && <div className="note">Payment details are hidden for your login.</div>}{(b.receipts ?? []).map((x: any) => <div key={x.id} className="kv"><span>{x.receipt_no} · {fmtDate(x.paid_on)} · {x.mode}{x.instrument_no ? ' · ' + x.instrument_no : x.reference ? ' · ' + x.reference : ''}{x.payer_bank ? ` · ${x.payer_bank}${x.payer_acc_last4 ? ' ··' + x.payer_acc_last4 : ''}` : ''}{x.payer_name ? ` · by ${x.payer_name}` : ''}{!x.verified_at && <span className="badge b-amber" style={{ marginLeft: 4 }}>being checked</span>} <a className="small" href={`/crm/letter/?kind=receipt&id=${id}&receipt=${x.id}`} target="_blank" rel="noreferrer">receipt PDF</a></span><b>{inr(x.amount)}</b></div>)}{!b.receipts.length && <div className="muted">No payment yet</div>}
     {m?.me.receipts && b.status === 'active' && (r ? <div className="card card-in mt"><div className="form"><Fld label="Date" req><input type="date" value={r.paid_on} onChange={e => setR({ ...r, paid_on: e.target.value })} /></Fld><Fld label="Amount (₹)" req><input type="number" value={r.amount} onChange={e => setR({ ...r, amount: e.target.value })} /></Fld>
       <Fld label="Mode" req><select value={r.mode} onChange={e => setR({ ...r, mode: e.target.value })}>{m.pay_modes.map((x: string) => <option key={x}>{x}</option>)}</select></Fld><Fld label="UTR / cheque no."><input value={r.reference ?? ''} onChange={e => setR({ ...r, reference: e.target.value })} /></Fld></div>
+      <PayDetails v={r} set={ch => setR({ ...r, ...ch })} mode={r.mode} accounts={accs.data ?? []} />
       <div className="row mt"><button className="btn primary" onClick={async () => { try { await post(`/crm/bookings/${id}/receipts`, { ...r, amount: Number(r.amount) }); toast('Payment recorded'); setR(null); setErr(null); B.reload(); onChanged?.(); } catch (e) { setErr(e); } }}>Save receipt</button><button className="btn" onClick={() => setR(null)}>Cancel</button></div></div>
       : <button className="btn primary mt" onClick={() => setR({ paid_on: new Date().toISOString().slice(0, 10), amount: bal > 0 ? bal : '', mode: 'RTGS' })}><I.Plus size={14} />Record payment</button>)}
+    {!ph && <><h3 className="row">Cheques & attempts {b.status === 'active' && (m?.me.receipts || m?.me.bookings) && <button className="btn sm right" onClick={() => setChq(true)}><I.Plus size={13} />Cheque / DD / failed attempt</button>}</h3>
+      <ChequeList bookingId={id} canAct={!!m?.me.receipts} onChanged={() => { B.reload(); onChanged?.(); }} /></>}
+    {chq && <AddCheque bookingId={id} onClose={() => setChq(false)} onDone={() => { setChq(false); toast('Saved in the cheque register'); B.reload(); }} />}
+    {b.status === 'cancelled' && m?.me.receipts && <div className="card card-in mt"><div className="card-b"><b>Use this money for a new booking</b><p className="small muted" style={{ margin: '4px 0 8px' }}>Instead of a refund, move what the client paid here to his new booking. Both bookings keep a history line.</p>
+      {mv ? <div className="form"><Fld label="New booking no. (#)"><input type="number" value={mv.to_booking_id} onChange={e => setMv({ ...mv, to_booking_id: e.target.value })} /></Fld><Fld label="Amount ₹"><input type="number" value={mv.amount} onChange={e => setMv({ ...mv, amount: e.target.value })} /></Fld>
+        <div className="fld full"><label>Reason *</label><input value={mv.reason} onChange={e => setMv({ ...mv, reason: e.target.value })} /></div><label className="fld full row" style={{ gap: 6 }}><input type="checkbox" checked={!!mv.other_person_ok} onChange={e => setMv({ ...mv, other_person_ok: e.target.checked })} style={{ width: 'auto' }} />The new booking is in another person's name (family member)</label>
+        <div className="row"><button className="btn primary" onClick={async () => { try { await api(`/crm/bookings/${id}/transfer-money`, { method: 'POST', body: { ...mv, to_booking_id: Number(mv.to_booking_id), amount: Number(mv.amount) } }); toast('Money moved to the new booking'); setMv(null); B.reload(); onChanged?.(); } catch (e) { setErr(e); } }}>Move money</button><button className="btn" onClick={() => setMv(null)}>Cancel</button></div></div>
+        : <button className="btn" onClick={() => setMv({ to_booking_id: '', amount: b.received, reason: '' })}><I.ArrowLeftRight size={14} />Move money to another booking</button>}</div></div>}
     {b.status === 'cancelled' && m?.me.receipts && <Refunds id={id} received={b.received} />}
     <PostSales booking={b} onChanged={B.reload} />
     <CustomerEdit id={id} onSaved={() => { B.reload(); onChanged?.(); }} />

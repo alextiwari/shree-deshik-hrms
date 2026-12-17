@@ -3635,7 +3635,17 @@
 "Save format": "फ़ॉर्मेट सेव करें",
 "JV report Excel": "JV रिपोर्ट Excel",
 "JV report PDF": "JV रिपोर्ट PDF",
-"Availability & clients": "उपलब्धता और ग्राहक"
+"Availability & clients": "उपलब्धता और ग्राहक",
+"Payments & cheques": "पेमेंट और चेक",
+"Client page": "ग्राहक पेज",
+"Statement of account": "खाते का स्टेटमेंट",
+"Cheques in hand": "हाथ में चेक",
+"Post-dated": "आगे की तारीख वाले",
+"Bounced & failed": "बाउंस और फेल",
+"Cleared": "क्लियर",
+"Receipts to verify": "जाँचने वाली रसीदें",
+"Bank statement": "बैंक स्टेटमेंट",
+"Company accounts": "कंपनी खाते"
 },
 "hi_en": {
 "आज (Owner)": "Today (Owner)",
@@ -4258,7 +4268,17 @@
 "फ़ॉर्मेट सेव करें": "Save format",
 "JV रिपोर्ट Excel": "JV report Excel",
 "JV रिपोर्ट PDF": "JV report PDF",
-"उपलब्धता और ग्राहक": "Availability & clients"
+"उपलब्धता और ग्राहक": "Availability & clients",
+"पेमेंट और चेक": "Payments & cheques",
+"ग्राहक पेज": "Client page",
+"खाते का स्टेटमेंट": "Statement of account",
+"हाथ में चेक": "Cheques in hand",
+"आगे की तारीख वाले": "Post-dated",
+"बाउंस और फेल": "Bounced & failed",
+"क्लियर": "Cleared",
+"जाँचने वाली रसीदें": "Receipts to verify",
+"बैंक स्टेटमेंट": "Bank statement",
+"कंपनी खाते": "Company accounts"
 },
 "hi_fix": {
 "आज (Owner)": "आज (मालिक)",

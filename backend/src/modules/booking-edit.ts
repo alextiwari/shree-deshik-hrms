@@ -13,7 +13,8 @@ import { unitHist } from './inventory';
  * own payment plan (any stages, % or ₹, due on booking / after N days / on a date / on a construction stage), agreement value,
  * payments already received, buyer & deal details, price / discount, change of unit, receipts (correct or remove).
  */
-export const PAY_MODES = ['RTGS', 'NEFT', 'UPI', 'Cheque', 'Cash', 'Home loan', 'DD'] as const;
+import { PAY_MODES, cleanPayDetails, insertReceipt, cashCheck } from './payments';
+export { PAY_MODES };
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const p10 = (p: any) => String(p ?? '').replace(/\D/g, '').slice(-10);
 const ymd = (d: any) => (d instanceof Date ? d.toISOString() : String(d ?? '')).slice(0, 10);
@@ -67,12 +68,12 @@ async function rescale(c: Q, bookingId: number, oldNet: number, net: number) {
 async function chosenOptional(c: Q, bookingId: number, projectId: number) {
   return (await c.query(`SELECT pc.id FROM crm_project_charges pc JOIN crm_booking_charges bc ON lower(bc.name)=lower(pc.name) AND bc.booking_id=$1 WHERE pc.project_id=$2 AND pc.optional`, [bookingId, projectId])).rows.map((r: any) => r.id);
 }
-export async function addReceiptRow(c: Q, bookingId: number, d: { paid_on: string; amount: number; mode: string; reference?: string | null; note?: string | null }, userId: number) {
-  const r = (await c.query(`INSERT INTO crm_receipts(booking_id, paid_on, amount, mode, reference, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`, [bookingId, d.paid_on, d.amount, d.mode, d.reference ?? null, d.note ?? null, userId])).rows[0];
-  return (await c.query(`UPDATE crm_receipts SET receipt_no='SDI-R-' || lpad(id::text, 5, '0') WHERE id=$1 RETURNING *`, [r.id])).rows[0];
+export async function addReceiptRow(c: Q, bookingId: number, d: any, u: AuthUser | number) {
+  const user = typeof u === 'number' ? ({ userId: u, permissions: [] } as any) : u;
+  return insertReceipt(c, bookingId, d, user);
 }
 /** Payments received before the booking was entered (several at once). */
-export function cleanPayments(raw: any, bookedOn: string | null): { paid_on: string; amount: number; mode: string; reference: string | null; note: string | null }[] {
+export function cleanPayments(raw: any, bookedOn: string | null): any[] {
   if (raw == null) return []; if (!Array.isArray(raw)) throw new BadRequestException('Payments must be a list'); if (raw.length > 100) throw new BadRequestException('Too many payments');
   const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
   return raw.filter((x: any) => x && (x.amount !== '' && x.amount != null)).map((x: any, i: number) => {
@@ -80,7 +81,7 @@ export function cleanPayments(raw: any, bookedOn: string | null): { paid_on: str
     const paid_on = String(x.paid_on ?? bookedOn ?? today).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(paid_on)) throw new BadRequestException(`Payment ${i + 1}: wrong date`);
     if (paid_on > today) throw new BadRequestException(`Payment ${i + 1}: date is in the future`);
     const mode = String(x.mode ?? 'RTGS'); if (!(PAY_MODES as readonly string[]).includes(mode)) throw new BadRequestException(`Payment ${i + 1}: choose the payment mode`);
-    return { paid_on, amount: r2(amount), mode, reference: x.reference ? String(x.reference).slice(0, 80) : null, note: x.note ? String(x.note).slice(0, 300) : null };
+    return { paid_on, amount: r2(amount), mode, reference: x.reference ? String(x.reference).slice(0, 80) : null, note: x.note ? String(x.note).slice(0, 300) : null, ...cleanPayDetails(x) };
   });
 }
 
@@ -112,7 +113,7 @@ export class BookingEditController {
   /** Buyer and deal details. A new price / discount keeps each instalment's share and works the charges out again. */
   @Perm('crm.bookings', 'crm.receipts') @Put('crm/bookings/:id/details') async details(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
     const d = pick(b, { buyer_name: 'string', phone: 'string', email: 'email', buyer_address: 'text', booked_on: 'date', price: { type: 'money', min: 1 }, discount: { type: 'money', min: 0 }, agreement_value: { type: 'money', min: 0 },
-      partner_id: 'int', owner_user_id: 'int', loan_bank: 'string', loan_amount: { type: 'money', min: 0 }, loan_status: { type: 'string', enum: ['docs_pending', 'in_process', 'sanctioned', 'disbursed'] }, note: 'text', plan: 'string' }, true);
+      partner_id: 'int', owner_user_id: 'int', loan_bank: 'string', loan_amount: { type: 'money', min: 0 }, loan_status: { type: 'string', enum: ['docs_pending', 'in_process', 'sanctioned', 'disbursed'] }, note: 'text', plan: 'string', agreement_date: 'date', registry_date: 'date', registry_no: 'string' }, true);
     const reason = this.reason(b); const f = fieldRights(u);
     const out = await this.db.tx(async c => {
       const bk = await this.load(c, idParam(id), u, true); if (bk.status !== 'active') throw new ConflictException('This booking is cancelled');
@@ -124,7 +125,7 @@ export class BookingEditController {
       if ('partner_id' in d && d.partner_id && !(await c.query('SELECT 1 FROM crm_partners WHERE id=$1', [d.partner_id])).rowCount) throw new BadRequestException('Channel partner not found');
       if ('owner_user_id' in d && d.owner_user_id && !(await c.query('SELECT 1 FROM users WHERE id=$1 AND is_active', [d.owner_user_id])).rowCount) throw new BadRequestException('Sales person not found');
       const price = d.price ?? bk.price, disc = d.discount ?? bk.discount; if (disc >= price) throw new BadRequestException('Discount must be less than the price');
-      const keys = Object.keys(d).filter(k => String(d[k] ?? '') !== String(bk[k] ?? '') && !(k === 'booked_on' && ymd(d[k]) === ymd(bk[k]))); if (!keys.length) return { changed: [] };
+      const keys = Object.keys(d).filter(k => String(d[k] ?? '') !== String(bk[k] ?? '') && !(['booked_on', 'agreement_date', 'registry_date'].includes(k) && ymd(d[k]) === ymd(bk[k]))); if (!keys.length) return { changed: [] };
       await c.query(`UPDATE crm_bookings SET ${keys.map((k, i) => `"${k}"=$${i + 2}`).join(',')} WHERE id=$1`, [bk.id, ...keys.map(k => d[k])]);
       const net = r2(price - disc);
       if (net !== bk.net) { await rescale(c, bk.id, bk.net, net); await applyCharges(c, bk.id, await chosenOptional(c, bk.id, bk.project_id)); }
@@ -161,7 +162,7 @@ export class BookingEditController {
     const out = await this.db.tx(async c => {
       const bk = await this.load(c, idParam(id), u, true); if (bk.status !== 'active') throw new ConflictException('This booking is cancelled');
       const list = cleanPayments(b?.payments, ymd(bk.booked_on)); if (!list.length) throw new BadRequestException('Enter at least one payment');
-      const rows = []; for (const p of list) rows.push(await addReceiptRow(c, bk.id, p, u.userId));
+      const rows = []; for (const p of list) rows.push(await addReceiptRow(c, bk.id, p, u));
       await this.hist(c, bk.id, 'receipts_added', `${rows.length} payment(s) entered – ₹${r2(list.reduce((a, x) => a + x.amount, 0)).toLocaleString('en-IN')}`, null, { receipts: rows.map(r => ({ no: r.receipt_no, amount: Number(r.amount), paid_on: ymd(r.paid_on) })) }, b?.reason ? String(b.reason).slice(0, 300) : null, u);
       return rows;
     });
@@ -170,11 +171,12 @@ export class BookingEditController {
 
   /** Correct a receipt (wrong amount, date, mode or cheque no.). */
   @Perm('crm.receipts') @Put('crm/receipts/:rid') async editReceipt(@Param('rid') rid: string, @Body() b: any, @User() u: AuthUser) {
-    const d = pick(b, { paid_on: 'date', amount: { type: 'money', min: 1 }, mode: { type: 'string', enum: PAY_MODES as any }, reference: 'string', note: 'text' }, true); const reason = this.reason(b);
+    const d = { ...pick(b, { paid_on: 'date', amount: { type: 'money', min: 1 }, mode: { type: 'string', enum: PAY_MODES as any }, reference: 'string', note: 'text' }, true), ...cleanPayDetails(b) }; const reason = this.reason(b);
     const out = await this.db.tx(async c => {
       const r = (await c.query('SELECT r.*, r.amount::float FROM crm_receipts r WHERE r.id=$1 FOR UPDATE', [idParam(rid)])).rows[0]; if (!r) throw new NotFoundException('Receipt not found');
       await this.load(c, r.booking_id, u);
-      const keys = Object.keys(d).filter(k => String(d[k] ?? '') !== String(k === 'paid_on' ? ymd(r[k]) : r[k] ?? '')); if (!keys.length) return r;
+      const keys = Object.keys(d).filter(k => String(d[k] ?? '') !== String(['paid_on', 'instrument_date'].includes(k) ? ymd(r[k]) : r[k] ?? '')); if (!keys.length) return r;
+      if ((d.mode ?? r.mode) === 'Cash') await cashCheck(c, r.booking_id, ymd(d.paid_on ?? r.paid_on), Number(d.amount ?? r.amount), r.id);
       const x = (await c.query(`UPDATE crm_receipts SET ${keys.map((k, i) => `"${k}"=$${i + 2}`).join(',')}, edited_at=now(), edited_by=$${keys.length + 2} WHERE id=$1 RETURNING *`, [r.id, ...keys.map(k => d[k]), u.userId])).rows[0];
       await this.hist(c, r.booking_id, 'receipt_edit', `Receipt ${r.receipt_no} corrected (${keys.join(', ')})`, Object.fromEntries(keys.map(k => [k, k === 'paid_on' ? ymd(r[k]) : r[k]])), Object.fromEntries(keys.map(k => [k, d[k]])), reason, u);
       return x;

@@ -29,7 +29,7 @@ export const VISIT_STATUSES = ['scheduled', 'done_good', 'warm', 'cold', 'not_in
 export const SOURCES = ['Facebook', 'Instagram', 'WhatsApp', 'Website', 'Google Ads', '99acres', 'MagicBricks', 'Housing.com', 'NoBroker', 'Square Yards', 'PropTiger', 'JustDial', 'Google My Business', 'YouTube', 'LinkedIn', 'Property expo', 'Newspaper', 'SMS', 'Email', 'Reference', 'Walk-in', 'Telecalling', 'Channel partner', 'Hoarding', 'Other'];
 const CALL_OUTCOMES = ['connected', 'interested', 'callback', 'not_reachable', 'not_interested', 'wrong_number'] as const;
 const UNIT_STATUSES = ['available', 'hold', 'booked', 'sold', 'blocked'] as const;
-const PAY_MODES = ['RTGS', 'NEFT', 'UPI', 'Cheque', 'Cash', 'Home loan', 'DD'] as const;
+import { PAY_MODES, PAYER_TYPES, cleanPayDetails, insertReceipt } from './payments';
 const PTYPES = ['plot', 'row_house', 'apartment', 'farm_land', 'commercial', 'mixed', 'industrial'] as const;
 const SKEY = 'crm_sources';
 
@@ -198,7 +198,7 @@ export class CrmController {
   // ---------------------------------------------------------------- meta & dashboard
   @Perm('crm.leads.own', 'crm.leads.all', 'crm.inventory', 'crm.bookings') @Get('crm/meta') async meta(@User() u: AuthUser) {
     const projects = await this.db.q(`SELECT id, name, code, crm_type, location, latitude, longitude, for_sale, progress_pct FROM projects WHERE status <> 'completed' OR for_sale ORDER BY for_sale DESC, name`);
-    return { sources: await this.core.sourceNames(), statuses: LEAD_STATUSES, visit_statuses: VISIT_STATUSES, call_outcomes: CALL_OUTCOMES, pay_modes: PAY_MODES, project_types: PTYPES, projects,
+    return { sources: await this.core.sourceNames(), statuses: LEAD_STATUSES, visit_statuses: VISIT_STATUSES, call_outcomes: CALL_OUTCOMES, pay_modes: PAY_MODES, payer_types: PAYER_TYPES, project_types: PTYPES, projects,
       staff: (await this.core.sellers()).map(s => ({ id: s.id, name: s.name })), partners: await this.db.q('SELECT id, name, commission_pct FROM crm_partners WHERE is_active ORDER BY name'),
       masters: (await this.db.q(`SELECT kind, array_agg(name ORDER BY sort, lower(name)) names FROM crm_masters WHERE is_active GROUP BY kind`)).reduce((a: any, r: any) => ({ ...a, [r.kind]: r.names }), {}),
       me: { user_id: u.userId, all: this.all(u), telecall: can(u, 'crm.telecall'), manage_inventory: can(u, 'crm.inventory.manage'), bookings: can(u, 'crm.bookings'), receipts: can(u, 'crm.receipts') } };
@@ -612,7 +612,7 @@ export class CrmController {
   @Perm('crm.bookings') @Post('crm/bookings') async book(@Body() b: any, @User() u: AuthUser) {
     const d = pick(b, { unit_id: { type: 'int', required: true }, lead_id: 'int', buyer_name: { type: 'string', required: true }, phone: { type: 'string', required: true }, email: 'email', price: { type: 'money', min: 1 }, discount: { type: 'money', min: 0 },
       booked_on: 'date', plan: 'string', partner_id: 'int', loan_bank: 'string', loan_amount: { type: 'money', min: 0 },
-      booking_amount: { type: 'money', min: 0 }, mode: { type: 'string', enum: PAY_MODES }, reference: 'string', note: 'text', plan_id: 'int', create_login: 'bool', agreement_value: { type: 'money', min: 0 }, buyer_address: 'text' });
+      booking_amount: { type: 'money', min: 0 }, mode: { type: 'string', enum: PAY_MODES as any }, reference: 'string', note: 'text', plan_id: 'int', create_login: 'bool', agreement_value: { type: 'money', min: 0 }, buyer_address: 'text' });
     if (d.agreement_value != null && !fieldRights(u).price && !can(u, 'crm.receipts')) throw new ForbiddenException('You cannot set the agreement value');
     if (phone10(d.phone).length !== 10) throw new BadRequestException('Mobile number must have 10 digits');
     if (d.lead_id) await this.lead(u, d.lead_id);
@@ -649,10 +649,7 @@ export class CrmController {
     await this.notify.send(await this.core.managers(), 'New booking 🎉', `${d.buyer_name} booked ${p?.name ?? ''} – by ${u.email}`, 'crm', { type: 'crm_booking', id: r.id });
     await this.audit.log(u, 'crm.booking.create', 'crm_booking', r.id, { unit_id: d.unit_id }); return r;
   }
-  private async addReceipt(c: Q, bookingId: number, d: any, u: AuthUser) {
-    const r = (await c.query(`INSERT INTO crm_receipts(booking_id, paid_on, amount, mode, reference, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`, [bookingId, d.paid_on, d.amount, d.mode, d.reference ?? null, d.note ?? null, u.userId])).rows[0];
-    return (await c.query(`UPDATE crm_receipts SET receipt_no='SDI-R-' || lpad(id::text, 5, '0') WHERE id=$1 RETURNING *`, [r.id])).rows[0];
-  }
+  private async addReceipt(c: Q, bookingId: number, d: any, u: AuthUser) { return insertReceipt(c, bookingId, d, u); }
   @Perm('crm.bookings', 'crm.receipts') @Get('crm/bookings/:id') async booking(@Param('id') id: string, @User() u: AuthUser) {
     const p: any[] = [idParam(id)]; const sc = this.bookingScope(u, p);
     const b = await this.db.one(`SELECT b.*, b.price::float, b.discount::float, (b.price-b.discount)::float net, b.loan_amount::float, x.label unit, x.config, x.area_sqft::float, x.facing, p.id project_id, p.name project, p.location, p.rera_no rera, p.progress_pct, ${NAME_SQL('o')} owner_name, cp.name partner, cp.commission_pct::float
@@ -663,7 +660,7 @@ export class CrmController {
   }
   @Perm('crm.receipts') @Post('crm/bookings/:id/receipts') async receipt(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
     const bk = await this.db.one(`SELECT * FROM crm_bookings WHERE id=$1 AND status='active'`, [idParam(id)]); if (!bk) throw new NotFoundException('Active booking not found');
-    const d = pick(b, { paid_on: { type: 'date', required: true }, amount: { type: 'money', required: true, min: 1 }, mode: { type: 'string', required: true, enum: PAY_MODES }, reference: 'string', note: 'text' });
+    const d = { ...pick(b, { paid_on: { type: 'date', required: true }, amount: { type: 'money', required: true, min: 1 }, mode: { type: 'string', required: true, enum: PAY_MODES as any }, reference: 'string', note: 'text' }), ...cleanPayDetails(b) };
     const r = await this.db.tx(c => this.addReceipt(c, bk.id, d, u));
     if (bk.owner_user_id) await this.notify.send([bk.owner_user_id], 'Payment received', `${bk.buyer_name}: ₹${Number(d.amount).toLocaleString('en-IN')} (${d.mode})`, 'crm', { type: 'crm_booking', id: bk.id });
     const buyers = await this.db.q(`SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.login_phone=$1 AND r.key='customer' AND u.is_active`, [bk.phone]);

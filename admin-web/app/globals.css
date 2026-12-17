@@ -810,3 +810,18 @@ button.own-badge { cursor: pointer; padding: 7px 12px; font-size: 13px; } button
 @media (max-width: 1280px) { .inv-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .inv-ov { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .inv-ov-table { grid-column: 1 / -1; order: -1; } }
 @media (max-width: 860px) { .inv-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .inv-kpi.dark { grid-column: 1 / -1; } .inv-ov { grid-template-columns: 1fr; } .inv-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } .inv-projects { grid-auto-columns: minmax(200px, 78%); } .inv-search { max-width: none; } }
 @media print { .inv .pagehead .actions, .inv-drawer-bg { display: none; } }
+/* payment details, client page */
+.linkbtn { border: 0; background: none; color: var(--c-primary); cursor: pointer; padding: 4px 0; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+.pay-det { margin-top: 4px; }
+.pay-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; padding: 10px; margin: 6px 0; border: 1px dashed var(--c-border); border-radius: 10px; background: var(--c-surface-alt); }
+.pay-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--c-text-muted); font-weight: 600; }
+.pay-grid input, .pay-grid select { padding: 6px 8px; font-size: 13px; }
+.cl-bk.off { opacity: .65; }
+.cl-steps { display: flex; gap: 0; margin-top: 12px; }
+.cl-steps span { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 12px; color: var(--c-text-muted); position: relative; }
+.cl-steps span i { width: 14px; height: 14px; border-radius: 50%; background: var(--c-surface-alt); border: 2px solid var(--c-border); z-index: 1; }
+.cl-steps span::before { content: ''; position: absolute; top: 7px; left: -50%; width: 100%; height: 2px; background: var(--c-border); }
+.cl-steps span:first-child::before { display: none; }
+.cl-steps span.on { color: var(--c-text); font-weight: 700; } .cl-steps span.on i { background: var(--c-success); border-color: var(--c-success); }
+.cl-steps span.on::before { background: var(--c-success); }
+.cl-steps em { font-style: normal; font-weight: 500; font-size: 11px; color: var(--c-text-muted); }

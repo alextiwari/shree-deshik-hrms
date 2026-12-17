@@ -3956,5 +3956,15 @@
 "Save format": "ફોર્મેટ સેવ કરો",
 "JV report Excel": "JV રિપોર્ટ Excel",
 "JV report PDF": "JV રિપોર્ટ PDF",
-"Availability & clients": "ઉપલબ્ધતા અને ગ્રાહકો"
+"Availability & clients": "ઉપલબ્ધતા અને ગ્રાહકો",
+"Payments & cheques": "પેમેન્ટ અને ચેક",
+"Client page": "ગ્રાહક પેજ",
+"Statement of account": "ખાતાનું સ્ટેટમેન્ટ",
+"Cheques in hand": "હાથમાં ચેક",
+"Post-dated": "આગળની તારીખવાળા",
+"Bounced & failed": "બાઉન્સ અને ફેલ",
+"Cleared": "ક્લિયર",
+"Receipts to verify": "તપાસવાની રસીદો",
+"Bank statement": "બેંક સ્ટેટમેન્ટ",
+"Company accounts": "કંપની ખાતાં"
 }

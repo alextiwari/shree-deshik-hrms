@@ -29,6 +29,8 @@ export const SALES_MODULES: SalesModule[] = [
     { href: '/crm/reports/', label: 'Sales reports', perm: [...LEADS, 'crm.bookings', 'crm.receipts', 'crm.inventory'], icon: I.BarChart3 },
     { href: '/crm/shares/', label: 'WhatsApp share report', perm: ['crm.leads.all'], icon: I.Share2 }] },
   { key: 'postsales', label: 'Post-sales', icon: I.HandCoins, links: [
+    { href: '/crm/cheques/', label: 'Payments & cheques', perm: ['crm.receipts', 'crm.bookings'], icon: I.Landmark },
+    { href: '/crm/client/', label: 'Client page', perm: ['crm.bookings', 'crm.receipts', 'crm.leads.all'], icon: I.Contact },
     { href: '/crm/collections/', label: 'Collections', perm: ['crm.bookings', 'crm.receipts'], icon: I.IndianRupee },
     { href: '/crm/dues/', label: 'Dues & demands', perm: ['crm.receipts', 'crm.leads.all'], icon: I.CalendarClock },
     { href: '/crm/reports/?r=collection', label: 'Collection list', perm: ['crm.receipts', 'crm.leads.all'], icon: I.ListChecks },

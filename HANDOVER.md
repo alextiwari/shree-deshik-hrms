@@ -439,3 +439,17 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - PR #43 (Inventory screen) was not merged (old base, conflicts, duplicated the Projects menu). Its screen `components/InventoryHub.tsx` now lives inside the Command Center tab "Availability & clients" (`fixedPid`) and on /projects-hub/ below the project cards (`embed`, all projects): KPIs, availability donut, project-wise table, unit list, layout view, bookings & clients grouped per project, unit side drawer. CSS block "Inventory Management (project-wise)" in globals.css.
 - Bug fix from #43: putting an available unit on hold now saves hold_until / hold_by (the old CASE read the old status); inventory list returns hold_by_name. Checked in tests/e2e/crm.test.mjs.
 - PR #32 (CI hardening): main already had read-only permissions, write only for release, tests gate release, screenshots as artifact. Added: no signing key on pull_request runs. Versions stay 1.2.x; flutter analyze stays non-fatal for warnings.
+
+## v1.2.8 – Update A (mobile Sales design, role screens, inventory) and v1.2.9 – Update D (payments)
+- Version: only pushes to `main` make a build number (build.yml). PRs and other branches use `pr-check.yml` (own numbering). 118 = 1.2.8.
+- A: mobile Sales CRM in SDI logo orange (#E97039) on white cards; every Sales tab / More tile is shown only with its right and respects the website Customize-menu (hidden hrefs); admin "View as a role" (RolePreview in common.dart, orange banner to go back); floor-wise inventory with full cost per unit and "share available units".
+- D (migration 056, `backend/src/modules/payments.ts`, `admin-web/components/Payments.tsx`):
+  - Full payment details on every receipt: paid by, payer name, payer bank/branch, a/c LAST 4 digits only, cheque/DD no. & date, into which company account, for which instalment, proof file (`POST /crm/payment-proof`).
+  - Receipts entered by people without `crm.receipts` wait for Accounts ("Receipts to verify"). Cash ≥ ₹2 lakh per person per day is refused (s.269ST).
+  - Cheque register `/crm/cheques/`: post-dated → in hand → deposited → cleared (makes the receipt) / bounced (optional bounce charge added to the schedule) / returned / cancelled; failed UPI/RTGS attempts are logged too.
+  - Bank statement Excel match (UTR / cheque no. + amount; "same amount ±3 days" only if ticked) – dry run first, then confirm.
+  - Company bank accounts (+ UPI ID) – UPI QR on the demand letter and on the statement of account `/crm/soa/?id=`.
+  - Client page `/crm/client/?phone=`: all bookings of one person, milestones, dues, money still held in cancelled bookings.
+  - Cancelled booking → "Move money to another booking" (refund row mode Transfer + receipt mode Transfer).
+  - Booking editor: agreement date, registry date, registry no.
+- Still to do in D: token/EOI, joint owners, document checklist, late-payment interest, TDS 1% (16B), GST split, collection forecast, daily owner WhatsApp report, possession only after dues, cheque photo OCR, mobile payment detail fields.
