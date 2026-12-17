@@ -65,7 +65,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const hiddenMenu = new Set<string>((me as any).menu_hidden ?? []);
   const allowed = (i: Item) => (i.roles ? i.roles.includes(me.role) : !OUTSIDE.includes(me.role)) && (!i.perm || can(...i.perm)) && !hiddenMenu.has(i.href);
   const here = salesPlace(path, search);
-  const isAct1 = (i: Item) => i.sales && path.startsWith('/crm') ? here?.l.href === i.href : i.href === '/' ? path === '/' : path.startsWith(i.href.split('?')[0]) && !ALL_HREFS.some(h => h.length > i.href.length && h.startsWith(i.href) && path.startsWith(h)) && !here;
+  const isAct1 = (i: Item) => i.sales && path.startsWith('/crm') ? here?.l.href === i.href : i.href === '/' ? path === '/' : i.href.includes('?') && !i.sales ? path === i.href.split('?')[0] && search.includes(i.href.split('?')[1]) : path.startsWith(i.href.split('?')[0]) && !ALL_HREFS.some(h => h.length > i.href.length && h.startsWith(i.href) && path.startsWith(h)) && !here;
   // Merged pages: one menu entry (shown where its first allowed page sits), the others become tabs on the page.
   const ALL_ITEMS = NAV.flatMap(([, it]) => it);
   const membersOf = (key: string) => { const m = mergeOf(ALL_ITEMS.find(i => mergeOf(i.href)?.key === key)!.href)!; const seen = new Set<string>(); return m.hrefs.map(h => ALL_ITEMS.find(i => i.href === h && allowed(i))).filter((i): i is Item => !!i && !seen.has(i.href) && !!seen.add(i.href)); };

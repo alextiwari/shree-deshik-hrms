@@ -10,6 +10,8 @@ import { StagesAndUpdates } from './Crm2';
 import { ChargeEditor } from './ChargeEditor';
 import { useApp } from '@/lib/ctx';
 import { PlanOcr, SmartExcelUpload } from './SmartUpload';
+import { CrmInventory } from './Crm';
+import { ProjectsPlan } from './Plan';
 import { InventoryHub } from './InventoryHub';
 
 /* ------------------------------------------------------------------ shared bits */
@@ -82,7 +84,7 @@ function CreateProject({ onClose }: { onClose: () => void }) {
 }
 
 /* ------------------------------------------------------------------ the Command Center */
-const TABS: [string, string, any][] = [['overview', 'Overview', I.LayoutDashboard], ['details', 'Details', I.ClipboardList], ['about', 'About', I.BookOpen], ['by', 'Project by', I.Landmark], ['inventory', 'Inventory', I.Box], ['avail', 'Availability & clients', I.PieChart],
+const TABS: [string, string, any][] = [['overview', 'Overview', I.LayoutDashboard], ['details', 'Details', I.ClipboardList], ['about', 'About', I.BookOpen], ['by', 'Project by', I.Landmark], ['inventory', 'Inventory', I.Box], ['avail', 'Availability & clients', I.PieChart], ['live', 'Live units & booking', I.Grid3x3], ['plan3d', '3D & site plan', I.Rotate3d],
   ['jv', 'JV & ownership', I.Handshake], ['charges', 'Charges', I.IndianRupee], ['plans', 'Payment plans', I.CalendarClock], ['amenities', 'Amenities', I.Trees], ['docs', 'Documents & media', I.FolderOpen],
   ['construction', 'Construction', I.HardHat], ['sales', 'Sales', I.TrendingUp], ['custom', 'Custom sections', I.LayoutTemplate]];
 
@@ -95,7 +97,7 @@ export function ProjectCommandCenter() {
   if (D.error) return <ErrorBox e={D.error} />;
   const d = D.data; if (!d) return <div className="empty">Loading…</div>;
   const p = d.project; const k = d.kpis; const can = d.edit_allowed; const useAppCan = appCan; const st = STATUS[p.status] ?? [p.status, ''];
-  const tabs = TABS.filter(([t]) => (t !== 'jv' || d.jv_allowed) && (t !== 'avail' || useAppCan('crm.inventory', 'crm.inventory.manage')));
+  const tabs = TABS.filter(([t]) => (t !== 'jv' || d.jv_allowed) && (t !== 'avail' || useAppCan('crm.inventory', 'crm.inventory.manage')) && (!['live', 'plan3d'].includes(t) || useAppCan('crm.inventory', 'crm.inventory.manage', 'crm.leads.own', 'crm.leads.all', 'crm.bookings')));
   return <div className="pcc">
     <div className="pcc-crumb small muted"><a href="/projects-hub/">Projects</a> <I.ChevronRight size={12} /> {p.name} <I.ChevronRight size={12} /> <b>{TABS.find(t => t[0] === tab)?.[1]}</b></div>
     <div className="pcc-head card">
@@ -114,6 +116,8 @@ export function ProjectCommandCenter() {
       {tab === 'by' && <ProjectBy d={d} reload={D.reload} go={go} />}
       {tab === 'inventory' && <Inventory d={d} reload={D.reload} />}
       {tab === 'avail' && <InventoryHub fixedPid={p.id} />}
+      {tab === 'live' && <CrmInventory fixedPid={p.id} />}
+      {tab === 'plan3d' && <ProjectsPlan fixedPid={p.id} />}
       {tab === 'jv' && d.jv_allowed && <Jv d={d} reload={D.reload} />}
       {tab === 'charges' && <Charges d={d} />}
       {tab === 'plans' && <Plans d={d} reload={D.reload} />}

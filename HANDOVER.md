@@ -475,3 +475,7 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - **Off-site backup** (agent issue #4): `deployment/offsite-backup.sh` copies the newest dump + files to an encrypted rclone remote (Google Drive); one-time owner setup steps at the top of the file; Backups page shows the last Drive copy.
 - Sales reset knows the new tables (tokens, owners, docs, cheques).
 - Not done on purpose: cheque-photo reading by AI (would send bank details to a free outside AI), OTP confirmation and automatic UPI receipt entry (need a paid SMS / payment gateway the owner chooses).
+
+## v1.2.14 – projects and inventory in one place
+- Menu: one entry "Projects & inventory" (`lib/menu-merge.ts`, key `projects`) for All projects, Projects & units, Inventory overview, Bulk edit units, 3D & site plan, Project charges, Project templates, Projects (sites) and Project register – the pages show as tabs on top. "Create project" stays as its own quick link (active only on `?new=1`).
+- Project page (Command Center) has two more tabs: "Live units & booking" (`CrmInventory fixedPid`) and "3D & site plan" (`ProjectsPlan fixedPid`), so units, hold / book, Excel upload, bulk update and 3D are done without leaving the project.

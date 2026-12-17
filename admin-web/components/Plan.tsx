@@ -70,9 +70,9 @@ function Tower({ units, sel, filter, onPick }: { units: any[]; sel: any; filter:
 }
 
 /* ------------------------------------------------------------------ page */
-export function ProjectsPlan() {
+export function ProjectsPlan({ fixedPid }: { fixedPid?: number } = {}) {
   const toast = useToast(); const meta = useLoad<any>('/crm/meta'); const m = meta.data; const projs = useLoad<any[]>(m?.me?.manage_inventory ? '/crm/all-projects' : '/crm/projects', [m?.me?.manage_inventory]);
-  const [pid, setPid] = useState<number | null>(null); const cur = pid ?? projs.data?.[0]?.id ?? null;
+  const [pid, setPid] = useState<number | null>(fixedPid ?? null); const cur = fixedPid ?? pid ?? projs.data?.[0]?.id ?? null;
   const D = useLoad<any>(cur ? `/crm/projects/${cur}/plan` : null, [cur]); const p = D.data?.project; const units: any[] = D.data?.units ?? []; const plan = p?.site_plan ?? {}; const info = p?.sale_info ?? {};
   const img = useFile(p?.plan_file_id); const logo = useFile(p?.logo_file_id); const cover = useFile(p?.cover_file_id);
   const shaped = units.some(u => Array.isArray(u.shape)); const kind = plan.kind === 'tower' || (!shaped && units.some(u => u.floor != null)) ? 'tower' : shaped ? 'layout' : 'none';
@@ -82,8 +82,8 @@ export function ProjectsPlan() {
   const act = async (b: any, msg: string) => { try { await patch(`/crm/units/${sel.id}`, b); toast(msg); setSel(null); D.reload(); } catch (e: any) { toast(e.message, true); } };
   const pick = (u: any) => setSel(u); const amen = (a: any) => toast(`${a.icon || AM_IC(a.name)} ${a.name}`);
   const s = sel ? units.find(u => u.id === sel.id) ?? sel : null;
-  return <><PageHead title="Projects 3D" sub="Site plan and building view with live status. Tap any unit to see it, hold it or book it.">
-    <select value={cur ?? ''} onChange={e => setPid(Number(e.target.value))}>{(projs.data ?? []).map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+  return <><PageHead title={fixedPid ? '3D & site plan' : 'Projects 3D'} sub="Site plan and building view with live status. Tap any unit to see it, hold it or book it.">
+    {!fixedPid && <select value={cur ?? ''} onChange={e => setPid(Number(e.target.value))}>{(projs.data ?? []).map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
     {m?.me?.manage_inventory && <button className="btn primary" onClick={() => setSetup(true)}><I.FileUp size={15} />Set up from brochure / layout</button>}</PageHead>
     {!p ? <div className="card empty">{projs.data && !projs.data.length ? 'No projects yet.' : 'Loading…'}</div> : <div className="pl-grid">
       <div className="card" style={{ padding: 12 }}>
