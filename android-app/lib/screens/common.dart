@@ -18,6 +18,13 @@ List<String> myHidden = [];
 /// Site work only for people whose (main or extra) role is a site role, e.g. Site Manager / Site Supervisor / Site Engineer.
 bool get isSiteRole => myRoles.any((r) => r.toLowerCase().contains('site'));
 bool canDo(List<String> any) => myPerms.contains('*') || any.any(myPerms.contains);
+/// Admin's "View as a role": the app shows the menus of another role (only menus – the server still answers with the admin's own rights).
+class RolePreview {
+  static final active = ValueNotifier<String?>(null);
+  static List<String> perms = [], _real = [];
+  static void start(String role, List<String> p) { if (active.value == null) _real = List.of(myPerms); perms = p; myPerms = List.of(p); active.value = role; }
+  static void stop() { if (active.value == null) return; myPerms = List.of(_real); active.value = null; }
+}
 String hhmm(dynamic d) => d == null ? '—' : DateFormat('hh:mm a').format(DateTime.parse(d.toString()).toLocal());
 String ymd(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
 String hm(int minutes) => minutes <= 0 ? '0m' : '${minutes ~/ 60}h ${(minutes % 60).toString().padLeft(2, '0')}m';

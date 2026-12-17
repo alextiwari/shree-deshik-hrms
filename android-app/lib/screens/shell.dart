@@ -22,17 +22,19 @@ import '../core/theme.dart';
 
 class Shell extends StatefulWidget { const Shell({super.key}); @override State<Shell> createState() => ShellState(); }
 class ShellState extends State<Shell> with WidgetsBindingObserver {
-  int i = 0; String? sub; List perms = []; String role = ''; bool meReady = false;
+  int i = 0; String? sub; List realPerms = []; String role = ''; bool meReady = false;
+  List get perms => RolePreview.active.value != null ? RolePreview.perms : realPerms;
   bool get showAdmin => perms.contains('*') || ['attendance.read', 'approvals.act', 'materials.read', 'employees.read', 'gps.view', 'visitors.manage', 'meetings.request', 'crm.campaigns'].any(perms.contains);
-  bool get owner => ['founder', 'director'].contains(role);
+  bool get owner => RolePreview.active.value == null && ['founder', 'director'].contains(role);
   /// Sales CRM tab: anyone whose roles (main + extra) give sales / telecalling rights.
-  bool get showCrm => perms.contains('*') || ['crm.leads.own', 'crm.leads.all', 'crm.telecall'].any(perms.contains);
+  bool get showCrm => perms.contains('*') || ['crm.leads.own', 'crm.leads.all', 'crm.telecall', 'crm.bookings', 'crm.receipts', 'crm.inventory'].any(perms.contains);
   Timer? _urgent; void _lang() { if (mounted) setState(() {}); }
-  @override void dispose() { _urgent?.cancel(); L.lang.removeListener(_lang); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
+  void _preview() { if (mounted) setState(() { i = 0; }); }
+  @override void dispose() { _urgent?.cancel(); L.lang.removeListener(_lang); RolePreview.active.removeListener(_preview); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
   @override void didChangeAppLifecycleState(AppLifecycleState st) { if (st == AppLifecycleState.paused) { AppLock.paused(); HelloShree.background(true); } if (st == AppLifecycleState.resumed) HelloShree.background(false);
     if (st == AppLifecycleState.resumed && mounted) { AppLock.resumed(context); Updater.check(context); Urgent.check(context); Celebration.check(context); LeaveNews.check(context); } }
-  @override void initState() { super.initState(); L.lang.addListener(_lang); WidgetsBinding.instance.addObserver(this); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) Future.delayed(const Duration(seconds: 2), () { if (mounted) { Updater.check(context); Urgent.check(context); LeaveNews.check(context); Celebration.check(context); } }); }); _urgent = Timer.periodic(const Duration(minutes: 1), (_) { if (mounted) { Urgent.check(context); LeaveNews.check(context); } });
-    Api.I.get('/auth/me').then((m) { if (mounted) setState(() { perms = List.from(m['permissions'] ?? []); myPerms = List<String>.from(perms.map((x) => '$x')); role = '${m['role'] ?? ''}'; myRoles = ['${m['role'] ?? ''}', ...List.from(m['extra_roles'] ?? []).map((x) => '$x')]; myHidden = List<String>.from((m['menu_hidden'] ?? []).map((x) => '$x')); meReady = true; }); }).catchError((_) { if (mounted) setState(() => meReady = true); }); }
+  @override void initState() { super.initState(); L.lang.addListener(_lang); RolePreview.active.addListener(_preview); WidgetsBinding.instance.addObserver(this); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) Future.delayed(const Duration(seconds: 2), () { if (mounted) { Updater.check(context); Urgent.check(context); LeaveNews.check(context); Celebration.check(context); } }); }); _urgent = Timer.periodic(const Duration(minutes: 1), (_) { if (mounted) { Urgent.check(context); LeaveNews.check(context); } });
+    Api.I.get('/auth/me').then((m) { if (mounted) setState(() { realPerms = List.from(m['permissions'] ?? []); myPerms = List<String>.from(realPerms.map((x) => '$x')); role = '${m['role'] ?? ''}'; myRoles = ['${m['role'] ?? ''}', ...List.from(m['extra_roles'] ?? []).map((x) => '$x')]; myHidden = List<String>.from((m['menu_hidden'] ?? []).map((x) => '$x')); meReady = true; }); }).catchError((_) { if (mounted) setState(() => meReady = true); }); }
   void go(int tab, [String? s]) => setState(() { i = tab; sub = s; });
   @override Widget build(BuildContext c) {
     // channel partners and buyers (mobile-number logins) get their own app, not the employee app
@@ -42,7 +44,12 @@ class ShellState extends State<Shell> with WidgetsBindingObserver {
     if (!meReady) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     final pages = [owner ? OwnerHome(go: go) : HomeScreen(go: go), AttendanceScreen(start: i == 1 ? sub : null), LeaveScreen(start: i == 2 ? sub : null, perms: perms), MoneyScreen(start: i == 3 ? sub : null), MoreScreen(start: i == 4 ? sub : null), if (showAdmin) AdminScreen(perms: perms), if (showCrm) SalesApp(perms: perms, onExit: () => go(0))];
     final onSales = showCrm && i == pages.length - 1;
-    return Scaffold(body: Stack(children: [IndexedStack(index: i.clamp(0, pages.length - 1), children: pages), ShreeBubble(goTab: go)]),
+    final pv = RolePreview.active.value;
+    return Scaffold(body: Column(children: [
+      if (pv != null) Material(color: Brand.orange, child: SafeArea(bottom: false, child: InkWell(onTap: RolePreview.stop, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9), child: Row(children: [
+        const Icon(Icons.visibility, color: Colors.white, size: 18), const SizedBox(width: 8), Expanded(child: Text('${L.t('Viewing as')}: $pv', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
+        Text(L.t('Back to my view'), style: const TextStyle(color: Colors.white, decoration: TextDecoration.underline, fontWeight: FontWeight.w700))]))))),
+      Expanded(child: Stack(children: [IndexedStack(index: i.clamp(0, pages.length - 1), children: pages), ShreeBubble(goTab: go)]))]),
       bottomNavigationBar: onSales ? null : _BottomBar(index: i.clamp(0, pages.length - 1), onTap: go, items: [
         (Icons.home_outlined, Icons.home_rounded, L.t('Home')),
         (Icons.calendar_month_outlined, Icons.calendar_month, L.t('Attendance')),

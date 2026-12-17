@@ -1,7 +1,8 @@
 name: build-apk-windows-installer
+# Only main builds here, so the build number (→ app version 1.2.N) goes up by one per update.
+# Pull requests and other branches are checked by pr-check.yml (its own numbering).
 on:
-  push: { branches: [main, 'app-*'] }
-  pull_request: { branches: [main] }
+  push: { branches: [main] }
   workflow_dispatch: {}
 permissions: { contents: read }
 jobs:

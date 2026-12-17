@@ -8,6 +8,7 @@ import '../core/lang.dart';
 import '../core/theme.dart';
 import '../core/session.dart';
 import 'common.dart';
+import 'project_center.dart';
 import 'bookings.dart';
 
 /// Sales CRM in the app (shown only to people with a sales / telecaller role):
@@ -421,8 +422,9 @@ class _InvS extends State<InventoryPage> {
 class UnitsPage extends StatefulWidget { final String type; final List projects; final int? start; final Map? bookFor; const UnitsPage({super.key, required this.type, required this.projects, this.start, this.bookFor}); @override State<UnitsPage> createState() => _UnitsS(); }
 class _UnitsS extends State<UnitsPage> {
   late List ps = widget.projects.where((p) => widget.type.isEmpty ? (widget.start == null || p['id'] == widget.start) : p['crm_type'] == widget.type).toList();
-  late int? pid = widget.start ?? (ps.isNotEmpty ? ps.first['id'] as int : null); String st = ''; String face = ''; int k = 0;
-  Color col(String s) => switch (s) { 'available' => const Color(0xFFBFE8C4), 'hold' => const Color(0xFFF6E3A8), 'booked' => const Color(0xFFF8CFB1), 'blocked' => const Color(0xFFF5C5C0), _ => const Color(0xFFDCD9D5) };
+  late int? pid = widget.start ?? (ps.isNotEmpty ? ps.first['id'] as int : null); String st = ''; String face = ''; int k = 0; String cfg = ''; bool floors = false;
+  Color col(String s) => switch (s) { 'available' => const Color(0xFFDCF5E3), 'hold' => const Color(0xFFFFF1C7), 'booked' => const Color(0xFFFFDCCB), 'sold' => const Color(0xFFDDE5FF), 'blocked' => const Color(0xFFE5E7EB), _ => const Color(0xFFE5E7EB) };
+  Color edge(String s) => switch (s) { 'available' => const Color(0xFF16A34A), 'hold' => const Color(0xFFD97706), 'booked' => const Color(0xFFE97039), 'sold' => const Color(0xFF2563EB), _ => const Color(0xFF9CA3AF) };
   Future<void> unitSheet(BuildContext c, Map u, Map p) async {
     await showModalBottomSheet(context: c, builder: (s) => SafeArea(child: Padding(padding: const EdgeInsets.all(18), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('${p['name']} · ${u['label']}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)), Text('${u['config'] ?? ''} · ${u['area_sqft'] ?? '—'} sq ft · ${u['facing'] ?? ''}', style: TextStyle(color: Theme.of(s).colorScheme.onSurfaceVariant)),
@@ -435,6 +437,14 @@ class _UnitsS extends State<UnitsPage> {
         if (u['status'] == 'hold') OutlinedButton(onPressed: () async { try { await Api.I.patch('/crm/units/${u['id']}', {'status': 'available'}); if (s.mounted) Navigator.pop(s); setState(() => k++); } catch (x) { if (c.mounted) toast(c, x.toString(), error: true); } }, child: Text(L.t('Release'))),
         OutlinedButton.icon(onPressed: () => waNo('', '${p['name']} – ${u['label']}: ${u['config'] ?? ''}, ${u['area_sqft'] ?? ''} sq ft, ${u['facing'] ?? ''} facing, ${u['rate'] != null ? inr(u['rate']) : ''}'), icon: const Icon(Icons.share), label: Text(L.t('Share'))),
       ]),
+      const SizedBox(height: 10),
+      // full cost to the buyer (same charge engine as quotations and bookings)
+      FutureBuilder(future: Api.I.post('/crm/projects/${p['id']}/charges/preview', {'unit_id': u['id'], if (u['rate'] != null) 'agreement': u['rate']}), builder: (s2, snap) {
+        if (snap.hasError || !snap.hasData) return const SizedBox.shrink();
+        final r = Map.from(snap.data as Map); final ch = List.from(r['charges'] ?? []); if (ch.isEmpty) return const SizedBox.shrink();
+        return ExpansionTile(tilePadding: EdgeInsets.zero, title: Text('${L.t('Full cost')}: ${inr(r['total'])}', style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text(L.t('Price + GST, stamp duty and other charges')),
+          children: [for (final x in ch) Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Row(children: [Expanded(child: Text('${x['name']}')), Text(inr(x['amount']), style: const TextStyle(fontWeight: FontWeight.w700))]))]); }),
+      if (canDo(['crm.inventory', 'crm.leads.all', 'org.manage', 'construction.view', 'crm.bookings'])) TextButton.icon(onPressed: () { Navigator.pop(s); open(c, ProjectCenterPage(id: p['id'] as int)); }, icon: const Icon(Icons.dashboard_customize_outlined), label: Text(L.t('Project details'))),
     ]))));
   }
   @override Widget build(BuildContext c) {
@@ -446,13 +456,34 @@ class _UnitsS extends State<UnitsPage> {
           Expanded(child: DropdownButtonFormField<int>(isExpanded: true, value: pid, decoration: InputDecoration(labelText: L.t('Project'), isDense: true), items: [for (final x in ps) DropdownMenuItem(value: x['id'] as int, child: Text('${x['name']}', overflow: TextOverflow.ellipsis))], onChanged: (v) => setState(() => pid = v))), const SizedBox(width: 8),
           SizedBox(width: 130, child: DropdownButtonFormField<String>(value: face, decoration: InputDecoration(labelText: L.t('Facing'), isDense: true), items: [DropdownMenuItem(value: '', child: Text(L.t('All facing'))), for (final f in ['East', 'West', 'North', 'South']) DropdownMenuItem(value: f, child: Text(f))], onChanged: (v) => setState(() => face = v ?? '')))])),
         Expanded(child: Loader<List>(key: ValueKey('$pid$k'), load: () async => List.from(await Api.I.get('/crm/projects/$pid/units')), builder: (c, us, reload) {
-          final list = us.where((u) => (st.isEmpty || u['status'] == st) && (face.isEmpty || u['facing'] == face)).toList();
+          final cfgs = <String>{for (final u in us) if ('${u['config'] ?? ''}'.isNotEmpty) '${u['config']}'}.toList()..sort();
+          final list = us.where((u) => (st.isEmpty || u['status'] == st) && (face.isEmpty || u['facing'] == face) && (cfg.isEmpty || '${u['config']}' == cfg)).toList();
+          final bar = Padding(padding: const EdgeInsets.fromLTRB(10, 0, 10, 4), child: Row(children: [
+            Expanded(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
+              for (final e in {'available': 'Available', 'hold': 'Hold', 'booked': 'Booked', 'sold': 'Sold'}.entries) Padding(padding: const EdgeInsets.only(right: 10), child: Row(children: [Container(width: 11, height: 11, decoration: BoxDecoration(color: col(e.key), border: Border.all(color: edge(e.key), width: 2), borderRadius: BorderRadius.circular(3))), const SizedBox(width: 4), Text(L.t(e.value), style: const TextStyle(fontSize: 11.5))])),
+              if (cfgs.length > 1) ...[const SizedBox(width: 6), for (final x in ['', ...cfgs]) Padding(padding: const EdgeInsets.only(right: 5), child: ChoiceChip(visualDensity: VisualDensity.compact, label: Text(x.isEmpty ? L.t('All types') : x, style: const TextStyle(fontSize: 12)), selected: cfg == x, onSelected: (_) => setState(() => cfg = x)))]]))),
+            IconButton(tooltip: L.t('Floor-wise'), onPressed: () => setState(() => floors = !floors), icon: Icon(floors ? Icons.grid_view : Icons.apartment)),
+            IconButton(tooltip: L.t('Share available units'), onPressed: () { final av = us.where((u) => u['status'] == 'available').toList();
+              waNo('', '${p['name']} – ${L.t('Available units')} (${av.length})\n${av.take(60).map((u) => '• ${u['label']} ${u['config'] ?? ''} ${u['area_sqft'] != null ? '${u['area_sqft']} sq ft' : ''} ${u['rate'] != null ? crs(u['rate']) : ''}').join('\n')}'); }, icon: const Icon(Icons.share_outlined))]));
           final word = widget.type == 'apartment' ? L.t('Flat') : (widget.type == 'plot' || widget.type == 'commercial') ? L.t('Plot') : L.t('Unit No');
-          if (list.isEmpty) return ListView(children: [const SizedBox(height: 80), Center(child: Text(L.t('Not Found')))]);
+          if (list.isEmpty) return Column(children: [bar, Expanded(child: ListView(children: [const SizedBox(height: 80), Center(child: Text(L.t('Not Found')))]))]);
+          String short(Map u) => '${u['label']}'.replaceFirst(RegExp(r'^(Plot|Unit|Flat)\s*', caseSensitive: false), '');
+          Widget tile(Map u, {bool small = false}) => InkWell(borderRadius: BorderRadius.circular(10), onTap: () => unitSheet(c, u, p), child: Container(
+            decoration: BoxDecoration(color: col('${u['status']}'), borderRadius: BorderRadius.circular(10), border: Border(left: BorderSide(color: edge('${u['status']}'), width: 4))), padding: const EdgeInsets.fromLTRB(7, 4, 4, 4),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+              Text(small ? short(u) : '$word ${short(u)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: Colors.black87)),
+              if (!small || u['config'] != null) Text([if (u['config'] != null) '${u['config']}', if (!small && u['area_sqft'] != null) '${u['area_sqft']} sq ft', if (!small && u['rate'] != null) crs(u['rate'])].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10.5, color: Colors.black54))])));
+          // floor-wise: one row per floor, top floor first (like the building), grouped by block / wing / tower
+          Widget floorView() { final blocks = <String, Map<int, List>>{};
+            for (final u in list) { final b = '${u['block'] ?? ''}'; final f = (u['floor'] as num?)?.toInt() ?? 0; blocks.putIfAbsent(b, () => {}).putIfAbsent(f, () => []).add(u); }
+            return ListView(padding: const EdgeInsets.fromLTRB(10, 4, 10, 80), children: [for (final b in blocks.keys.toList()..sort()) ...[
+              if (b.isNotEmpty || blocks.length > 1) Padding(padding: const EdgeInsets.fromLTRB(2, 10, 2, 6), child: Text(b.isEmpty ? L.t('Other units') : '${L.t('Block')} $b', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+              for (final f in (blocks[b]!.keys.toList()..sort((a, z) => z.compareTo(a)))) Padding(padding: const EdgeInsets.only(bottom: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(width: 44, height: 44, alignment: Alignment.center, decoration: BoxDecoration(color: Brand.navy, borderRadius: BorderRadius.circular(10)), child: Text(f == 0 ? 'G' : '$f', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
+                const SizedBox(width: 6),
+                Expanded(child: SizedBox(height: 44, child: ListView(scrollDirection: Axis.horizontal, children: [for (final u in (blocks[b]![f]!..sort((a, z) => '${a['label']}'.compareTo('${z['label']}')))) Padding(padding: const EdgeInsets.only(right: 5), child: SizedBox(width: 74, child: tile(u, small: true)))])))]))]]); }
           return Stack(children: [
-            GridView.count(padding: const EdgeInsets.fromLTRB(10, 6, 10, 80), crossAxisCount: MediaQuery.of(c).size.width > 600 ? 5 : 3, mainAxisSpacing: 7, crossAxisSpacing: 7, childAspectRatio: 2.4, children: [
-              for (final u in list) InkWell(borderRadius: BorderRadius.circular(10), onTap: () => unitSheet(c, u, p), child: Container(decoration: BoxDecoration(color: col('${u['status']}'), borderRadius: BorderRadius.circular(10)), padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Row(children: [const Icon(Icons.home_work_outlined, size: 16, color: Colors.black54), const SizedBox(width: 4), Expanded(child: Text('$word ${'${u['label']}'.replaceFirst(RegExp(r'^(Plot|Unit|Flat)\s*', caseSensitive: false), '')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: Colors.black87)))])))]),
+            Column(children: [bar, Expanded(child: floors ? floorView() : GridView.count(padding: const EdgeInsets.fromLTRB(10, 2, 10, 80), crossAxisCount: MediaQuery.of(c).size.width > 600 ? 5 : 3, mainAxisSpacing: 7, crossAxisSpacing: 7, childAspectRatio: 1.9, children: [for (final u in list) tile(u)]))]),
             Positioned(left: 0, right: 0, bottom: 14, child: Center(child: FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF3DBB6E), minimumSize: const Size(0, 46)), onPressed: () => showModalBottomSheet(context: c, builder: (s) => SafeArea(child: Padding(padding: const EdgeInsets.all(18), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${p['name']}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)), Text('${p['location'] ?? ''}'), const SizedBox(height: 10),
               for (final e in {'Total units': p['total'], 'Available': p['available'], 'Booked': p['booked'], 'Sold': p['sold'], 'Price from': p['price_from'] != null ? crs(p['price_from']) : '—', 'Construction': '${p['progress_pct'] ?? 0}%'}.entries) ListTile(dense: true, contentPadding: EdgeInsets.zero, title: Text(L.t(e.key)), trailing: Text('${e.value ?? '—'}', style: const TextStyle(fontWeight: FontWeight.w800))),

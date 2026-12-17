@@ -15,6 +15,7 @@ import 'package:sdi_employee/screens/onboarding.dart';
 import 'package:sdi_employee/screens/common.dart';
 import 'package:sdi_employee/screens/shell.dart';
 import 'package:sdi_employee/screens/admin.dart';
+import 'package:sdi_employee/screens/crm.dart';
 
 class MaterialsPageHost extends StatelessWidget { const MaterialsPageHost({super.key}); @override Widget build(BuildContext c) => const MaterialsPage(canWrite: true); }
 class PeopleListHost extends StatelessWidget { PeopleListHost({super.key}); @override Widget build(BuildContext c) => const DashboardCardsHost(); }
@@ -81,6 +82,11 @@ http.Client mockServer() {
     'tasks': {'followups': 12, 'overdue': 3, 'callbacks': 5, 'visits': 4, 'total': 24}, 'overview': {'total': 1248, 'booked': 74, 'mine': 120},
     'weekly': [for (var w = 0; w < 5; w++) {'label': 'W${w + 1}', 'leads': 30 + w * 9, 'visits': 6 + w, 'bookings': 1 + w % 3}], 'conversion_pct': 6.2, 'avg_closing_days': 21};
   routes['/crm/leads'] = [for (final (i, n) in [('Rahul Sharma', 'very_interested'), ('Priya Patel', 'warm'), ('Amit Desai', 'new'), ('Neha Joshi', 'cold')].indexed) {'id': i + 1, 'name': n.$1, 'phone': '98250${i}1234', 'project': i.isEven ? 'Ayodhya Villa' : 'Divine Enclave', 'status': n.$2, 'created_at': iso(today)}];
+  // inventory of a tower (block A, floors G–4) for the Units / floor-wise screenshots
+  routes['/crm/projects/2/units'] = [for (var f = 0; f <= 4; f++) for (var u = 1; u <= 4; u++) {'id': f * 10 + u, 'project_id': 2, 'label': f == 0 ? 'S-$u' : 'A-$f${'0$u'}', 'block': 'A', 'floor': f,
+    'category': f == 0 ? 'Shop' : 'Flat', 'config': f == 0 ? 'Shop' : (u.isEven ? '3 BHK' : '2 BHK'), 'area_sqft': f == 0 ? 240 : (u.isEven ? 1170 : 650), 'rate': f == 0 ? 2400000 : (u.isEven ? 3600000 : 2200000), 'facing': u <= 2 ? 'East' : 'West',
+    'status': const ['available', 'booked', 'hold', 'available', 'sold'][(f + u) % 5]}];
+  routes['/crm/projects/2/charges/preview'] = {'total': 3912000, 'charges': [{'name': 'GST', 'amount': 180000}, {'name': 'Stamp duty', 'amount': 132000}]};
   return MockClient((req) async {
     if (req.url.path.endsWith('/auth/me')) { final m = Map<String, dynamic>.from(routes['/auth/me']); m['permissions'] = mePerms; return http.Response(jsonEncode(m), 200, headers: {'content-type': 'application/json; charset=utf-8'}); }
     final key = req.url.path.replaceFirst('/api', '') + (req.url.query.isEmpty ? '' : '?${req.url.query}');
@@ -136,6 +142,21 @@ void main() {
         await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 400)); }); await t.pump();
         if (i >= 0) { await t.tap(find.byKey(ValueKey('sales_nav_$i'))); await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 400)); }); await t.pump(); } });
     }
+    mePerms = [];
+  });
+  testWidgets('sales inventory', (t) async {
+    t.view.physicalSize = const Size(390, 844) * 3; t.view.devicePixelRatio = 3; addTearDown(t.view.reset);
+    mePerms = ['*']; myPerms = ['*'];
+    final ps = [{'id': 2, 'name': 'Divine Enclave', 'location': 'Sanjan', 'crm_type': 'mixed', 'total': 20, 'available': 8, 'booked': 4, 'sold': 4, 'hold': 4}];
+    await shot(t, UnitsPage(type: 'mixed', projects: ps, start: 2), '20_sales_units');
+    await shot(t, UnitsPage(type: 'mixed', projects: ps, start: 2), '21_sales_units_floors', then: () async { await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); await t.pump(); await t.tap(find.byTooltip('Floor-wise')); await t.pump(); });
+    mePerms = []; myPerms = [];
+  });
+  testWidgets('sales app – sales executive', (t) async {
+    t.view.physicalSize = const Size(390, 844) * 3; t.view.devicePixelRatio = 3; addTearDown(t.view.reset);
+    mePerms = ['crm.leads.own'];
+    await shot(t, const Shell(), '22_sales_more_executive', then: () async { await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); await t.pump(); await t.tap(find.byKey(const ValueKey('nav_5')));
+      await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 400)); }); await t.pump(); await t.tap(find.byKey(const ValueKey('sales_nav_5'))); await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 400)); }); await t.pump(); });
     mePerms = [];
   });
   testWidgets('tablet', (t) async {

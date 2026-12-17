@@ -14,7 +14,8 @@ import 'project_center.dart';
 
 /// Sales CRM – premium dark navy + gold app (own bottom menu: Home · Leads · Tasks · Projects · Reports · More).
 // Same colour code as the website's "Premium Navy & Orange" theme: navy bars, orange brand accent, white cards on a light background.
-const kGold = Color(0xFFE8611A), kGold2 = Color(0xFFC2410C), kNavy = Color(0xFF0F1B2D), kCard = Color(0xFFFFFFFF), kCard2 = Color(0xFFF7F8FA), kLine = Color(0xFFE2E6ED), kMuted = Color(0xFF5D6779);
+// SDI logo orange (#E97039) + website navy; white cards on a light background.
+const kGold = Color(0xFFE97039), kGold2 = Color(0xFFC9541F), kNavy = Color(0xFF0F1B2D), kCard = Color(0xFFFFFFFF), kCard2 = Color(0xFFF7F8FA), kLine = Color(0xFFE2E6ED), kMuted = Color(0xFF5D6779);
 const kBg = Color(0xFFF3F4F7), kInk = Color(0xFF0F1B2D);
 const kGreen = Color(0xFF15803D), kBlue = Color(0xFF2563EB), kPurple = Color(0xFF7C3AED), kRed = Color(0xFFDC2626), kOrange = Color(0xFFD97706);
 
@@ -29,9 +30,13 @@ ThemeData salesTheme(BuildContext c) {
 }
 
 Widget goldText(String t, {double size = 18}) => Text(t, style: TextStyle(fontSize: size, fontWeight: FontWeight.w900, color: kGold));
-Widget logoMark({double size = 1}) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-  Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.roofing, color: kGold, size: 18 * size), const SizedBox(width: 2), Text('SDI', style: TextStyle(color: kGold, fontWeight: FontWeight.w900, fontSize: 22 * size, height: 1)), Text('HRMS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 22 * size, height: 1))]),
-  Text('Shree Deshik Infra', style: TextStyle(color: Colors.white70, fontSize: 10.5 * size))]);
+/// SDI logo (the company logo file) + app name, for the navy header / drawer.
+Widget logoMark({double size = 1}) => Row(mainAxisSize: MainAxisSize.min, children: [
+  Container(width: 38 * size, height: 38 * size, padding: EdgeInsets.all(3 * size), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10 * size)), child: Image.asset('assets/logo.png', fit: BoxFit.contain)),
+  SizedBox(width: 8 * size),
+  Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+    Text('SHREE DESHIK INFRA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13.5 * size, letterSpacing: .4, height: 1.1)),
+    Text('Sales CRM', style: TextStyle(color: kGold, fontWeight: FontWeight.w800, fontSize: 11 * size, height: 1.2))])]);
 BoxDecoration glow(Color c, {double r = 18}) => BoxDecoration(borderRadius: BorderRadius.circular(r), gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [c.withValues(alpha: .13), Colors.white]), border: Border.all(color: c.withValues(alpha: .35), width: 1), boxShadow: [BoxShadow(color: kNavy.withValues(alpha: .05), blurRadius: 10, offset: const Offset(0, 3))]);
 Widget sectionHead(IconData ic, String t, {String? action, VoidCallback? onAction, String? sub}) => Padding(padding: const EdgeInsets.fromLTRB(2, 18, 2, 10), child: Row(children: [Icon(ic, color: kGold, size: 22), const SizedBox(width: 8),
   Flexible(child: Text(L.t(t), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))), if (sub != null) Text('  ${L.t(sub)}', style: const TextStyle(color: kMuted, fontSize: 12.5)), const Spacer(),
@@ -50,22 +55,24 @@ class SalesAppState extends State<SalesApp> {
   @override Widget build(BuildContext c) {
     // menu items hidden by Admin (website → Customize menu) are hidden here too; Home and More always stay
     const hideKey = ['', '/crm/leads/', '/crm/visits/', '/crm/inventory/', '/crm/reports/', ''];
-    final keep = [for (var n = 0; n < 6; n++) if (hideKey[n].isEmpty || !myHidden.contains(hideKey[n])) n];
+    // and only the sections this person's roles allow (Accounts may open Sales for bookings / dues without having leads)
+    final leads = has('crm.leads.own') || has('crm.leads.all') || has('crm.telecall');
+    final need = [true, leads, leads, leads || has('crm.inventory') || has('crm.bookings'), leads || has('crm.bookings') || has('crm.receipts'), true];
+    final keep = [for (var n = 0; n < 6; n++) if (need[n] && (hideKey[n].isEmpty || !myHidden.contains(hideKey[n]))) n];
     final allPages = <Widget>[SalesHome(key: ValueKey('h$k'), app: this), SalesLeads(key: ValueKey('l$k')), SalesTasks(key: ValueKey('t$k'), app: this), SalesProjects(key: ValueKey('p$k'), app: this), SalesReports(key: ValueKey('r$k')), SalesMore(app: this)];
-    final pages = [for (final n in keep) allPages[n]];
+    // `i` is always the section number (0 Home … 5 More) so go(2) means Tasks even when some sections are hidden
+    if (!keep.contains(i)) i = keep.first;
     final allItems = [(Icons.home_outlined, Icons.home_rounded, 'Home'), (Icons.people_alt_outlined, Icons.people_alt, 'Leads'), (Icons.assignment_turned_in_outlined, Icons.assignment_turned_in, 'Tasks'), (Icons.apartment_outlined, Icons.apartment, 'Projects'), (Icons.bar_chart_outlined, Icons.bar_chart, 'Reports'), (Icons.grid_view_outlined, Icons.grid_view_rounded, 'More')];
-    final items = [for (final n in keep) allItems[n]];
-    if (i >= pages.length) i = 0;
     return Theme(data: salesTheme(c), child: Scaffold(
       drawer: Drawer(backgroundColor: kCard, child: SafeArea(child: ListView(children: [Container(color: kNavy, padding: const EdgeInsets.all(18), child: logoMark()),
-        for (final (n, it) in items.indexed) ListTile(leading: Icon(it.$2, color: i == n ? kGold : kMuted), title: Text(L.t(it.$3)), selected: i == n, onTap: () { Navigator.pop(c); go(n); }),
+        for (final n in keep) ListTile(leading: Icon(allItems[n].$2, color: i == n ? kGold : kMuted), title: Text(L.t(allItems[n].$3)), selected: i == n, selectedColor: kGold, onTap: () { Navigator.pop(c); go(n); }),
         const Divider(color: kLine), ListTile(leading: const Icon(Icons.exit_to_app, color: kGold), title: Text(L.t('Back to HRMS (attendance, leave …)')), onTap: () { Navigator.pop(c); widget.onExit(); })]))),
-      body: IndexedStack(index: i, children: [for (var n = 0; n < pages.length; n++) seen.contains(n) ? pages[n] : const SizedBox.shrink()]),
+      body: IndexedStack(index: keep.indexOf(i), children: [for (final n in keep) seen.contains(n) ? allPages[n] : const SizedBox.shrink()]),
       bottomNavigationBar: Container(decoration: const BoxDecoration(color: kNavy, border: Border(top: BorderSide(color: Color(0xFF22314A)))), child: SafeArea(top: false, child: SizedBox(height: 68, child: Row(children: [
-        for (final (n, it) in items.indexed) Expanded(child: InkWell(key: ValueKey('sales_nav_$n'), onTap: () => go(n), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6), child: AnimatedContainer(duration: const Duration(milliseconds: 220),
-          decoration: n == i ? BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(colors: [Color(0xFFF7833A), kGold]), boxShadow: [BoxShadow(color: kGold.withValues(alpha: .35), blurRadius: 12)]) : null,
-          child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(n == i ? it.$2 : it.$1, color: n == i ? Colors.white : Colors.white70, size: 23), const SizedBox(height: 2),
-            FittedBox(fit: BoxFit.scaleDown, child: Text(L.t(it.$3), maxLines: 1, style: TextStyle(fontSize: 11.5, fontWeight: n == i ? FontWeight.w900 : FontWeight.w600, color: n == i ? Colors.white : Colors.white70)))]),
+        for (final n in keep) Expanded(child: InkWell(key: ValueKey('sales_nav_$n'), onTap: () => go(n), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6), child: AnimatedContainer(duration: const Duration(milliseconds: 220),
+          decoration: n == i ? BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(colors: [Color(0xFFF4894F), kGold]), boxShadow: [BoxShadow(color: kGold.withValues(alpha: .35), blurRadius: 12)]) : null,
+          child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(n == i ? allItems[n].$2 : allItems[n].$1, color: n == i ? Colors.white : Colors.white70, size: 23), const SizedBox(height: 2),
+            FittedBox(fit: BoxFit.scaleDown, child: Text(L.t(allItems[n].$3), maxLines: 1, style: TextStyle(fontSize: 11.5, fontWeight: n == i ? FontWeight.w900 : FontWeight.w600, color: n == i ? Colors.white : Colors.white70)))]),
             if (n == 2 && tasks > 0) Positioned(top: 0, right: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1), decoration: BoxDecoration(color: kRed, borderRadius: BorderRadius.circular(10)), child: Text('$tasks', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800))))])))))]))))));
   }
 }
@@ -129,7 +136,7 @@ class _SalesHomeS extends State<SalesHome> {
     final acts = <(IconData, String, Future<void> Function())>[(Icons.person_add_alt_1, 'Add Lead', () => open(c, const NewLeadPage())), (Icons.call, 'Call Leads', () => open(c, a.has('crm.telecall') ? const TelecallPage() : const LeadsPage(tab: 'today'))),
       (Icons.location_on, 'Site Visit', () => open(c, const SalesVisits())), (Icons.event_available, 'Follow-up', () async => a.go(2)), (Icons.apartment, 'Add Booking', () => open(c, const InventoryPage())), (Icons.bar_chart, 'Reports', () async => a.go(4))];
     return SizedBox(height: 86, child: ListView(scrollDirection: Axis.horizontal, children: [for (final q in acts) Padding(padding: const EdgeInsets.only(right: 8), child: InkWell(borderRadius: BorderRadius.circular(14), onTap: () async { await q.$3(); refresh(); },
-      child: Container(width: 88, decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF2A2412), Color(0xFF151A26)]), border: Border.all(color: kGold.withValues(alpha: .55))),
+      child: Container(width: 88, decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: kCard, boxShadow: [BoxShadow(color: kNavy.withValues(alpha: .06), blurRadius: 8, offset: const Offset(0, 2))], border: Border.all(color: kGold.withValues(alpha: .55))),
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(q.$1, color: kGold, size: 28), const SizedBox(height: 6), Text(L.t(q.$2), textAlign: TextAlign.center, maxLines: 1, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700))]))))]));
   }
   Widget _tasks(BuildContext c, Map tk) { final rows = [(Icons.check_box_outlined, kOrange, 'Follow-ups', tk['followups'] ?? 0, 0), (Icons.location_on_outlined, kBlue, 'Site Visits', tk['visits'] ?? 0, 1), (Icons.call, kGreen, 'Call Back', tk['callbacks'] ?? 0, 2), (Icons.warning_amber_rounded, kRed, 'Overdue Tasks', tk['overdue'] ?? 0, 3)];
@@ -206,7 +213,7 @@ String leadLabel(String s) => {'new': 'Fresh', 'very_interested': 'Hot', 'warm':
 Widget statusPill(String s) => Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: leadColor(s), borderRadius: BorderRadius.circular(8)), child: Row(mainAxisSize: MainAxisSize.min, children: [if (s == 'very_interested') const Icon(Icons.star, size: 11, color: Colors.white), Text(L.t(leadLabel(s)), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800))]));
 Widget leadTile(BuildContext c, Map l, VoidCallback changed) => InkWell(borderRadius: BorderRadius.circular(16), onTap: () async { await open(c, LeadPage(id: l['id'] as int)); changed(); },
   child: Container(padding: const EdgeInsets.fromLTRB(10, 10, 8, 10), decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(16), border: Border.all(color: kLine)), child: Row(children: [
-    Container(width: 44, height: 44, decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [Color(0xFFF7C948), kGold2])), child: const Icon(Icons.person, color: Color(0xFF3A2A00), size: 28)), const SizedBox(width: 10),
+    Container(width: 44, height: 44, decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [Color(0xFFF4894F), kGold2])), child: const Icon(Icons.person, color: Color(0xFF7A3510), size: 28)), const SizedBox(width: 10),
     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${l['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)), Text('+91 ${l['phone']}', style: const TextStyle(color: kMuted, fontSize: 12.5)),
       if (l['project'] != null) Row(children: [const Icon(Icons.home_work, size: 13, color: kRed), Flexible(child: Text(' ${l['project']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)))])])),
     Column(crossAxisAlignment: CrossAxisAlignment.end, children: [statusPill('${l['status']}'), const SizedBox(height: 4), Text(ago(l['last_activity_at'] ?? l['created_at']), style: const TextStyle(color: kMuted, fontSize: 11.5)), const SizedBox(height: 4),
@@ -252,7 +259,7 @@ class _SVB extends State<SalesVisitsBody> {
     ? ListView(children: [const SizedBox(height: 80), Center(child: Text(L.t('No site visits here'), style: const TextStyle(color: kMuted)))])
     : ListView.separated(padding: const EdgeInsets.fromLTRB(12, 12, 12, 90), itemCount: list.length, separatorBuilder: (_, __) => const SizedBox(height: 8), itemBuilder: (c, i) { final v = Map.from(list[i]); final sched = v['status'] == 'scheduled';
       return Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(16), border: Border.all(color: kLine)), child: Row(children: [
-        Container(width: 42, height: 42, decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [Color(0xFFF7C948), kGold2])), child: const Icon(Icons.person, color: Color(0xFF3A2A00))), const SizedBox(width: 10),
+        Container(width: 42, height: 42, decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [Color(0xFFF4894F), kGold2])), child: const Icon(Icons.person, color: Color(0xFF7A3510))), const SizedBox(width: 10),
         Expanded(child: InkWell(onTap: () => open(c, LeadPage(id: v['lead_id'] as int)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${v['lead_name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
           Row(children: [const Icon(Icons.home_work, size: 13, color: kBlue), Flexible(child: Text(' ${v['project'] ?? '—'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: kMuted)))]),
           Row(children: [const Icon(Icons.schedule, size: 13, color: kGold), Text(' ${DateFormat(widget.tab == 'today' ? 'hh:mm a' : 'd MMM, hh:mm a').format(DateTime.parse('${v['visit_at']}').toLocal())}', style: const TextStyle(fontSize: 12))]),
@@ -331,7 +338,7 @@ class _Chart extends CustomPainter {
     final maxV = math.max(5, w.fold<int>(0, (a, x) => math.max(a, math.max((x['leads'] as num).toInt(), (x['bookings'] as num).toInt() * 4)))).toDouble();
     final grid = Paint()..color = kLine..strokeWidth = 1; final tp = TextPainter(textDirection: TextDirection.ltr);
     for (var i = 0; i <= 4; i++) { final y = h - h * i / 4; cv.drawLine(Offset(left, y), Offset(s.width, y), grid); tp.text = TextSpan(text: '${(maxV * i / 4).round()}', style: const TextStyle(color: kMuted, fontSize: 9)); tp.layout(); tp.paint(cv, Offset(0, y - 6)); }
-    final step = wd / w.length; final bar = Paint()..shader = const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFF7C948), kGold2]).createShader(Rect.fromLTWH(0, 0, s.width, h));
+    final step = wd / w.length; final bar = Paint()..shader = const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFF4894F), kGold2]).createShader(Rect.fromLTWH(0, 0, s.width, h));
     final pts = <Offset>[];
     for (var i = 0; i < w.length; i++) {
       final x = left + step * i + step * .25; final bh = h * (w[i]['leads'] as num) / maxV; cv.drawRRect(RRect.fromRectAndCorners(Rect.fromLTWH(x, h - bh, step * .5, bh), topLeft: const Radius.circular(4), topRight: const Radius.circular(4)), bar);
@@ -347,13 +354,24 @@ class _Chart extends CustomPainter {
 /* ======================================================================== more modules */
 class SalesMore extends StatelessWidget { final SalesAppState app; const SalesMore({super.key, required this.app});
   @override Widget build(BuildContext c) {
-    final items = <(IconData, String, Future<void> Function())>[(Icons.phone_in_talk, 'Call Logs', () => open(c, app.has('crm.telecall') ? const TelecallPage() : const LeadsPage(tab: 'today'))), (Icons.event_available, 'Follow-ups', () async => app.go(2)), (Icons.receipt_long, 'Bookings', () => open(c, const BookingsPage())),
-      (Icons.apartment, 'Inventory', () => open(c, const InventoryPage())), (Icons.groups, 'Customers & dues', () => open(c, const DuesPage())), (Icons.location_on, 'Site Visits', () => open(c, const SalesVisits())),
-      (Icons.leaderboard, 'Team', () async => app.go(4)), (Icons.menu_book, 'Brochure', () async => app.go(3)), (Icons.exit_to_app, 'Back to HRMS', () async => app.widget.onExit())];
+    // (icon, colour, label, rights – any one is enough, website menu link (hidden there → hidden here), action)
+    final all = <(IconData, Color, String, List<String>, String, Future<void> Function())>[
+      (Icons.phone_in_talk, kGreen, 'Call Logs', ['crm.telecall', 'crm.leads.own', 'crm.leads.all'], '/crm/telecall/', () => open(c, app.has('crm.telecall') ? const TelecallPage() : const LeadsPage(tab: 'today'))),
+      (Icons.event_available, kOrange, 'Follow-ups', ['crm.leads.own', 'crm.leads.all'], '/crm/leads/', () async => app.go(2)),
+      (Icons.location_on, kBlue, 'Site Visits', ['crm.leads.own', 'crm.leads.all'], '/crm/visits/', () => open(c, const SalesVisits())),
+      (Icons.apartment, kGold, 'Inventory', ['crm.inventory', 'crm.leads.own', 'crm.leads.all', 'crm.bookings'], '/crm/inventory/', () => open(c, const InventoryPage())),
+      (Icons.receipt_long, kPurple, 'Bookings', ['crm.bookings', 'crm.receipts', 'crm.leads.all'], '/crm/bookings/', () => open(c, const BookingsPage())),
+      (Icons.account_balance_wallet, kGreen, 'Customers & dues', ['crm.receipts', 'crm.bookings', 'crm.leads.all'], '/crm/dues/', () => open(c, const DuesPage())),
+      (Icons.leaderboard, kBlue, 'Team', ['crm.leads.all'], '/crm/reports/', () async => app.go(4)),
+      (Icons.menu_book, kGold, 'Brochure', [], '', () async => app.go(3)),
+      (Icons.exit_to_app, kMuted, 'Back to HRMS', [], '', () async => app.widget.onExit())];
+    final items = all.where((it) => (it.$4.isEmpty || it.$4.any(app.has)) && (it.$5.isEmpty || !myHidden.contains(it.$5))).toList();
     return Scaffold(appBar: AppBar(title: Text(L.t('More Modules'), style: const TextStyle(fontWeight: FontWeight.w800)), leading: IconButton(icon: const Icon(Icons.menu), onPressed: () => Scaffold.of(c).openDrawer())),
-      body: GridView.count(padding: const EdgeInsets.all(14), crossAxisCount: MediaQuery.of(c).size.width > 600 ? 4 : 3, mainAxisSpacing: 12, crossAxisSpacing: 12, children: [for (final it in items) InkWell(borderRadius: BorderRadius.circular(16), onTap: () async { await it.$3(); },
-        child: Container(decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF1C2438), Color(0xFF111827)]), border: Border.all(color: kGold.withValues(alpha: .4))),
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(it.$1, color: kGold, size: 34), const SizedBox(height: 8), Text(L.t(it.$2), textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))])))]));
+      body: GridView.count(padding: const EdgeInsets.all(14), crossAxisCount: MediaQuery.of(c).size.width > 600 ? 4 : 3, mainAxisSpacing: 12, crossAxisSpacing: 12, children: [for (final it in items) InkWell(borderRadius: BorderRadius.circular(18), onTap: () async { await it.$6(); },
+        child: Container(decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(18), border: Border.all(color: kLine), boxShadow: [BoxShadow(color: kNavy.withValues(alpha: .06), blurRadius: 10, offset: const Offset(0, 3))]),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Container(width: 50, height: 50, decoration: BoxDecoration(color: it.$2.withValues(alpha: .12), borderRadius: BorderRadius.circular(15)), child: Icon(it.$1, color: it.$2, size: 27)), const SizedBox(height: 8),
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text(L.t(it.$3), textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: kInk)))])))]));
   }
 }
 

@@ -21,22 +21,25 @@ class AdminScreen extends StatefulWidget { final List perms; const AdminScreen({
 class _S extends State<AdminScreen> {
   bool can(String p) => widget.perms.contains('*') || widget.perms.contains(p);
   @override Widget build(BuildContext c) {
-    final tiles = <(IconData, String, Color, Widget)>[
-      if (can('attendance.read')) (Icons.groups_2_outlined, L.t('Today’s team'), Brand.ok, const TeamToday()),
-      (Icons.supervisor_account_outlined, L.t('My Team'), Brand.navy2, const MyTeamPage()),
-      (Icons.task_alt, L.t('Tasks'), Brand.orange, const TasksPage()),
-      if (can('approvals.act') || can('tasks.manage') || can('attendance.read')) (Icons.more_time, L.t('Overtime'), Brand.blue, const OvertimePage(team: true)),
-      if (can('tasks.manage') || can('approvals.act') || can('hr.lifecycle')) (Icons.star_outline, L.t('Monthly rating'), const Color(0xFFF5A623), const RatingsPage(team: true)),
-      if (can('meetings.request') || can('meetings.host')) (Icons.event_available, L.t('Meetings'), Brand.blue, const MeetingsPage()),
-      if (can('visitors.manage') || can('meetings.host')) (Icons.room_service_outlined, L.t('Reception'), const Color(0xFF7A3FB0), const ReceptionPage()),
-      (Icons.construction, 'Site work', Brand.warn, const SiteWorkPage()),
-      (Icons.inbox_outlined, L.t('Approvals'), Brand.orange, const ApprovalsPage()),
-      if (can('materials.read')) (Icons.inventory_2_outlined, L.t('Material stock'), Brand.warn, MaterialsPage(canWrite: can('materials.write'))),
-      if (can('gps.view')) (Icons.location_on_outlined, L.t('Live locations'), Brand.blue, const LivePage()),
-      if (can('crm.campaigns') || can('crm.leads.all')) (Icons.campaign_outlined, L.t('Marketing campaigns'), Brand.orange, const CampaignsPage()),
-      if (can('employees.read')) (Icons.cake_outlined, L.t('Birthdays'), const Color(0xFFD9467A), const BirthdaysPage()),
-      if (can('employees.read')) (Icons.badge_outlined, L.t('Employees'), Brand.navy2, EmployeesPage(canAdd: can('employees.write'), canRights: can('roles.manage'))),
+    // (icon, name, colour, screen, website menu link) – a link the Admin hid for this person on the website (Customize menu) is hidden here too
+    final all = <(IconData, String, Color, Widget, String)>[
+      if (can('attendance.read')) (Icons.groups_2_outlined, L.t('Today’s team'), Brand.ok, const TeamToday(), '/team/'),
+      (Icons.supervisor_account_outlined, L.t('My Team'), Brand.navy2, const MyTeamPage(), '/team/'),
+      (Icons.task_alt, L.t('Tasks'), Brand.orange, const TasksPage(), '/tasks/'),
+      if (can('approvals.act') || can('tasks.manage') || can('attendance.read')) (Icons.more_time, L.t('Overtime'), Brand.blue, const OvertimePage(team: true), '/overtime/'),
+      if (can('tasks.manage') || can('approvals.act') || can('hr.lifecycle')) (Icons.star_outline, L.t('Monthly rating'), const Color(0xFFF5A623), const RatingsPage(team: true), '/ratings/'),
+      if (can('meetings.request') || can('meetings.host')) (Icons.event_available, L.t('Meetings'), Brand.blue, const MeetingsPage(), '/meetings/'),
+      if (can('visitors.manage') || can('meetings.host')) (Icons.room_service_outlined, L.t('Reception'), const Color(0xFF7A3FB0), const ReceptionPage(), '/reception/'),
+      (Icons.construction, L.t('Site work'), Brand.warn, const SiteWorkPage(), '/sites/'),
+      (Icons.inbox_outlined, L.t('Approvals'), Brand.orange, const ApprovalsPage(), '/approvals/'),
+      if (can('materials.read')) (Icons.inventory_2_outlined, L.t('Material stock'), Brand.warn, MaterialsPage(canWrite: can('materials.write')), '/materials/'),
+      if (can('gps.view')) (Icons.location_on_outlined, L.t('Live locations'), Brand.blue, const LivePage(), '/gps/'),
+      if (can('crm.campaigns') || can('crm.leads.all')) (Icons.campaign_outlined, L.t('Marketing campaigns'), Brand.orange, const CampaignsPage(), '/crm/campaigns/'),
+      if (can('employees.read')) (Icons.cake_outlined, L.t('Birthdays'), const Color(0xFFD9467A), const BirthdaysPage(), '/birthdays/'),
+      if (can('employees.read')) (Icons.badge_outlined, L.t('Employees'), Brand.navy2, EmployeesPage(canAdd: can('employees.write'), canRights: can('roles.manage')), '/employees/'),
+      if (can('roles.manage')) (Icons.visibility_outlined, L.t('View as a role'), Brand.navy3, const RolePreviewPage(), ''),
     ];
+    final tiles = [for (final t in all) if (t.$5.isEmpty || !myHidden.contains(t.$5)) (t.$1, t.$2, t.$3, t.$4)];
     return Scaffold(body: Column(children: [
       PageTitle(L.t('Admin'), sub: L.t('Dashboard, approvals, material, team')),
       Expanded(child: ListView(padding: const EdgeInsets.all(14), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -240,4 +243,16 @@ class _MatState extends State<MaterialsPage> {
           subtitle: Text('${m['kind'] == 'transfer' ? '${m['from_site']} → ${m['to_site']} · ${m['status']}' : m['site']} · ${dmy(m['movement_date'])}${m['created_by_name'] != null ? ' · ${m['created_by_name'].toString().trim()}' : ''}'))])),
       ]))]);
     })); }
+}
+
+
+/// Super Admin / Admin: see which screens a role gets in the app before giving it to people. Only the menus change –
+/// data still comes with your own rights, and nothing is saved.
+class RolePreviewPage extends StatelessWidget {
+  const RolePreviewPage({super.key});
+  @override Widget build(BuildContext c) => Scaffold(appBar: AppBar(title: Text(L.t('View as a role'))), body: Loader<List>(load: () async => List.from(await Api.I.get('/roles')), builder: (c, roles, _) => ListView(padding: const EdgeInsets.all(12), children: [
+    Padding(padding: const EdgeInsets.all(8), child: Text(L.t('Choose a role to see the app with its menus. A bar on top takes you back to your own view.'), style: const TextStyle(fontSize: 13))),
+    for (final r in roles) Card(child: ListTile(leading: const Icon(Icons.badge_outlined, color: Brand.orange), title: Text('${r['name'] ?? r['key']}'), subtitle: Text('${(r['permissions'] as List? ?? []).length} ${L.t('rights')} · ${r['user_count'] ?? 0} ${L.t('people')}'),
+      trailing: const Icon(Icons.chevron_right), onTap: () { RolePreview.start('${r['name'] ?? r['key']}', List<String>.from((r['permissions'] as List? ?? []).map((x) => '$x'))); Navigator.of(c).popUntil((x) => x.isFirst); })),
+  ])));
 }

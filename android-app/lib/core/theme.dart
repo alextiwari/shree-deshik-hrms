@@ -7,7 +7,7 @@ class Brand {
   static String company = 'Shree Deshik Infra';
   static String tagline = 'YOUR FUTURE, OUR FOUNDATION';
   static String? logoUrl;
-  static const navy = Color(0xFF14264B), navy2 = Color(0xFF1E3A6E), navy3 = Color(0xFF2B4B86), orange = Color(0xFFE06A37), orange2 = Color(0xFFF4894F), orangeDeep = Color(0xFFC9541F);
+  static const navy = Color(0xFF14264B), navy2 = Color(0xFF1E3A6E), navy3 = Color(0xFF2B4B86), orange = Color(0xFFE97039), orange2 = Color(0xFFF4894F), orangeDeep = Color(0xFFC9541F);
   static const ok = Color(0xFF12A150), warn = Color(0xFFD97706), err = Color(0xFFDC2626), blue = Color(0xFF2563EB);
 
   /// Light / dark / follow phone. Saved on the phone.
