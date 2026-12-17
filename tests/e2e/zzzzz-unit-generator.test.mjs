@@ -29,3 +29,11 @@ test('unit generator: preview, create, no duplicates, template download', async 
     if (q) assert.ok(b.length > 6000);
   }
 });
+
+test('project master: unit types & floor plans section is saved with the project', async () => {
+  const p = ok(await api('admin', 'POST', '/projects-hub', { name: 'Types ' + Date.now(), crm_type: 'row_house' })).project;
+  ok(await api('admin', 'PATCH', `/projects-hub/${p.id}`, { profile: { unit_types: { types: [{ name: 'Type A', config: '3 BHK', land_area: 1200, construction_area: 1650, count: 20 }] } }, rera_no: 'PR/GJ/TEST/1', location: 'Namdha, Vapi' }));
+  const d = ok(await api('admin', 'GET', `/projects-hub/${p.id}`)); assert.equal(d.project.profile.unit_types.types[0].construction_area, 1650); assert.equal(d.project.location, 'Namdha, Vapi');
+  assert.equal((await api('admin', 'PATCH', `/projects-hub/${p.id}`, { profile: { nonsense: {} } })).status, 400);
+});
+

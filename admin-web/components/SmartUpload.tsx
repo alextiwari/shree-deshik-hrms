@@ -1,16 +1,17 @@
 'use client';
 // Smart inventory Excel upload (finds the project and type of every sheet by itself) and units from a plan photo (free OCR in the browser).
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import * as I from 'lucide-react';
 import { ErrorBox, Modal, useToast } from './ui';
 import { post, upload } from '@/lib/api';
 
 const TYPES: Record<string, string> = { row_house: 'Row house / villa', apartment: 'Apartment / tower', mixed: 'Residential + commercial', commercial: 'Commercial / shops', industrial: 'Industrial park', plot: 'Plots', farm_land: 'Farm land' };
 
-export function SmartExcelUpload({ projects, onClose, onDone }: { projects: any[]; onClose: () => void; onDone: () => void }) {
+export function SmartExcelUpload({ projects, onClose, onDone, initialFile }: { projects: any[]; onClose: () => void; onDone: () => void; initialFile?: File }) {
   const toast = useToast(); const [file, setFile] = useState<File | null>(null); const [sheets, setSheets] = useState<any[] | null>(null); const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState('');
   const detect = async (f: File) => { setFile(f); setErr(null); setBusy('Reading the file…'); try { const r = await upload('/crm/inventory/detect', f, {});
     setSheets(r.sheets.map((s: any) => ({ ...s, on: s.usable, target: s.project ? String(s.project.id) : (s.usable ? 'new' : ''), new_name: s.suggested_name, new_type: s.suggested_type, check: null }))); } catch (e) { setErr(e); } finally { setBusy(''); } };
+  useEffect(() => { if (initialFile) detect(initialFile); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [initialFile]);
   const set = (i: number, ch: any) => setSheets(sheets!.map((s, j) => j === i ? { ...s, ...ch, check: ch.check !== undefined ? ch.check : null } : s));
   const run = async (dry: boolean) => { setErr(null);
     try { const out = [...sheets!];
@@ -60,7 +61,7 @@ export function parsePlanText(text: string, cat: string) {
   }
   return rows;
 }
-export function PlanOcr({ pid, ptype, onClose, onDone }: { pid: number; ptype?: string | null; onClose: () => void; onDone: () => void }) {
+export function PlanOcr({ pid, ptype, onClose, onDone, initialFile }: { pid: number; ptype?: string | null; onClose: () => void; onDone: () => void; initialFile?: File }) {
   const toast = useToast(); const [img, setImg] = useState<string>(''); const [prog, setProg] = useState(''); const [text, setText] = useState(''); const [rows, setRows] = useState<any[]>([]); const [err, setErr] = useState<any>(null);
   const cat = ptype === 'row_house' ? 'Row house' : ptype === 'plot' || ptype === 'industrial' ? 'Plot' : ptype === 'commercial' ? 'Shop' : 'Flat';
   const areaKey = ptype === 'row_house' ? 'construction_sqft' : ptype === 'plot' || ptype === 'industrial' || ptype === 'farm_land' ? 'area_sqft' : 'carpet_sqft';
@@ -68,6 +69,7 @@ export function PlanOcr({ pid, ptype, onClose, onDone }: { pid: number; ptype?: 
     try { const T: any = await import('tesseract.js'); const w = await T.createWorker('eng', 1, { logger: (m: any) => m.status === 'recognizing text' && setProg(`Reading the plan… ${Math.round(m.progress * 100)}%`) });
       const r = await w.recognize(f); await w.terminate(); setText(r.data.text); setRows(parsePlanText(r.data.text, cat)); setProg(''); }
     catch (e: any) { setProg(''); setErr(new Error('Could not read the picture here (the reader needs internet the first time). You can type or paste the unit list below.')); } };
+  useEffect(() => { if (initialFile) read(initialFile); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [initialFile]);
   const set = (i: number, ch: any) => setRows(rows.map((r, j) => j === i ? { ...r, ...ch } : r));
   const save = async () => { setErr(null); try { const units = rows.filter(r => r.on && r.label).map(r => ({ label: r.label, category: r.category, config: r.config, floor: r.floor, [areaKey]: r.area }));
     const r = await post(`/projects-hub/${pid}/units/add`, { units, source: 'ocr' }); toast(`${r.added} units added${r.skipped.length ? `, ${r.skipped.length} already there` : ''}`); onDone(); } catch (e) { setErr(e); } };

@@ -1,6 +1,7 @@
 'use client';
 // Project Command Center: one project, one place. Everything here saves to the database and is used by the rest of the
 // system (inventory, bookings, WhatsApp kit, letters, collections …) through the same project and unit records.
+import { SmartProjectUpload, UnitTypes } from './ProjectSmart';
 import { ReactNode, useEffect, useMemo, useState } from 'react';
 import * as I from 'lucide-react';
 import { Badge, ErrorBox, Modal, PageHead, useLoad, useToast } from './ui';
@@ -85,12 +86,12 @@ function CreateProject({ onClose }: { onClose: () => void }) {
 }
 
 /* ------------------------------------------------------------------ the Command Center */
-const TABS: [string, string, any][] = [['overview', 'Overview', I.LayoutDashboard], ['details', 'Details', I.ClipboardList], ['about', 'About', I.BookOpen], ['by', 'Project by', I.Landmark], ['inventory', 'Inventory', I.Box], ['avail', 'Availability & clients', I.PieChart], ['live', 'Live units & booking', I.Grid3x3], ['plan3d', '3D & site plan', I.Rotate3d],
-  ['jv', 'JV & ownership', I.Handshake], ['charges', 'Charges', I.IndianRupee], ['plans', 'Payment plans', I.CalendarClock], ['amenities', 'Amenities', I.Trees], ['docs', 'Documents & media', I.FolderOpen],
-  ['construction', 'Construction', I.HardHat], ['sales', 'Sales', I.TrendingUp], ['custom', 'Custom sections', I.LayoutTemplate]];
-
+const TABS: [string, string, any][] = [['overview', 'Overview', I.LayoutDashboard], ['details', 'Details', I.ClipboardList], ['types', 'Unit types & floor plans', I.LayoutPanelTop], ['about', 'About', I.BookOpen], ['by', 'Project by', I.Landmark],
+  ['amenities', 'Amenities', I.Trees], ['docs', 'Documents & media', I.FolderOpen], ['charges', 'Charges', I.IndianRupee], ['plans', 'Payment plans', I.CalendarClock], ['jv', 'JV & ownership', I.Handshake], ['construction', 'Construction', I.HardHat], ['custom', 'Custom sections', I.LayoutTemplate],
+  ['inventory', 'Inventory', I.Box], ['live', 'Live units & booking', I.Grid3x3], ['avail', 'Availability & clients', I.PieChart], ['plan3d', '3D & 2D plans', I.Rotate3d], ['sales', 'Sales', I.TrendingUp]];
+const INV_TABS = ['inventory', 'live', 'avail', 'plan3d', 'sales'];
 export function ProjectCommandCenter() {
-  const [id, setId] = useState<number | null>(null); const [tab, setTab] = useState('overview'); const appCan = useApp().can;
+  const [id, setId] = useState<number | null>(null); const [tab, setTab] = useState('overview'); const appCan = useApp().can; const [smart, setSmart] = useState(false);
   useEffect(() => { const q = new URLSearchParams(location.search); setId(Number(q.get('id')) || null); const t = q.get('tab'); if (t) setTab(t); }, []);
   const D = useLoad<any>(id ? `/projects-hub/${id}` : null, [id]);
   const go = (t: string) => { setTab(t); try { const u = new URL(location.href); u.searchParams.set('tab', t); history.replaceState(null, '', u.toString()); } catch {} };
@@ -109,10 +110,13 @@ export function ProjectCommandCenter() {
       <div className="pcc-kpis">{[['Total units', k.total, I.Home, '#2563EB'], ['Available', k.available, I.CircleCheck, '#16A34A'], ['Booked', k.booked, I.CalendarCheck, '#E8611A'], ['Sold', k.sold, I.Handshake, '#DC2626']].map(([l, n, Ic, c]: any) =>
         <div key={l} className="pcc-kpi" style={{ ['--pc' as any]: c }}><span><Ic size={20} /></span><div><b>{n}</b><small>{l}</small></div></div>)}</div>
     </div>
-    <div className="pcc-tabs">{tabs.map(([t, l, Ic]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => go(t)}><Ic size={16} />{l}</button>)}</div>
+    {can && <div className="row mb" style={{ gap: 8, flexWrap: 'wrap' }}><button className="btn primary" onClick={() => setSmart(true)}><I.UploadCloud size={16} />Smart upload – any file</button><span className="small muted">Brochure, price list, Excel, floor plans, approvals, photos, 3D – recognised and filled in automatically</span></div>}
+    {([['Project', TABS.filter(([t]) => !INV_TABS.includes(t))], ['Inventory', TABS.filter(([t]) => INV_TABS.includes(t))]] as [string, any[]][]).map(([g, list]) => <div key={g} className="pcc-tabs"><span className="pcc-tabs-g">{g}</span>{tabs.filter(x => list.includes(x)).map(([t, l, Ic]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => go(t)}><Ic size={16} />{l}</button>)}</div>)}
+    {smart && <SmartProjectUpload d={d} onClose={() => setSmart(false)} onDone={D.reload} />}
     <div className="pcc-body">
       {tab === 'overview' && <Overview d={d} go={go} reload={D.reload} />}
       {tab === 'details' && <Details d={d} reload={D.reload} />}
+      {tab === 'types' && <UnitTypes d={d} reload={D.reload} />}
       {tab === 'about' && <About d={d} reload={D.reload} />}
       {tab === 'by' && <ProjectBy d={d} reload={D.reload} go={go} />}
       {tab === 'inventory' && <Inventory d={d} reload={D.reload} />}

@@ -3691,7 +3691,17 @@
 "1. Download all data": "1. पूरा डेटा डाउनलोड करें",
 "2. Upload edited file": "2. बदली हुई फ़ाइल अपलोड करें",
 "Sales by my team": "मेरी टीम की बिक्री",
-"Team commission earned": "टीम कमीशन कमाया"
+"Team commission earned": "टीम कमीशन कमाया",
+"Smart upload – any file": "स्मार्ट अपलोड – कोई भी फ़ाइल",
+"Unit types & floor plans": "यूनिट टाइप और फ़्लोर प्लान",
+"3D & 2D plans": "3D और 2D प्लान",
+"Projects (master)": "प्रोजेक्ट (मास्टर)",
+"Inventory (units)": "इन्वेंटरी (यूनिट)",
+"Save everything": "सब सेव करें",
+"Add unit type": "यूनिट टाइप जोड़ें",
+"Read unit numbers": "यूनिट नंबर पढ़ें",
+"Details found – tick what to fill": "मिली जानकारी – जो भरना है उस पर टिक करें",
+"Unit types found": "मिले यूनिट टाइप"
 },
 "hi_en": {
 "आज (Owner)": "Today (Owner)",
@@ -4378,7 +4388,17 @@
 "2. बदली हुई फ़ाइल अपलोड करें": "2. Upload edited file",
 "बदलाव जाँचें": "Check changes",
 "मेरी टीम की बिक्री": "Sales by my team",
-"टीम कमीशन कमाया": "Team commission earned"
+"टीम कमीशन कमाया": "Team commission earned",
+"स्मार्ट अपलोड – कोई भी फ़ाइल": "Smart upload – any file",
+"यूनिट टाइप और फ़्लोर प्लान": "Unit types & floor plans",
+"3D और 2D प्लान": "3D & 2D plans",
+"प्रोजेक्ट (मास्टर)": "Projects (master)",
+"इन्वेंटरी (यूनिट)": "Inventory (units)",
+"सब सेव करें": "Save everything",
+"यूनिट टाइप जोड़ें": "Add unit type",
+"यूनिट नंबर पढ़ें": "Read unit numbers",
+"मिली जानकारी – जो भरना है उस पर टिक करें": "Details found – tick what to fill",
+"मिले यूनिट टाइप": "Unit types found"
 },
 "hi_fix": {
 "आज (Owner)": "आज (मालिक)",

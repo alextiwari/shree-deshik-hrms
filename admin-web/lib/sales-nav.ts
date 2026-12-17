@@ -18,9 +18,10 @@ export const SALES_MODULES: SalesModule[] = [
     { href: '/crm/associates/', label: 'Associate tree', perm: ['crm.leads.all', 'crm.bookings'], icon: I.Network },
     { href: '/crm/targets/', label: 'Targets & incentives', perm: ['sales.targets', ...LEADS], icon: I.Target }] },
   { key: 'sales', label: 'Sales', icon: I.Building2, links: [
+    { href: '/projects-hub/', label: 'Projects (master)', perm: ['crm.inventory', 'crm.inventory.manage', 'crm.bookings', 'crm.leads.all'], icon: I.Building2 },
     { href: '/crm/overview/', label: 'Inventory overview', perm: ['crm.inventory', 'crm.bookings'], icon: I.LayoutGrid },
-    { href: '/crm/inventory/', label: 'Projects & units', perm: ['crm.inventory', 'crm.leads.own'], icon: I.Building },
-    { href: '/crm/plans/', label: '3D & site plan', perm: ['crm.inventory', ...LEADS], icon: I.Box },
+    { href: '/crm/inventory/', label: 'Inventory (units)', perm: ['crm.inventory', 'crm.leads.own'], icon: I.Building },
+    { href: '/crm/plans/', label: '3D & 2D plans', perm: ['crm.inventory', ...LEADS], icon: I.Box },
     { href: '/crm/units/', label: 'Bulk edit units', perm: ['crm.inventory', 'crm.inventory.manage'], icon: I.Table2 },
     { href: '/crm/charges/', label: 'Project charges', perm: ['crm.inventory', 'crm.bookings', 'crm.inventory.manage'], icon: I.ReceiptIndianRupee },
     { href: '/crm/letter-formats/', label: 'Letter formats', perm: ['settings.manage', 'crm.inventory.manage', 'crm.bookings'], icon: I.FileSignature },

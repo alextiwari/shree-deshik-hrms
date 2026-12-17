@@ -19,7 +19,7 @@ const EDIT = ['crm.inventory.manage', 'org.manage'];
 const canJv = (u: AuthUser) => can(u, 'crm.inventory.manage') || can(u, 'settings.manage');
 const PTYPES = ['plot', 'row_house', 'apartment', 'farm_land', 'commercial', 'mixed', 'industrial'];
 const STATUS = ['planned', 'active', 'on_hold', 'completed'];
-const SECTIONS = ['details', 'location', 'structure', 'dates', 'about', 'developer', 'jantri', 'custom_sections', 'branding', 'connectivity', 'legal', 'deliverables', 'pricing'];
+const SECTIONS = ['details', 'location', 'structure', 'dates', 'about', 'developer', 'jantri', 'custom_sections', 'branding', 'connectivity', 'legal', 'deliverables', 'pricing', 'unit_types'];
 const KINDS = ['builder', 'land_owner', 'co_builder', 'investor', 'other'];
 const OWN = ['builder', 'land_owner', 'partner', 'joint', 'unallocated'];
 const BASES = ['units', 'carpet', 'saleable', 'construction', 'plot', 'value', 'revenue', 'manual'];

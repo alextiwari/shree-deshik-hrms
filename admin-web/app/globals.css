@@ -942,3 +942,8 @@ body[data-fest="festival"] .shree-fab::after, body[data-fest="rakhi"] .shree-fab
 .p3d-unit a { margin-left: auto; background: #25D366; color: #fff; padding: 6px 12px; border-radius: 8px; text-decoration: none; font-weight: 600; }
 .p3d-st { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: #e5e7eb; } .p3d-st.available { background: #dcfce7; color: #166534; } .p3d-st.booked { background: #fee2e2; color: #991b1b; } .p3d-st.hold { background: #fef3c7; color: #92400e; }
 .p3d-err { padding: 60px 20px; text-align: center; color: #475569; } .p3d-note { font-size: 12px; color: #64748b; text-align: center; }
+
+/* project page: Project / Inventory tab groups */
+.pcc-tabs + .pcc-tabs { margin-top: -10px; }
+.pcc-tabs-g { align-self: center; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--c-muted); padding: 0 8px 0 6px; white-space: nowrap; }
+.pcc-slot.on { border-color: var(--c-primary); background: color-mix(in srgb, var(--c-primary) 8%, transparent); }
