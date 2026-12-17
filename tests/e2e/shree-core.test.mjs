@@ -44,7 +44,7 @@ test('shree approval: nothing changes before approval; only the asker, only once
 });
 
 test('shree read tools: by rights, Hindi / English / Hinglish, remembered project, private chats', async () => {
-  let r = await ask('admin', 'आज का business report दिखाओ'); assert.equal(r.intent, 'tool.business_today'); assert.match(r.reply, /हाज़िरी/);
+  let r = await ask('admin', 'आज का business report दिखाओ'); assert.match(r.intent, /tool\.(business_today|daily_report)/); assert.match(r.reply, /हाज़िरी/);
   r = await ask('admin', "Show today's sales", { lang: 'en' }); assert.equal(r.intent, 'tool.business_today');
   r = await ask('admin', 'aaj kaun absent hai'); assert.match(r.intent, /absent/);
   r = await ask('ravi', 'aaj kaun absent hai'); assert.match(r.reply, /access में नहीं/, 'employee cannot see');

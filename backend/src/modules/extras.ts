@@ -155,7 +155,8 @@ export class ExtrasController {
     await this.superAdmin(u); const dir = this.dir(); if (!fs.existsSync(dir)) return { available: false, files: [], status: null };
     const files = fs.readdirSync(dir).filter(f => /^(hrms|storage)-\d{8}-\d{6}\.(dump|tar\.gz)$/.test(f)).map(f => { const st = fs.statSync(path.join(dir, f)); return { name: f, size: st.size, at: st.mtime }; }).sort((a, b) => +b.at - +a.at);
     let status: any = null; try { status = JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8')); } catch { /* none yet */ }
-    return { available: true, files, status };
+    let offsite: any = null; try { offsite = JSON.parse(fs.readFileSync(path.join(dir, 'offsite.json'), 'utf8')); } catch { /* off-site copy not set up */ }
+    return { available: true, files, status, offsite };
   }
   @Get('admin/backups/:name') async backupFile(@Param('name') name: string, @User() u: AuthUser, @Res() res: any) {
     await this.superAdmin(u); if (!/^(hrms|storage)-\d{8}-\d{6}\.(dump|tar\.gz)$/.test(name)) throw new BadRequestException('Bad name');
