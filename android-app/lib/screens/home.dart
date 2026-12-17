@@ -271,6 +271,7 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
         ]))),
       Transform.translate(offset: const Offset(0, -60), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         for (final m in (today?['missed_out'] as List? ?? [])) ...[_missedCard(c, Map.from(m)), const SizedBox(height: 12)],
+        const FestivalBanner(),
         const TodayCard(),
         punchCard,
         if (overCard != null) ...[const SizedBox(height: 12), overCard],

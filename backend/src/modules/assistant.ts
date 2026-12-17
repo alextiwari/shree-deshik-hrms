@@ -11,6 +11,7 @@ import { Approvals } from '../core/approvals';
 import { LeaveEngine } from './leave-engine';
 import { shreeActions } from './shree-actions';
 import { matchTool, findProject, runTool } from './shree-tools';
+import { festivalAsked, festivalAnswer, festivalNow } from './festivals';
 import { ShreeApprovals, ShreeChats } from './shree-core';
 import { ShreeAi } from './shree-ai';
 
@@ -101,6 +102,9 @@ export class AssistantController {
     const asks = /(dikhao|dikha|batao|bata|show|list|kitne|kitni|kaun|कितने|कितनी|दिखाओ|बताओ|कौन|report|रिपोर्ट|summary)/i.test(t) && !/(mujhe|muje|meri|mera|मुझे|मेरी|मेरा|\bmy\b|\bi\b)/i.test(t);
     const early = asks ? matchTool(text) : null;
     if (early) { const project = await findProject(this.db, text, cx.project); const r = await runTool(early, { db: this.db, u, en, project }); cx.next = { project: project ?? cx.project ?? null, tool: early }; return { intent: r.intent, reply: r.reply, items: r.items }; }
+    // ---------- festivals: "Diwali kab hai", "agle tyohar", "is mahine ke tyohar" (not "Diwali par chutti chahiye")
+    const fq = festivalAsked(text);
+    if (fq && !/(chutti|chhutti|leave|छुट्टी|wfh)/i.test(t)) return { intent: 'festival', reply: await festivalAnswer(this.db, fq, text, en ? 'en' : 'hi') };
     const act = await shreeActions({ db: this.db, engine: this.engine, approvals: this.approvals, u, text, en });
     if (act) return act;
     // ---------- date / day / time
@@ -206,7 +210,7 @@ export class AssistantController {
       const r = await this.db.one(`SELECT count(*) FILTER (WHERE status = ANY('{open,in_progress,paused,reopened}') AND due_date < $1)::int late, count(*) FILTER (WHERE status='submitted')::int check, count(*) FILTER (WHERE status='completed' AND (completed_at AT TIME ZONE 'Asia/Kolkata')::date=$1)::int done FROM tasks WHERE recurrence IS NULL OR recurring_from IS NOT NULL`, [today]);
       return { intent: 'tasks', reply: T(`आज ${r.done} task पूरे हुए, ${r.late} देर से चल रहे हैं, ${r.check} check करने बाकी हैं।`, `Today ${r.done} tasks done, ${r.late} overdue, ${r.check} waiting for your check.`), action: { type: 'open', page: 'tasks' } };
     }
-    if (/^\s*(hello|hi|hey|hii|namaste|नमस्ते|हेलो|हैलो|good morning|सुप्रभात)\b/i.test(t) && t.trim().split(/\s+/).length <= 4) return { intent: 'hello', reply: T('नमस्ते! मैं Shree हूँ। हाज़िरी, task, material, meetings, visitors – कुछ भी पूछिए।', 'Hello! I am Shree. Ask me anything about attendance, tasks, material, meetings or visitors.') };
+    if (/^\s*(hello|hi|hey|hii|namaste|नमस्ते|हेलो|हैलो|good morning|सुप्रभात)\b/i.test(t) && t.trim().split(/\s+/).length <= 4) { const fs = await festivalNow(this.db).catch(() => null); const g = fs?.season ? (en ? fs.season.en : fs.season.hi) + '\n' : ''; return { intent: 'hello', reply: g + T('नमस्ते! मैं Shree हूँ। हाज़िरी, task, material, meetings, visitors – कुछ भी पूछिए।', 'Hello! I am Shree. Ask me anything about attendance, tasks, material, meetings or visitors.') }; }
     // ---------- read tools: business numbers, dues, units, absent, leave, sales performance (only what the person's rights allow)
     const tool = matchTool(text);
     if (tool) { const project = await findProject(this.db, text, cx.project); const r = await runTool(tool, { db: this.db, u, en, project }); cx.next = { project: project ?? cx.project ?? null, tool }; return { intent: r.intent, reply: r.reply, items: r.items }; }

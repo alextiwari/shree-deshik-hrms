@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { patch, post } from '@/lib/api';
 import { getLang, setLang } from '@/lib/i18n';
+import { chooseVoice, chosenVoice, setSpeed, speak, speed, stop, voicesFor } from '@/lib/voice';
+import { seasonText, useFestNow } from './Festivals';
 
 /** "Shree" voice assistant on the website: type or speak (mic), she answers by role and can also speak the answer. */
 type Msg = { me: boolean; text: string; action?: any; confirm?: any; done?: string };
@@ -16,22 +18,16 @@ export default function Shree() {
   const [tucked, setTucked] = useState(false);
   useEffect(() => { try { setTucked(localStorage.getItem('sdi.shreeTucked') === '1'); } catch {} }, []);
   const tuck = (t: boolean) => { setTucked(t); if (t) setOpen(false); try { localStorage.setItem('sdi.shreeTucked', t ? '1' : '0'); } catch {} }; const [msgs, setMsgs] = useState<Msg[]>([]); const [text, setText] = useState('');
-  const [conv, setConv] = useState<number | null>(null); const [busy, setBusy] = useState(false); const [listening, setListening] = useState(false); const [speak, setSpeak] = useState(true);
+  const [conv, setConv] = useState<number | null>(null); const [busy, setBusy] = useState(false); const [listening, setListening] = useState(false); const [speak_, setSpeak] = useState(true); const [vset, setVset] = useState(false); const [, bump] = useState(0); const fest = useFestNow();
   const rec = useRef<any>(null); const box = useRef<HTMLDivElement>(null); const router = useRouter();
   const SR = typeof window !== 'undefined' ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
 
-  useEffect(() => { if (open && msgs.length === 0) setMsgs([{ me: false, text: en ? 'Hello! I am Shree 🙏 Press the mic and speak, or type. Ask about attendance, tasks, material, meetings, visitors – or say "Assign Vansh a task that…", "Book a meeting tomorrow at 11 am".' : 'नमस्ते! मैं Shree हूँ 🙏 Mic दबाकर बोलिए या लिखिए। हाज़िरी, task, material, meetings, visitors पूछिए – या कहिए "Vansh को task दो कि…", "कल 11 बजे meeting लगाओ"।' }]); }, [open]);
+  useEffect(() => { if (open && msgs.length === 0) setMsgs([{ me: false, text: (fest?.season ? seasonText(fest.season) + '\n' : '') + (en ? 'Hello! I am Shree 🙏 Press the mic and speak, or type. Ask about attendance, tasks, material, meetings, visitors – or say "Assign Vansh a task that…", "Book a meeting tomorrow at 11 am".' : 'नमस्ते! मैं Shree हूँ 🙏 Mic दबाकर बोलिए या लिखिए। हाज़िरी, task, material, meetings, visitors पूछिए – या कहिए "Vansh को task दो कि…", "कल 11 बजे meeting लगाओ"।' )}]); }, [open]);
   useEffect(() => { box.current?.scrollTo({ top: 1e6, behavior: 'smooth' }); }, [msgs, busy]);
   useEffect(() => { const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') { e.preventDefault(); setOpen(o => !o); } }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
 
-  function say(t: string) {
-    if (!speak || typeof speechSynthesis === 'undefined') return;
-    speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t.replace(/[✓✅❌⏳👤👍🙏⛔🎂🎉📝📅💬📊🚫💰📦🏗️⚠️*]/gu, ''));
-    u.lang = en ? 'en-IN' : 'hi-IN'; u.rate = 1; u.pitch = 1.05;
-    const v = speechSynthesis.getVoices().filter(x => x.lang.toLowerCase().startsWith(en ? 'en' : 'hi'));
-    const pick = v.find(x => /female|swara|heera|kalpana|zira|neerja|google/i.test(x.name)) ?? v[0]; if (pick) u.voice = pick;
-    speechSynthesis.speak(u);
-  }
+  const vl = (en ? 'en' : 'hi') as 'en' | 'hi';
+  function say(t: string) { if (!speak_) return; speak(t, vl); }
   function act(a: any) {
     if (!a) return; const pages: Record<string, string> = { tasks: '/tasks/', approvals: '/approvals/', meetings: '/meetings/', leave: '/leave/my/', expenses: '/expenses/', payslip: '/payslips/', gps: '/gps/', settings: '/settings/', profile: '/m/', insurance: '/employees/' };
     if (a.type === 'open' && pages[a.page]) router.push(pages[a.page]); else if (a.type === 'task') router.push('/tasks/'); else if (a.type === 'meeting') router.push('/meetings/'); else if (a.type === 'go') router.push('/attendance/');
@@ -69,7 +65,7 @@ export default function Shree() {
   function mic() {
     if (!SR) { setMsgs(m => [...m, { me: false, text: en ? 'Voice needs Google Chrome or Microsoft Edge. You can type instead.' : 'आवाज़ के लिए Google Chrome या Microsoft Edge चाहिए। आप लिख भी सकते हैं।' }]); return; }
     if (listening) { rec.current?.stop(); return; }
-    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+    stop();
     const r = new SR(); rec.current = r; r.lang = en ? 'en-IN' : 'hi-IN'; r.interimResults = true; r.continuous = false;
     let final = '';
     r.onresult = (e: any) => { let t = ''; for (const x of e.results) t += x[0].transcript; setText(t); if (e.results[e.results.length - 1].isFinal) final = t; };
@@ -85,7 +81,16 @@ export default function Shree() {
     {open && <div className="shree-panel">
       <div className="shree-head"><div className="shree-av">श्री</div><div style={{ flex: 1 }}><b>Shree</b><div className="small" style={{ opacity: .8 }}>{en ? 'Your assistant – voice or text' : 'आपकी assistant – बोलिए या लिखिए'}</div></div>
         <button className="shree-ic" title={en ? 'New chat' : 'नई बातचीत'} onClick={() => { setConv(null); setMsgs([]); }}>＋</button>
-        <button className="shree-ic" title={en ? 'Speak answers' : 'जवाब बोलकर सुनाएँ'} onClick={() => { setSpeak(!speak); if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); }}>{speak ? '🔊' : '🔇'}</button></div>
+        <button className="shree-ic" title={en ? 'Speak answers' : 'जवाब बोलकर सुनाएँ'} onClick={() => { setSpeak(!speak_); stop(); }}>{speak_ ? '🔊' : '🔇'}</button>
+        <button className="shree-ic" title={en ? 'Voice & speed' : 'आवाज़ और रफ़्तार'} onClick={() => setVset(!vset)}>⚙</button></div>
+      {vset && <div className="shree-vset">
+        <label>{en ? 'Voice' : 'आवाज़'}<select value={chosenVoice(vl)?.name ?? ''} onChange={e => { chooseVoice(vl, e.target.value); bump(x => x + 1); speak(en ? 'Namaste, I am Shree. How can I help you today?' : 'नमस्ते, मैं श्री हूँ। बताइए, आज मैं आपकी क्या मदद करूँ?', vl); }}>
+          {!voicesFor(vl).length && <option value="">{en ? 'No voice in this browser' : 'इस browser में आवाज़ नहीं'}</option>}
+          {voicesFor(vl).map(v => <option key={v.name} value={v.name}>{v.name.replace(/Microsoft |Google /, '')}{/natural|online/i.test(v.name) ? ' ★' : ''}</option>)}</select></label>
+        <label>{en ? 'Speed' : 'रफ़्तार'}<input type="range" min={0.8} max={1.25} step={0.05} defaultValue={speed()} onChange={e => setSpeed(Number(e.target.value))} /></label>
+        <button className="btn sm" onClick={() => speak(en ? 'Namaste! Today we have two follow up calls and one site visit. Shall I show them?' : 'नमस्ते! आज दो follow-up call और एक site visit है। दिखाऊँ?', vl)}>▶ {en ? 'Test' : 'सुनें'}</button>
+        <div className="small" style={{ opacity: .75 }}>{en ? '★ = most natural. Microsoft Edge has the most natural free voices.' : '★ = सबसे natural आवाज़। Microsoft Edge में सबसे natural मुफ़्त आवाज़ें हैं।'}</div>
+      </div>}
       <div className="shree-body" ref={box}>
         {msgs.map((m, i) => <div key={i} className={`shree-msg ${m.me ? 'me' : ''}`}><div style={{ whiteSpace: 'pre-line' }}>{m.text}</div>
           {m.confirm && !m.done && <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}><button className="btn sm primary" onClick={() => confirm(i)}>✓ {en ? 'Approve & do it' : 'हाँ, कर दो'}</button>

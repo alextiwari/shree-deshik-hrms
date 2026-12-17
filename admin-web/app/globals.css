@@ -856,3 +856,50 @@ button.own-badge { cursor: pointer; padding: 7px 12px; font-size: 13px; } button
 .tw-amt { margin-left: auto; white-space: nowrap; }
 .tw-empty { display: flex; align-items: center; gap: 7px; padding: 16px 14px; color: var(--c-success); font-size: 13.5px; }
 .tw-more { display: block; padding: 9px 14px; font-size: 13px; font-weight: 600; border-top: 1px solid var(--c-border); }
+/* ---------- festivals: calendar page + festive look (body[data-fest]) ---------- */
+.fest-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 14px; align-items: start; }
+@media (max-width: 520px) { .fest-grid { grid-template-columns: 1fr; } }
+.fest-row { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-top: 1px solid var(--c-border); }
+.fest-row.past { opacity: .55; } .fest-row.off { opacity: .4; text-decoration: line-through; }
+.fest-row.today { background: color-mix(in srgb, var(--c-primary) 10%, transparent); }
+.fest-day { width: 40px; text-align: center; line-height: 1.05; } .fest-day b { font-size: 19px; display: block; } .fest-day small { font-size: 11px; color: var(--c-text-muted); }
+.fest-emo { font-size: 22px; width: 28px; text-align: center; }
+.fest-kind { font-size: 11px; font-weight: 700; border: 1px solid; border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+.fest-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; background: var(--c-surface); border: 1px solid var(--c-border); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.fest-chip.big { padding: 7px 13px; font-size: 13.5px; background: color-mix(in srgb, var(--c-primary) 10%, var(--c-surface)); border-color: color-mix(in srgb, var(--c-primary) 35%, transparent); }
+.fest-banner { position: relative; overflow: hidden; border-radius: 14px; padding: 12px 16px; margin-bottom: 14px; background: var(--c-surface); border: 1px solid var(--c-border); }
+.fest-banner.on { color: #fff; border: 0; box-shadow: var(--shadow-sm); background: linear-gradient(110deg, #7a1d1d, #b91c1c 45%, #166534); }
+.fest-banner.t-newyear { background: linear-gradient(110deg, #0F1B2D, #312e81 55%, #E97039); }
+.fest-banner.t-diwali { background: linear-gradient(110deg, #7c2d12, #E97039 50%, #f59e0b); }
+.fest-banner.t-holi { background: linear-gradient(110deg, #db2777, #f59e0b 35%, #22c55e 65%, #3b82f6); }
+.fest-banner.t-navratri { background: linear-gradient(110deg, #9d174d, #E97039 60%, #eab308); }
+.fest-banner.t-uttarayan { background: linear-gradient(110deg, #0369a1, #38bdf8 60%, #E97039); }
+.fest-banner.t-eid { background: linear-gradient(110deg, #064e3b, #15803d); }
+.fest-banner.t-national { background: linear-gradient(110deg, #ea580c, #f8fafc 50%, #15803d); color: #0F1B2D; }
+.fest-banner.t-festival, .fest-banner.t-rakhi, .fest-banner.t-janmashtami, .fest-banner.t-ganesh { background: linear-gradient(110deg, #9a3412, #E97039); }
+.fest-greet { position: relative; display: flex; align-items: center; gap: 10px; font-size: 16px; }
+.fest-emoji { font-size: 30px; filter: drop-shadow(0 2px 4px rgba(0,0,0,.25)); }
+.fest-next { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.fest-banner.on .fest-next .muted, .fest-banner.on .fest-next a { color: rgba(255,255,255,.9); }
+.fest-banner.on .fest-chip { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.3); color: inherit; }
+.fest-snow { position: absolute; inset: 0; pointer-events: none; }
+.fest-snow i { position: absolute; top: -8px; width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.9); animation: fest-fall linear infinite; }
+.fest-snow i:nth-child(3n) { width: 4px; height: 4px; opacity: .7; }
+@keyframes fest-fall { to { transform: translate(18px, 140px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .fest-snow { display: none; } }
+/* Shree button dressed for the season */
+body[data-fest] .shree-fab { position: relative; }
+body[data-fest] .shree-fab::after { position: absolute; top: -12px; right: -6px; font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,.3)); }
+body[data-fest="christmas"] .shree-fab::after { content: '🎅'; }
+body[data-fest="christmas"] .shree-fab { background: linear-gradient(135deg, #b91c1c, #E97039); box-shadow: 0 0 0 3px #fff, 0 0 0 5px #166534, var(--shadow-lg); }
+body[data-fest="newyear"] .shree-fab::after { content: '🎉'; }
+body[data-fest="diwali"] .shree-fab::after { content: '🪔'; }
+body[data-fest="holi"] .shree-fab::after { content: '🎨'; }
+body[data-fest="navratri"] .shree-fab::after { content: '💃'; }
+body[data-fest="uttarayan"] .shree-fab::after { content: '🪁'; }
+body[data-fest="eid"] .shree-fab::after { content: '🌙'; }
+body[data-fest="national"] .shree-fab::after { content: '🇮🇳'; }
+body[data-fest="festival"] .shree-fab::after, body[data-fest="rakhi"] .shree-fab::after, body[data-fest="janmashtami"] .shree-fab::after, body[data-fest="ganesh"] .shree-fab::after { content: '✨'; }
+.shree-vset { display: grid; gap: 8px; padding: 10px 14px; background: var(--c-surface-alt); border-bottom: 1px solid var(--c-border); font-size: 13px; }
+.shree-vset label { display: flex; align-items: center; gap: 8px; } .shree-vset select { flex: 1; min-width: 0; padding: 5px 8px; font-size: 12.5px; } .shree-vset input[type=range] { flex: 1; }
+@media (max-width: 560px) { .fest-row { gap: 7px; padding: 8px 10px; } .fest-kind { display: none; } .fest-emo { width: 22px; font-size: 19px; } }

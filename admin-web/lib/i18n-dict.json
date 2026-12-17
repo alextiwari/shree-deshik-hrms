@@ -3664,7 +3664,9 @@
 "Papers ending in 30 days": "30 दिन में खत्म होने वाले कागज़",
 "Open all": "सब खोलें",
 "Seen in bank": "बैंक में देखा",
-"Deposited": "जमा किया"
+"Deposited": "जमा किया",
+"Festival calendar": "त्योहार कैलेंडर",
+"Voice & speed": "आवाज़ और रफ़्तार"
 },
 "hi_en": {
 "आज (Owner)": "Today (Owner)",
@@ -4318,7 +4320,9 @@
 "30 दिन में खत्म होने वाले कागज़": "Papers ending in 30 days",
 "सब खोलें": "Open all",
 "बैंक में देखा": "Seen in bank",
-"जमा किया": "Deposited"
+"जमा किया": "Deposited",
+"आवाज़ और रफ़्तार": "Voice & speed",
+"त्योहार कैलेंडर": "Festival calendar"
 },
 "hi_fix": {
 "आज (Owner)": "आज (मालिक)",

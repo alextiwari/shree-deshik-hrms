@@ -9,6 +9,7 @@ import { api, fmtDate, fmtDT, get, inr } from '@/lib/api';
 import { ErrorBox, useLoad, useToast } from './ui';
 import { CallBtns } from './CallBtns';
 import { BookingModal, LeadModal } from './Crm';
+import { FestiveBanner } from './Festivals';
 
 const ICON: Record<string, any> = { tasks: I.ListTodo, followups: I.PhoneCall, visits: I.MapPin, dues: I.IndianRupee, verify: I.ShieldCheck, deposit: I.Landmark, waiting: I.Hourglass, bounced: I.CircleX, on_leave: I.Plane, missed: I.AlarmClockOff, papers: I.FileWarning };
 const TONE: Record<string, string> = { followups: 'blue', visits: 'violet', dues: 'orange', verify: 'green', deposit: 'green', waiting: 'amber', bounced: 'red', tasks: 'navy', on_leave: 'grey', missed: 'amber', papers: 'red' };
@@ -54,6 +55,7 @@ export function TodayWork() {
         <p>{T.loading ? 'Checking your work…' : total ? <>You have <b>{total}</b> things to do today. Start from the top.</> : 'Nothing pending right now. 🎉'}</p></div>
       <button className="btn" onClick={() => T.reload()}><I.RefreshCw size={14} />Refresh</button>
     </div>
+    <FestiveBanner />
     <ErrorBox e={T.error} />
     {d && <div className="tw-chips">
       {appr > 0 && <Link href="/approvals/" className="tw-chip red"><I.Inbox size={16} /><b>{appr}</b> approvals waiting for you</Link>}

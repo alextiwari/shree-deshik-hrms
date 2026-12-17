@@ -92,6 +92,8 @@ class _ShreeState extends State<ShreeChat> {
   static const examples = ['कल से 2 दिन की छुट्टी चाहिए', 'आज 1 घंटा late आऊँगा', 'मेरी छुट्टी कितनी बची है?', 'आज किसका birthday है?', 'मेरे task बताओ', 'English में बात करो'];
 
   @override void initState() { super.initState(); _initTts(); msgs.add({'me': false, 'text': L.t(widget.autoListen ? 'जी, बोलिए… 🎧' : 'नमस्ते! मैं Shree हूँ 🙏 Mic दबाकर बोलिए या लिखिए।')});
+    // festive greeting on top (Christmas, Diwali, Eid …) when today is in a festival season
+    if (!widget.autoListen) Api.I.get('/festivals/today').then((f) { final se = f is Map ? f['season'] : null; if (se is Map && mounted) setState(() => msgs.insert(0, {'me': false, 'text': '${se[L.lang.value == 'en' ? 'en' : L.lang.value == 'gu' ? 'gu' : 'hi'] ?? ''}'})); }).catchError((_) {});
     if (widget.autoListen) Future.delayed(const Duration(milliseconds: 350), () async { if (!mounted) return; await _initTts(); try { await _tts.awaitSpeakCompletion(true); await _tts.speak(L.lang.value == 'en' ? 'Yes, please tell me.' : 'जी, बोलिए'); await _tts.awaitSpeakCompletion(false); } catch (_) {} if (mounted) listen(); }); }
   @override void dispose() { _stt.cancel(); _tts.stop(); super.dispose(); }
   String? _ttsLang;
@@ -137,7 +139,7 @@ class _ShreeState extends State<ShreeChat> {
       _say('${r['reply']}');
     } catch (e) { if (mounted) setState(() { msgs.add({'me': false, 'text': '${L.t('माफ़ कीजिए, अभी server से जवाब नहीं मिला')}: $e'}); thinking = false; }); }
   }
-  Future<void> _say(String t) async { if (!speak) return; try { await _initTts(); await _tts.speak(t.replaceAll(RegExp(r'[✓✅❌⏳👤👍🙏⛔🎂🎉📝📅💬📊🚫💰📦🏗️⚠️*]'), '').replaceAll(RegExp(r'\s+'), ' ')); } catch (_) {} }
+  Future<void> _say(String t) async { if (!speak) return; try { await _initTts(); await _tts.speak(ShreeVoice.natural(t)); } catch (_) {} }
 
   /// "Yes" → Shree sends exactly what she showed, with the person's own login (all normal rules apply).
   Future<void> _confirm(Map m) async {

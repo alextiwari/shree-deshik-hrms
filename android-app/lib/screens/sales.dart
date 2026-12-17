@@ -92,6 +92,7 @@ class _SalesHomeS extends State<SalesHome> {
       Padding(padding: const EdgeInsets.fromLTRB(14, 6, 14, 24), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _greeting(c),
         const SizedBox(height: 14),
+        const FestivalBanner(),
         const TodayCard(),
         Row(children: [
           _kpi(Icons.groups_rounded, kGold, mo['leads'], 'Total Leads', tr['leads'], () => widget.app.go(1)), _kpi(Icons.call, kGreen, mo['calls'], 'Calls Done', tr['calls'], () => open(c, const TelecallPage())),

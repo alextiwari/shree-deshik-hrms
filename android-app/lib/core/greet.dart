@@ -35,7 +35,7 @@ class Greeter {
     final t = text(inn: inn, name: name, lateMinutes: lateMinutes, workedMinutes: workedMinutes);
     Timer(speakAfter, () async {
       try {
-        await ShreeVoice.apply(_tts); await _tts.speak(t.speak);
+        await ShreeVoice.apply(_tts); await _tts.speak(ShreeVoice.natural(t.speak));
       } catch (_) {}
     });
     if (!context.mounted) return;

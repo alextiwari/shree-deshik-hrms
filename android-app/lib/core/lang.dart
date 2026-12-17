@@ -21,6 +21,12 @@ class L {
     // ---- project map
     "Location": {'hi': "लोकेशन", 'gu': "લોકેશન"},
     // ---- project command center (phone)
+    "Speed": {'hi': "रफ़्तार", 'gu': "ઝડપ"},
+    "Voices marked \"needs internet\" sound the most natural.": {'hi': "इंटरनेट वाली आवाज़ें सबसे स्वाभाविक लगती हैं।", 'gu': "\"needs internet\" વાળા અવાજ સૌથી કુદરતી લાગે છે."},
+    "Festival calendar": {'hi': "त्योहार कैलेंडर", 'gu': "તહેવાર કેલેન્ડર"},
+    "Coming festivals": {'hi': "आने वाले त्योहार", 'gu': "આવનારા તહેવારો"},
+    "Full calendar": {'hi': "पूरा कैलेंडर", 'gu': "આખું કેલેન્ડર"},
+    "date depends on the moon": {'hi': "तारीख चाँद के हिसाब से", 'gu': "તારીખ ચંદ્ર પ્રમાણે"},
     "Today – my work": {'hi': "आज का काम", 'gu': "આજનું કામ"},
     "things to do today": {'hi': "काम आज करने हैं", 'gu': "કામ આજે કરવાનાં છે"},
     "My tasks": {'hi': "मेरे काम", 'gu': "મારાં કામ"},

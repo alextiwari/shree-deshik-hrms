@@ -104,3 +104,59 @@ class _TodayPageS extends State<TodayPage> {
   Widget _chip(IconData i, String t, Color col) => Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7), decoration: BoxDecoration(color: col.withValues(alpha: .1), borderRadius: BorderRadius.circular(20)),
     child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(i, size: 15, color: col), const SizedBox(width: 5), Text(t, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: col))]));
 }
+
+// ---------------------------------------------------------------- festivals: festive banner + calendar
+const _season = {'christmas': [Color(0xFF7A1D1D), Color(0xFF166534)], 'newyear': [Color(0xFF0F1B2D), Color(0xFFE97039)], 'diwali': [Color(0xFF7C2D12), Color(0xFFF59E0B)], 'holi': [Color(0xFFDB2777), Color(0xFF22C55E)],
+  'navratri': [Color(0xFF9D174D), Color(0xFFEAB308)], 'uttarayan': [Color(0xFF0369A1), Color(0xFFE97039)], 'eid': [Color(0xFF064E3B), Color(0xFF15803D)], 'national': [Color(0xFFEA580C), Color(0xFF15803D)]};
+String _fname(Map x) => L.lang.value == 'en' ? '${x['name']}' : '${x['name_hi'] ?? x['name']}';
+
+/// Festive greeting + next festivals on the home screens (only when there is something to show).
+class FestivalBanner extends StatefulWidget { const FestivalBanner({super.key}); @override State<FestivalBanner> createState() => _FestivalBannerS(); }
+class _FestivalBannerS extends State<FestivalBanner> {
+  Map? d;
+  @override void initState() { super.initState(); Api.I.get('/festivals/today').then((r) { if (mounted && r is Map) setState(() => d = Map.from(r)); }).catchError((_) {}); }
+  @override Widget build(BuildContext c) {
+    final se = d?['season'] as Map?; final next = ((d?['upcoming'] as List?) ?? []).take(3).toList();
+    if (d == null || (se == null && next.isEmpty)) return const SizedBox.shrink();
+    final cols = _season[se?['theme']] ?? (se != null ? const [Color(0xFF9A3412), Color(0xFFE97039)] : null);
+    final fg = cols == null ? null : Colors.white;
+    final greet = se == null ? null : '${se[L.lang.value == 'en' ? 'en' : L.lang.value == 'gu' ? 'gu' : 'hi'] ?? ''}';
+    return Padding(padding: const EdgeInsets.only(bottom: 12), child: InkWell(borderRadius: BorderRadius.circular(18), onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const FestivalsPage())),
+      child: Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), gradient: cols == null ? null : LinearGradient(colors: cols), color: cols == null ? Theme.of(c).cardColor : null,
+          boxShadow: const [BoxShadow(color: Color(0x22000000), blurRadius: 10, offset: Offset(0, 4))]),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (greet != null) Row(children: [Text('${se!['emoji'] ?? '🎉'}', style: const TextStyle(fontSize: 30)), const SizedBox(width: 10), Expanded(child: Text(greet, style: TextStyle(color: fg, fontWeight: FontWeight.w800, fontSize: 15.5)))]),
+          if (next.isNotEmpty) ...[if (greet != null) const SizedBox(height: 10),
+            Text(L.t('Coming festivals'), style: TextStyle(color: fg?.withValues(alpha: .85), fontSize: 12, fontWeight: FontWeight.w700)), const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 6, children: [for (final x in next) Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: fg == null ? Brand.orange.withValues(alpha: .1) : Colors.white.withValues(alpha: .18), borderRadius: BorderRadius.circular(20)),
+              child: Text('${x['emoji'] ?? ''} ${_fname(Map.from(x))} · ${_d(x['fest_date'])}${x['tentative'] == true ? '*' : ''}', style: TextStyle(color: fg, fontSize: 12.5, fontWeight: FontWeight.w600)))])],
+        ]))));
+  }
+}
+
+/// Festival calendar (year chips, month-wise list). Today's festival is highlighted; * = date depends on the moon.
+class FestivalsPage extends StatefulWidget { const FestivalsPage({super.key}); @override State<FestivalsPage> createState() => _FestivalsPageS(); }
+class _FestivalsPageS extends State<FestivalsPage> {
+  int year = DateTime.now().year; List<int> years = [];
+  @override void initState() { super.initState(); Api.I.get('/festivals/years').then((r) { if (mounted && r is List) setState(() => years = r.map((e) => (e as num).toInt()).toList()); }).catchError((_) {}); }
+  @override Widget build(BuildContext c) {
+    final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    return Scaffold(appBar: AppBar(title: Text(L.t('Festival calendar'))), body: Column(children: [
+      if (years.isNotEmpty) SizedBox(height: 52, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(12, 8, 12, 4), children: [
+        for (final y in years) Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(label: Text('$y'), selected: y == year, onSelected: (_) => setState(() => year = y)))])),
+      Expanded(child: Loader<List>(key: ValueKey(year), load: () async => List.from(await Api.I.get('/festivals?year=$year')), builder: (c, rows, _) {
+        if (rows.isEmpty) return Center(child: Text(L.t('Nothing pending')));
+        final byMonth = <String, List<Map>>{}; for (final r in rows) { final m = Map.from(r); byMonth.putIfAbsent('${m['fest_date']}'.substring(0, 7), () => []).add(m); }
+        return ListView(padding: const EdgeInsets.fromLTRB(12, 4, 12, 30), children: [
+          for (final e in byMonth.entries) Card(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(padding: const EdgeInsets.fromLTRB(14, 12, 14, 6), child: Text(DateFormat('MMMM yyyy').format(DateTime.parse('${e.key}-01')), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+            for (final x in e.value) Container(color: x['fest_date'] == today ? Brand.orange.withValues(alpha: .12) : null, child: ListTile(dense: true,
+              leading: SizedBox(width: 44, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Text('${x['fest_date']}'.substring(8), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)), Text(DateFormat('EEE').format(DateTime.parse('${x['fest_date']}')), style: const TextStyle(fontSize: 11))])),
+              title: Text('${x['emoji'] ?? '🎉'}  ${_fname(x)}${x['tentative'] == true ? ' *' : ''}', style: TextStyle(fontWeight: FontWeight.w700, color: '${x['fest_date']}'.compareTo(today) < 0 ? Colors.grey : null)),
+              subtitle: x['tentative'] == true ? Text('* ${L.t('date depends on the moon')}', style: const TextStyle(fontSize: 11)) : null)),
+          ])),
+        ]);
+      })),
+    ]));
+  }
+}
