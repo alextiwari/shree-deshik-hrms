@@ -1,5 +1,18 @@
 {
 "en_hi": {
+"Categories & fields": "श्रेणियाँ और फ़ील्ड",
+"Stacking plan": "मंज़िल-वार यूनिट प्लान",
+"Pricing & rate plan": "कीमत और रेट प्लान",
+"Project categories & fields": "प्रोजेक्ट श्रेणियाँ और फ़ील्ड",
+"Inventory stacking plan": "इन्वेंटरी मंज़िल-वार प्लान",
+"Reverse calculator": "उल्टा रेट कैलकुलेटर",
+"Make inventory codes": "इन्वेंटरी कोड बनाएँ",
+"Code format": "कोड का ढाँचा",
+"Area units": "क्षेत्रफल की इकाइयाँ",
+"New category": "नई श्रेणी",
+"Save pricing": "कीमत सेव करें",
+"Fixed price": "तय कीमत",
+"Effective rate (reverse calculation)": "असल रेट (उल्टी गणना)",
 "Overview": "सार",
 "Dashboard": "डैशबोर्ड",
 "My Approvals": "मेरी मंज़ूरियाँ",
