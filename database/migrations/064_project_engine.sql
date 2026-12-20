@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS project_categories (
   icon text,
   color text,
   unit_word text,                           -- what one unit is called: Flat, Villa, Shop, Plot …
-  legacy_type text,                         -- old projects.crm_type this matches (for old projects and the unit Excel)
+  legacy_type text,                         -- old projects.crm_type this matches (one subcategory per old type) (for old projects and the unit Excel)
   default_price_mode text NOT NULL DEFAULT 'fixed' CHECK (default_price_mode IN ('fixed','rate','hybrid','formula')),
   default_area_basis text,
   default_status text NOT NULL DEFAULT 'available',
@@ -147,18 +147,18 @@ ON CONFLICT DO NOTHING;
 
 WITH s(parent, code, name, unit_word, legacy, mode, basis, sort) AS (VALUES
  ('RES','APT','Apartment / Flat','Flat','apartment','rate','saleable',1),
- ('RES','VIL','Villa','Villa','row_house','fixed','construction',2),
+ ('RES','VIL','Villa','Villa',NULL,'fixed','construction',2),
  ('RES','RH','Row House','Row house','row_house','fixed','construction',3),
  ('RES','DUP','Duplex / Triplex','Unit',NULL,'fixed','construction',4),
  ('RES','BUN','Bungalow','Bungalow',NULL,'fixed','plot',5),
  ('RES','RPL','Residential Plot','Plot','plot','rate','plot',6),
  ('RES','FARM','Farm Land','Plot','farm_land','rate','plot',7),
  ('COM','SHP','Shop','Shop','commercial','rate','saleable',1),
- ('COM','OFF','Office','Office','commercial','rate','saleable',2),
- ('COM','SHW','Showroom','Showroom','commercial','rate','saleable',3),
+ ('COM','OFF','Office','Office',NULL,'rate','saleable',2),
+ ('COM','SHW','Showroom','Showroom',NULL,'rate','saleable',3),
  ('COM','CPL','Commercial Plot','Plot',NULL,'rate','plot',4),
  ('IND','IPL','Industrial Plot','Plot','industrial','rate','plot',1),
- ('IND','SHD','Industrial Shed','Shed','industrial','rate','construction',2),
+ ('IND','SHD','Industrial Shed','Shed',NULL,'rate','construction',2),
  ('IND','WH','Warehouse','Warehouse',NULL,'rate','construction',3),
  ('MIX','RCT','Residential + Commercial Tower','Unit','mixed','rate','saleable',1))
 INSERT INTO project_categories(parent_id, code, name, unit_word, legacy_type, default_price_mode, default_area_basis, sort)
