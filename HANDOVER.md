@@ -34,7 +34,8 @@ So after every finished change tell Alex: *"Website par Settings → Updates →
 
 ## 3. Rules for changing code
 
-- **Never edit an existing migration.** Add a new file with the next number (latest: `019_crm_project_plans.sql`). Migrations must be safe to run on the live data (use `IF NOT EXISTS`, `ON CONFLICT`, guarded UPDATEs).
+- **Never edit an existing migration.** Add a new file with the next number (latest: `064_project_engine.sql`). Migrations must be safe to run on the live data (use `IF NOT EXISTS`, `ON CONFLICT`, guarded UPDATEs).
+- Project categories, unit fields, pricing modes (fixed / rate / hybrid / formula), inventory codes and the stacking plan: read `documentation/PROJECT_ENGINE.md` first. `crm_units.rate` stays the base price; a fixed price is never recalculated from area.
 - System roles are refilled from `shared/src/index.ts` only when a role's permissions are empty; migrations that add permissions must use `WHERE cardinality(permissions) > 0`.
 - Effective permissions = role ∪ user grants − user revokes. Check permissions on the **server** for every endpoint (`@Perm(...)`, `scopeFilter`). The app/website only hides buttons.
 - Add or extend an e2e test for every feature (`tests/e2e/workflows.test.mjs`, `zz-leave-management.test.mjs`). `npm run test:e2e` must stay green. Local run: start Postgres, `node backend/dist/cli/seed-demo.js` (DEMO_PASSWORD), start `node backend/dist/main.js`, then `npm run test:e2e`.

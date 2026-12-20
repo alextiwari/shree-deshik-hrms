@@ -19,6 +19,9 @@ export const SALES_MODULES: SalesModule[] = [
     { href: '/crm/targets/', label: 'Targets & incentives', perm: ['sales.targets', ...LEADS], icon: I.Target }] },
   { key: 'sales', label: 'Sales', icon: I.Building2, links: [
     { href: '/projects-hub/', label: 'Projects (master)', perm: ['crm.inventory', 'crm.inventory.manage', 'crm.bookings', 'crm.leads.all'], icon: I.Building2 },
+    { href: '/projects-hub/stacking/', label: 'Stacking plan', perm: ['crm.inventory', 'crm.leads.own', 'crm.leads.all'], icon: I.LayoutGrid },
+    { href: '/projects-hub/pricing/', label: 'Pricing & rate plan', perm: ['crm.inventory', 'crm.inventory.manage'], icon: I.IndianRupee },
+    { href: '/projects-hub/categories/', label: 'Categories & fields', perm: ['project.categories', 'crm.inventory.manage'], icon: I.Shapes },
     { href: '/crm/overview/', label: 'Inventory overview', perm: ['crm.inventory', 'crm.bookings'], icon: I.LayoutGrid },
     { href: '/crm/inventory/', label: 'Inventory (units)', perm: ['crm.inventory', 'crm.leads.own'], icon: I.Building },
     { href: '/crm/plans/', label: '3D & 2D plans', perm: ['crm.inventory', ...LEADS], icon: I.Box },
