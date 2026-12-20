@@ -1,4 +1,8 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import ExcelJS from 'exceljs';
+import { Files } from '../core/files';
+import { cleanXlsx } from './crm-import';
 import { Db, Q } from '../core/db';
 import { Audit } from '../core/audit';
 import { AuthUser, Perm, User, can } from '../core/auth';
@@ -24,7 +28,7 @@ const catOut = (r: any) => ({ ...r, field_count: Number(r.field_count ?? 0), pro
 
 @Controller('project-engine')
 export class ProjectEngineController {
-  constructor(private db: Db, private audit: Audit) {}
+  constructor(private db: Db, private audit: Audit, private files: Files) {}
 
   // ================================================================= area units
   async uoms(c: Q = this.db.pool): Promise<Uoms> {
@@ -276,6 +280,116 @@ export class ProjectEngineController {
     });
     await this.audit.log(u, 'crm.unit.details', 'crm_unit', uid, null, res);
     return { ok: true, ...res };
+  }
+
+
+  // ================================================================= unit files + unit data sheet (all units × fields, Excel in / out)
+  /** Upload a file into a unit's file field (sale deed PDF, index copy, tax receipt …). Stored as a private CRM file. */
+  @Perm(...UNIT_EDIT) @Post('units/:id/files/:key') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 25 << 20 } }))
+  async unitFile(@Param('id') id: string, @Param('key') key: string, @UploadedFile() file: any, @User() u: AuthUser) {
+    const uid = idParam(id); const x = await this.unit(this.db.pool, uid);
+    const f = x.category_id ? (await this.fieldsFor(this.db.pool, x.category_id, x.project_id)).find(z => z.key === key) : null;
+    if (!f || !['file', 'image'].includes(f.type)) throw new BadRequestException('This unit has no such file field');
+    const saved = await this.files.save(file, 'crm', null, u);
+    await this.db.tx(async c => {
+      await c.query(`UPDATE crm_units SET attrs = jsonb_set(attrs, $2, $3::jsonb), updated_at=now() WHERE id=$1`, [uid, `{${key}}`, JSON.stringify(saved.id)]);
+      await unitHist(c, [{ unit_id: uid, project_id: x.project_id, label: x.label, action: 'file', old: { [key]: x.attrs?.[key] ?? null }, new: { [key]: saved.id }, reason: saved.original_name, by: u.userId }]);
+    });
+    await this.audit.log(u, 'crm.unit.file', 'crm_unit', uid, null, { key, file: saved.id, name: saved.original_name });
+    return { ok: true, file_id: saved.id, name: saved.original_name };
+  }
+  /** Fields used by the units of a project (one category, or all used ones). */
+  private async sheetFields(c: Q, pid: number, catId: number | null) {
+    const cats: number[] = catId ? [catId] : (await c.query('SELECT DISTINCT category_id FROM crm_units WHERE project_id=$1 AND category_id IS NOT NULL', [pid])).rows.map((r: any) => r.category_id);
+    const seen = new Map<string, any>();
+    for (const cid of cats) for (const f of await this.fieldsFor(c, cid, pid)) if (!f.hidden && f.type !== 'formula' && f.type !== 'table' && !seen.has(f.key)) seen.set(f.key, f);
+    return [...seen.values()];
+  }
+  private valuesOf(x: any) { const v: Record<string, any> = { ...(x.attrs ?? {}) }; delete v.__in; for (const [k, col] of Object.entries(COLUMN_KEYS)) if (x[col] != null) v[k] = x[col]; return v; }
+  @Perm(...VIEW) @Get('projects/:pid/unit-data') async unitData(@Param('pid') pidS: string, @Query('category_id') cat?: string) {
+    const pid = idParam(pidS); const cid = cat ? idParam(cat) : null;
+    const fields = await this.sheetFields(this.db.pool, pid, cid);
+    const rows = (await this.db.q(`SELECT x.*, x.area_sqft::float, x.carpet_sqft::float, x.saleable_sqft::float, x.construction_sqft::float, x.rate::float FROM crm_units x WHERE x.project_id=$1 ${cid ? 'AND x.category_id=$2' : ''} ORDER BY x.block NULLS FIRST, x.floor NULLS FIRST, length(x.label), x.label`, cid ? [pid, cid] : [pid]))
+      .map((x: any) => ({ id: x.id, label: x.label, inv_code: x.inv_code, status: x.status, category_id: x.category_id, values: this.valuesOf(x) }));
+    return { fields, rows };
+  }
+  @Perm(...VIEW) @Get('projects/:pid/unit-data/excel') async unitDataExcel(@Param('pid') pidS: string, @Query('category_id') cat: string | undefined, @Res() res: any) {
+    const pid = idParam(pidS); const p = await this.db.one('SELECT name FROM projects WHERE id=$1', [pid]); if (!p) throw new NotFoundException('Project not found');
+    const d = await this.unitData(pidS, cat); const fields = d.fields.filter(f => !['file', 'image'].includes(f.type));
+    const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Unit details');
+    ws.addRow(['Unit no', ...fields.map(f => f.label)]); ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }; ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE97039' } };
+    ws.addRow(['(do not change)', ...fields.map(f => f.key)]); ws.getRow(2).font = { italic: true, color: { argb: 'FF888888' } };
+    for (const r of d.rows) ws.addRow([r.label, ...fields.map(f => { const v = r.values[f.key]; return Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : v ?? null; })]);
+    fields.forEach((f, i) => { ws.getColumn(i + 2).width = Math.max(12, f.label.length + 2); if (f.options?.length) ws.getColumn(i + 2).eachCell((c, n) => { if (n > 2) c.dataValidation = { type: 'list', allowBlank: true, formulae: [`"${f.options!.join(',').slice(0, 250)}"`] }; }); });
+    ws.getColumn(1).width = 14; ws.views = [{ state: 'frozen', ySplit: 2, xSplit: 1 }];
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${p.name.replace(/[^\w ]+/g, '')} unit details.xlsx"`);
+    res.end(Buffer.from(await wb.xlsx.writeBuffer()));
+  }
+  /**
+   * Upload the "Unit details" Excel: row 1 = field names (or keys), one row per unit by unit number. Only filled cells change;
+   * every row is checked like the unit form. dry_run (default) shows what would change.
+   */
+  @Perm(...UNIT_EDIT) @Post('projects/:pid/unit-data/import') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 << 20 } }))
+  async unitDataImport(@Param('pid') pidS: string, @UploadedFile() file: any, @Body() b: any, @User() u: AuthUser) {
+    if (!file) throw new BadRequestException('Choose the Excel file');
+    const pid = idParam(pidS); const dry = String(b?.dry_run ?? 'true') !== 'false';
+    const wb = new ExcelJS.Workbook(); try { await wb.xlsx.load(await cleanXlsx(file.buffer)); } catch { throw new BadRequestException('Could not read this Excel file – save it as .xlsx and try again'); }
+    const ws = wb.worksheets[0]; if (!ws) throw new BadRequestException('The file has no sheet');
+    const head: string[] = []; ws.getRow(1).eachCell((c, i) => { head[i] = String(c.text ?? '').trim(); });
+    const keysRow: string[] = []; ws.getRow(2).eachCell((c, i) => { keysRow[i] = String(c.text ?? '').trim(); });
+    const hasKeys = String(ws.getRow(2).getCell(1).text ?? '').includes('do not change');
+    const units = (await this.db.q(`SELECT x.*, x.area_sqft::float, x.carpet_sqft::float, x.saleable_sqft::float, x.construction_sqft::float FROM crm_units x WHERE x.project_id=$1`, [pid]));
+    const norm = (s: any) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const digits = (s: any) => String(Number((String(s ?? '').match(/(\d+)\s*$/) ?? [])[1] ?? NaN));
+    const byLabel = new Map(units.map((x: any) => [norm(x.label), x]));
+    const byNum = new Map<string, any[]>(); for (const x of units) { const d = digits(x.label); if (d !== 'NaN') byNum.set(d, [...(byNum.get(d) ?? []), x]); }
+    const projSub: number | null = (await this.db.one('SELECT subcategory_id FROM projects WHERE id=$1', [pid]))?.subcategory_id ?? null;
+    const fieldCache = new Map<number, FieldDef[]>();
+    const out: any[] = []; const changes: { x: any; cols: Record<string, any>; attrs: Record<string, any>; ch: string[] }[] = [];
+    for (let r = hasKeys ? 3 : 2; r <= ws.rowCount; r++) {
+      const row = ws.getRow(r); const lab = String(row.getCell(1).text ?? '').trim(); if (!lab || /^total/i.test(lab)) continue;
+      const x = byLabel.get(norm(lab)) ?? ((byNum.get(digits(lab)) ?? []).length === 1 ? byNum.get(digits(lab))![0] : null);
+      if (!x) { out.push({ row: r, unit: lab, action: 'skip', why: 'no unit with this number in the project' }); continue; }
+      if (!x.category_id) x.category_id = projSub;
+      if (!x.category_id) { out.push({ row: r, unit: lab, action: 'skip', why: 'choose the property type of this unit first' }); continue; }
+      if (!fieldCache.has(x.category_id)) fieldCache.set(x.category_id, await this.fieldsFor(this.db.pool, x.category_id, pid));
+      const fields = fieldCache.get(x.category_id)!;
+      const typed: Record<string, any> = {};
+      for (let i = 2; i <= Math.max(head.length, keysRow.length); i++) {
+        const k = (hasKeys && keysRow[i]) || ''; const f = fields.find(z => z.key === k) ?? fields.find(z => z.label.toLowerCase() === String(head[i] ?? '').toLowerCase());
+        if (!f) continue; const cell = row.getCell(i); let v: any = cell.value;
+        if (v == null || String(cell.text ?? '').trim() === '') continue;
+        if (v instanceof Date) v = v.toISOString().slice(0, 10); else if (typeof v === 'object' && v && 'hyperlink' in v) v = (v as any).hyperlink; else if (typeof v === 'object' && v && 'result' in v) v = (v as any).result; else v = typeof v === 'number' ? v : String(cell.text).trim();
+        if (f.type === 'date' && typeof v === 'string' && /^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}$/.test(v)) { const [dd, mm, yy] = v.split(/[/.-]/); v = `${yy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`; }
+        if (['boolean', 'checkbox'].includes(f.type)) v = /^(yes|y|true|1|haan|ha)$/i.test(String(v));
+        if (f.type === 'multiselect' && typeof v === 'string') v = v.split(',').map((s: string) => s.trim()).filter(Boolean);
+        if (['dropdown', 'radio'].includes(f.type)) { const m = (f.options ?? []).find(o => o.toLowerCase() === String(v).toLowerCase()); if (m) v = m; }
+        typed[f.key] = v;
+      }
+      if (!Object.keys(typed).length) { out.push({ row: r, unit: x.label, action: 'nothing', why: 'no values' }); continue; }
+      const current = this.valuesOf(x); const merged = { ...current, ...typed };
+      try {
+        const clean = checkValues(fields, merged, { floor: x.floor, block: x.block, facing: x.facing }, new Set(Object.keys(current).filter(k => !(k in typed))), new Set(Object.keys(typed)));
+        const cols: Record<string, any> = {}; const attrs: Record<string, any> = {}; const ch: string[] = [];
+        for (const k of Object.keys(typed)) { if (!(k in clean)) continue; if (JSON.stringify(current[k] ?? null) === JSON.stringify(clean[k])) continue; ch.push(k); if (COLUMN_KEYS[k]) cols[COLUMN_KEYS[k]] = clean[k]; else attrs[k] = clean[k]; }
+        out.push({ row: r, unit: x.label, action: ch.length ? 'update' : 'same', fields: ch.map(k => fields.find(f => f.key === k)?.label ?? k) });
+        if (ch.length) changes.push({ x, cols, attrs, ch });
+      } catch (e: any) { out.push({ row: r, unit: x.label, action: 'skip', why: (e.errors ?? [e.message]).join('; ') }); }
+    }
+    if (!dry && changes.length) {
+      await this.db.tx(async c => {
+        for (const z of changes) {
+          const sets = ['attrs = attrs || $2::jsonb', 'category_id = COALESCE(category_id, $3)', 'updated_at=now()']; const vals: any[] = [z.x.id, JSON.stringify(z.attrs), z.x.category_id];
+          for (const [col, v] of Object.entries(z.cols)) { vals.push(v); sets.push(`${col}=$${vals.length}`); }
+          await c.query(`UPDATE crm_units SET ${sets.join(', ')} WHERE id=$1`, vals);
+          await unitHist(c, [{ unit_id: z.x.id, project_id: pid, label: z.x.label, action: 'details', old: Object.fromEntries(z.ch.map(k => [k, this.valuesOf(z.x)[k] ?? null])), new: { ...z.attrs, ...z.cols }, reason: 'Excel: unit details', by: u.userId }]);
+        }
+      });
+      await this.audit.log(u, 'crm.units.details.import', 'project', pid, null, { units: changes.length });
+    }
+    const cnt = (a: string) => out.filter(o => o.action === a).length;
+    return { dry_run: dry, rows: out, update: cnt('update'), same: cnt('same'), skipped: cnt('skip') };
   }
 
   // ================================================================= pricing

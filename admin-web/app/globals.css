@@ -1003,3 +1003,20 @@ button.pe-pill { cursor: pointer; } .pe-pill.dim { opacity: .4; }
 .pe-u .pe-pend { position: absolute; top: 3px; right: 3px; margin: 0; }
 .pe-loose { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
 .pe-drawer { width: min(640px, 100%); }
+
+/* ---------- Hidden menu: big section icons on the left, the section's pages as tabs on top ---------- */
+.shell.collapsed { grid-template-columns: 84px 1fr; }
+.nav-mini { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; }
+.nav-mini .mini-g { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 2px 8px !important; border-radius: 12px; color: var(--c-sidebar-text); opacity: .85; position: relative; justify-content: center !important; }
+.nav-mini .mini-g:hover { background: rgba(255,255,255,.08); opacity: 1; }
+.nav-mini .mini-g.active { background: var(--c-primary); color: var(--c-primary-text); opacity: 1; box-shadow: 0 4px 12px color-mix(in srgb, var(--c-primary) 35%, transparent); }
+.nav-mini .mini-l { font-size: 10px; font-weight: 600; line-height: 1.1; text-align: center; max-width: 68px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block !important; }
+.nav-mini .count { position: absolute; top: 4px; right: 10px; margin: 0; }
+.sec-tabs { display: flex; align-items: center; gap: 6px; overflow-x: auto; margin: -6px 0 18px; padding: 8px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 14px; box-shadow: var(--shadow); position: sticky; top: 66px; z-index: 15; scrollbar-width: thin; }
+.sec-tabs .sec-name { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--c-text-muted); padding: 0 8px 0 4px; white-space: nowrap; border-right: 1px solid var(--c-border); margin-right: 2px; }
+.sec-tabs a { display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 10px; color: var(--c-text); font-weight: 550; font-size: 13px; white-space: nowrap; }
+.sec-tabs a:hover { background: var(--c-surface-alt); }
+.sec-tabs a.on { background: var(--c-primary); color: var(--c-primary-text); box-shadow: 0 3px 10px color-mix(in srgb, var(--c-primary) 30%, transparent); }
+.sec-tabs a .count { background: var(--c-danger); color: #fff; border-radius: 10px; font-size: 11px; padding: 0 6px; }
+.menu-btn { width: 40px; height: 40px; }
+.pe-sheet td { white-space: nowrap; font-size: 13px; } .pe-sheet th { white-space: nowrap; }

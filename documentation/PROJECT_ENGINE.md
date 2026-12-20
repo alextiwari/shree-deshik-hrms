@@ -41,3 +41,12 @@ Tests: `tests/e2e/zzzz-project-engine.test.mjs` (owner's test cases).
 
 Phase / tower tables, statuses Reserved / Booking pending / Cancelled / Under approval, project-level extra dropdown options,
 cost sheet check with the new pricing (GST not counted twice), JV unit allocation check, Excel import of category fields.
+
+## Batch 1b (also on main)
+
+- Migration `065_unit_handover_fields.sql`: "Sale deed & handover" fields (owner, sale deed status/date/no., sale deed PDF, index copy PDF, gas ID, DGVCL consumer/meter, property tax status/amount, tax receipt, remarks) on Row House, Villa, Duplex, Bungalow and Apartment; existing units get a property type from their category word or the project's type.
+- `/projects-hub/unit-data/` Unit details sheet: all units × fields by group, Excel download / upload (preview first; matches unit number, also "1" ↔ "RH-01"; only typed cells change; required fields are checked only for typed cells).
+- `POST /project-engine/units/:id/files/:key` uploads a PDF / image into a file field (private CRM file).
+- Built-in project template `std-gp-flats` (Sanjan pattern charges: ₹72,000 extras + stamp 4.9%, registration 1%, GST 1%, documentation).
+- Hidden menu (☰ in the top bar): big section icons on the left; the current section's pages as tabs on top. Saved per browser (`sdi.menu`).
+- Real customer data is never committed: it is uploaded on the live site from Excel files made from the owner's sheets.

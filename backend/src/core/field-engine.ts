@@ -58,13 +58,13 @@ export function visible(f: FieldDef, values: Record<string, any>): boolean {
 
 /** Checks values against the fields. Returns cleaned values (hidden fields dropped) or throws with every problem listed. */
 /** `untouched`: keys not typed in this save – an old value outside today's options is kept as it is (old data never blocks a save). */
-export function checkValues(fields: FieldDef[], values: Record<string, any>, ctx: Record<string, any> = {}, untouched: Set<string> = new Set()): Record<string, any> {
+export function checkValues(fields: FieldDef[], values: Record<string, any>, ctx: Record<string, any> = {}, untouched: Set<string> = new Set(), onlyRequire?: Set<string>): Record<string, any> {
   const all = { ...ctx, ...values }; const out: Record<string, any> = {}; const errs: string[] = [];
   for (const f of fields) {
     if (f.type === 'formula') continue;
     if (!visible(f, all)) continue;
     let v = values[f.key];
-    if (empty(v)) { if (f.required) errs.push(`${f.label} is required`); continue; }
+    if (empty(v)) { if (f.required && (!onlyRequire || onlyRequire.has(f.key))) errs.push(`${f.label} is required`); continue; }
     switch (f.type) {
       case 'number': case 'decimal': case 'currency': case 'percentage': case 'area': {
         const n = Number(v); if (!Number.isFinite(n)) { errs.push(`${f.label} must be a number`); continue; }

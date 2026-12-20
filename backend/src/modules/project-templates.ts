@@ -34,6 +34,14 @@ export const BUILTIN: Record<string, any> = {
     plans: [{ name: 'Construction linked (tower)', stages: [{ name: 'Booking amount', pct: 10, when: 'booking' }, { name: 'Agreement', pct: 10, when: 'days', days: 30 }, { name: 'Plinth', pct: 10, when: 'stage' }, { name: 'Slab', pct: 40, when: 'stage' }, { name: 'Brickwork', pct: 10, when: 'stage' }, { name: 'Possession', pct: 20, when: 'stage' }] }],
     amenities: ['Lift', 'Power backup', 'Fire safety', 'Covered parking', 'CCTV', '24×7 security'].map(name => ({ name, status: 'planned' })),
     custom_sections: [{ title: 'Society', fields: [{ label: 'Society name', type: 'text' }, { label: 'Monthly maintenance ₹', type: 'currency' }] }], about_sections: ['Floor plans', 'Shops'], doc_categories: ['Floor plans', 'Fire NOC'] } },
+  'std-gp-flats': { name: 'Affordable flats – Gram Panchayat area (Sanjan pattern)', crm_type: 'apartment', description: 'Agreement value fixed per flat type. Extra ₹72,000 (Gram Panchayat, generator, gas, 1-year maintenance, meter) + stamp duty 4.9%, registration 1%, GST 1% and documentation.', data: {
+    jantri: { basis: 'saleable', round: 1 },
+    charges: [ch('Gram Panchayat charges', 'fixed', 10000, 'builder', { grp: 'Extra charges' }), ch('Generator', 'fixed', 15000, 'builder', { grp: 'Extra charges' }), ch('Gas connection charges', 'fixed', 10000, 'builder', { grp: 'Extra charges' }),
+      ch('1 year maintenance', 'fixed', 12000, 'builder', { grp: 'Extra charges' }), ch('Electric meter (GEB) connection', 'fixed', 25000, 'builder', { grp: 'Extra charges' }),
+      ch('Stamp duty', 'pct', 4.9, 'government', { grp: 'Government & documentation' }), ch('Registration fee', 'pct', 1, 'government', { grp: 'Government & documentation' }), ch('GST', 'pct', 1, 'government', { grp: 'Government & documentation' }),
+      ch('Documentation charges', 'fixed', 15065, 'builder', { grp: 'Government & documentation' })],
+    plans: [{ name: 'Booking 10% · agreement 20% · loan / balance 70%', stages: [{ name: 'Booking amount', pct: 10, when: 'booking' }, { name: 'Agreement', pct: 20, when: 'days', days: 30 }, { name: 'Balance / home loan', pct: 70, when: 'days', days: 90 }] }],
+    amenities: [], custom_sections: [], about_sections: [], doc_categories: ['Agreements', 'Sale deeds'] } },
   'std-plots': { name: 'Plots / industrial park', crm_type: 'plot', description: 'Jantri on plot area, development charges per sq ft, no GST on land.', data: {
     jantri: { basis: 'plot', round: 1 },
     charges: [...STD_GOVT, ch('Development / infrastructure charges', 'per_sqft', 50, 'builder', { grp: 'Local body' }), ch('Legal & documentation', 'fixed', 15000, 'builder', { grp: 'Legal & documentation' })],

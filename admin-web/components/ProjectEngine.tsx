@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import * as I from 'lucide-react';
 import { ErrorBox, Modal, PageHead, Tabs, useLoad, useToast } from '@/components/ui';
-import { api, fmtDate } from '@/lib/api';
+import { api, download, fileUrl, fmtDate, upload } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
 
 /* ============================================================ shared bits */
@@ -31,9 +31,12 @@ function ProjectPicker({ value, onChange }: { value: number | null; onChange: (i
 function StatusPill({ s }: { s: string }) { const x = STATUS[s] ?? [s, '']; return <span className={`pe-pill ${x[1]}`}>{x[0]}</span>; }
 
 /** Shows a field the way it will be typed in (also used for the live preview in the builder). */
-function FieldInput({ f, v, set, uoms }: { f: any; v: any; set: (v: any, extra?: Record<string, any>) => void; uoms?: any[] }) {
-  const opts: string[] = f.options ?? [];
+function FileValue({ v }: { v: any }) { if (!v) return <span className="muted small">No file</span>; const href = /^https?:/.test(String(v)) ? String(v) : fileUrl(String(v)); return <a href={href} target="_blank" rel="noreferrer" className="btn sm"><I.FileText size={13} />Open</a>; }
+function FieldInput({ f, v, set, uoms, unitId, onFile }: { f: any; v: any; set: (v: any, extra?: Record<string, any>) => void; uoms?: any[]; unitId?: number; onFile?: () => void }) {
+  const opts: string[] = f.options ?? []; const toast = useToast();
   switch (f.type) {
+    case 'file': case 'image': return <div className="row" style={{ gap: 6 }}><FileValue v={v} />{unitId ? <label className="btn sm"><I.Upload size={13} />{v ? 'Replace' : 'Upload'}<input type="file" hidden accept={f.type === 'image' ? 'image/*' : 'application/pdf,image/*'} onChange={async e => { const file = e.target.files?.[0]; if (!file) return; try { const r = await upload(`/project-engine/units/${unitId}/files/${f.key}`, file); set(r.file_id); toast(`${f.label} uploaded`); onFile?.(); } catch (err: any) { toast(err.message, true); } }} /></label>
+      : <input value={/^https?:/.test(String(v ?? '')) ? v : ''} onChange={e => set(e.target.value)} placeholder="Link (Drive) – or upload from the unit" />}</div>;
     case 'dropdown': return <select value={v ?? ''} disabled={f.read_only} onChange={e => set(e.target.value)}><option value="">—</option>{opts.map(o => <option key={o}>{o}</option>)}</select>;
     case 'radio': return <div className="row wrap">{opts.map(o => <label key={o} className="pe-chk"><input type="radio" checked={v === o} onChange={() => set(o)} />{o}</label>)}</div>;
     case 'multiselect': { const a: string[] = Array.isArray(v) ? v : []; return <div className="row wrap">{opts.map(o => <label key={o} className="pe-chk"><input type="checkbox" checked={a.includes(o)} onChange={e => set(e.target.checked ? [...a, o] : a.filter(x => x !== o))} />{o}</label>)}</div>; }
@@ -180,11 +183,11 @@ function ProjectFieldChanges({ catId, projectId, edit }: { catId: number; projec
     {edit && <div className="row mt"><button className="btn" onClick={() => setExtra([...extra, blankField()])}><I.Plus size={14} />Add field</button><button className="btn primary right" onClick={save}><I.Save size={14} />Save for this project</button></div>}</>;
 }
 
-function UnitFieldsForm({ fields, values, setValues, uoms }: { fields: any[]; values: Record<string, any>; setValues: (v: Record<string, any>) => void; uoms: any[] }) {
+function UnitFieldsForm({ fields, values, setValues, uoms, unitId, onFile }: { fields: any[]; values: Record<string, any>; setValues: (v: Record<string, any>) => void; uoms: any[]; unitId?: number; onFile?: () => void }) {
   const groups = useMemo(() => { const m = new Map<string, any[]>(); for (const f of fields) { const g = f.grp || 'Details'; if (!m.has(g)) m.set(g, []); m.get(g)!.push(f); } return [...m.entries()]; }, [fields]);
   return <>{groups.map(([g, list]) => { const vis = list.filter(f => shown(f, values)); if (!vis.length) return null; return <div key={g} className="pe-fgrp"><div className="eyebrow">{g}</div><div className="form f3">
     {vis.map(f => <div key={f.key} className="fld"><label>{f.label}{f.required && <span className="req"> *</span>}</label>
-      <FieldInput f={{ ...f, __uom: values[`${f.key}__uom`] }} v={values[f.key]} uoms={uoms} set={(v, extra) => setValues({ ...values, [f.key]: v, ...(extra ?? {}) })} /></div>)}</div></div>; })}</>;
+      <FieldInput f={{ ...f, __uom: values[`${f.key}__uom`] }} v={values[f.key]} uoms={uoms} unitId={unitId} onFile={onFile} set={(v, extra) => setValues({ ...values, [f.key]: v, ...(extra ?? {}) })} /></div>)}</div></div>; })}</>;
 }
 
 function UomEditor({ list, edit, onClose, reload }: { list: any[]; edit: boolean; onClose: () => void; reload: () => void }) {
@@ -362,10 +365,45 @@ export function UnitDrawer({ id, onClose, onChanged }: { id: number; onClose: ()
       <Tabs tabs={[['details', 'Details'], ['pricing', 'Pricing']]} value={tab} onChange={setTab} />
       {tab === 'details' && <div className="mt">
         <div className="fld"><label>Property type</label><select disabled={!edit} value={cat ?? ''} onChange={e => setCat(Number(e.target.value) || null)}><option value="">— choose —</option>{subs.map(s => <option key={s.id} value={s.id}>{s.main} → {s.name}</option>)}</select></div>
-        {cat ? <UnitFieldsForm fields={fields} values={vals} setValues={setVals} uoms={U.data ?? []} /> : <p className="small muted">Choose the property type to see its fields.</p>}
+        {cat ? <UnitFieldsForm fields={fields} values={vals} setValues={setVals} uoms={U.data ?? []} unitId={cat === D.data?.category?.id ? id : undefined} onFile={() => { D.reload(); onChanged?.(); }} /> : <p className="small muted">Choose the property type to see its fields.</p>}
         {edit && cat && <button className="btn primary mt" onClick={async () => { try { const r = await api(`/project-engine/units/${id}`, { method: 'PATCH', body: { category_id: cat, values: vals } }); toast(r.price_needs_update ? 'Saved – area changed, please update the price' : 'Saved'); D.reload(); onChanged?.(); if (r.price_needs_update) setTab('pricing'); } catch (e: any) { toast(e.message + (e.errors ? ': ' + e.errors.join('; ') : ''), true); } }}><I.Save size={14} />Save details</button>}
         {x.attrs?.__in && <div className="small muted mt">Typed in other units: {Object.entries(x.attrs.__in).map(([k, v]: any) => `${k} ${v.v} ${v.u}`).join(', ')}</div>}
       </div>}
       {tab === 'pricing' && <div className="mt"><UnitPricing unitId={id} onSaved={() => { D.reload(); onChanged?.(); }} /></div>}
     </>}</div></div></div>;
+}
+
+/* ============================================================ 4. Unit details sheet (all units × fields, Excel in / out) */
+export function UnitDataPage() {
+  const { can } = useApp(); const edit = can('crm.inventory.manage'); const toast = useToast();
+  const [pid, setPid] = useState<number | null>(null); const [cat, setCat] = useState<string>(''); const [grp, setGrp] = useState(''); const [q, setQ] = useState('');
+  const L = useLoad<any>(pid ? `/project-engine/projects/${pid}/unit-data${cat ? `?category_id=${cat}` : ''}` : null, [pid, cat]);
+  const S = useLoad<any>(pid ? `/project-engine/projects/${pid}/setup` : null, [pid]);
+  const [open, setOpen] = useState<number | null>(null); const [imp, setImp] = useState<any>(null); const [file, setFile] = useState<File | null>(null);
+  const groups = [...new Set((L.data?.fields ?? []).map((f: any) => f.grp || 'Details'))] as string[];
+  useEffect(() => { if (groups.length && !groups.includes(grp)) setGrp(groups.includes('Sale deed & handover') ? 'Sale deed & handover' : groups[0]); }, [L.data]);
+  const fields = (L.data?.fields ?? []).filter((f: any) => (f.grp || 'Details') === grp);
+  const rows = (L.data?.rows ?? []).filter((r: any) => !q || `${r.label} ${JSON.stringify(r.values)}`.toLowerCase().includes(q.toLowerCase()));
+  const show = (f: any, v: any) => v == null || v === '' ? <span className="muted">—</span> : ['file', 'image'].includes(f.type) ? <FileValue v={v} /> : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : Array.isArray(v) ? v.join(', ') : f.type === 'currency' ? inr(v) : f.type === 'area' ? `${Number(v).toLocaleString('en-IN')} sq ft` : f.type === 'date' ? fmtDate(v) : String(v);
+  const filled = (f: any) => (L.data?.rows ?? []).filter((r: any) => r.values[f.key] != null && r.values[f.key] !== '').length;
+  const run = async (dry: boolean) => { if (!file) return; try { const r = await upload(`/project-engine/projects/${pid}/unit-data/import`, file, { dry_run: dry }); if (dry) setImp(r); else { toast(`${r.update} units updated`); setImp(null); setFile(null); L.reload(); } } catch (e: any) { toast(e.message, true); } };
+  return <>
+    <PageHead title="Unit details sheet" sub="All units of a project with their fields – sale deed, index copy, gas, DGVCL, property tax and more. Fill one by one, or download the Excel, fill it and upload it back.">
+      <button className="btn" disabled={!pid} onClick={() => download(`/project-engine/projects/${pid}/unit-data/excel${cat ? `?category_id=${cat}` : ''}`)}><I.Download size={15} />Download Excel</button>
+      {edit && <label className="btn primary"><I.Upload size={15} />Upload Excel<input type="file" hidden accept=".xlsx" onChange={e => { const f = e.target.files?.[0]; if (f) { setFile(f); setImp('loading'); } e.target.value = ''; }} /></label>}</PageHead>
+    <div className="card"><div className="card-h pe-filters"><ProjectPicker value={pid} onChange={id => { setPid(id); setCat(''); }} />
+      <select value={cat} onChange={e => setCat(e.target.value)}><option value="">All property types</option>{(S.data?.categories ?? []).map((c: any) => <option key={c.id} value={c.id}>{c.name} ({c.units})</option>)}</select>
+      <input placeholder="Search unit / owner / number" value={q} onChange={e => setQ(e.target.value)} />
+      {!!S.data?.units_without_category && <span className="pe-warn" style={{ flex: 'none' }}><I.TriangleAlert size={14} />{S.data.units_without_category} units have no property type – set it in Stacking plan</span>}</div>
+      {groups.length > 0 && <div className="card-b" style={{ paddingBottom: 0 }}><Tabs tabs={groups.map(g => [g, g])} value={grp} onChange={setGrp} /></div>}
+      <ErrorBox e={L.error} />
+      <div className="tbl-wrap"><table className="tbl pe-sheet"><thead><tr><th>Unit</th>{fields.map((f: any) => <th key={f.key}>{f.label}<div className="small muted" style={{ fontWeight: 400 }}>{filled(f)}/{L.data?.rows.length ?? 0} filled</div></th>)}</tr></thead>
+        <tbody>{rows.map((r: any) => <tr key={r.id} className="click" onClick={() => setOpen(r.id)}><td><b>{r.label}</b><div className="small muted">{r.inv_code ?? ''}</div></td>{fields.map((f: any) => <td key={f.key} onClick={e => ['file', 'image'].includes(f.type) && r.values[f.key] && e.stopPropagation()}>{show(f, r.values[f.key])}</td>)}</tr>)}
+          {!rows.length && <tr><td colSpan={fields.length + 1} className="muted c">No units.</td></tr>}</tbody></table></div></div>
+    {open && <UnitDrawer id={open} onClose={() => setOpen(null)} onChanged={L.reload} />}
+    {imp && <Modal size="xl" title="Upload unit details" onClose={() => { setImp(null); setFile(null); }} footer={<><button className="btn" onClick={() => { setImp(null); setFile(null); }}>Cancel</button>{imp === 'loading' ? <button className="btn primary" onClick={() => run(true)}><I.Eye size={14} />Check the file</button> : <button className="btn primary" disabled={!imp.update} onClick={() => run(false)}><I.Check size={14} />Save {imp.update} units</button>}</>}>
+      {imp === 'loading' ? <p>{file?.name} – press <b>Check the file</b> to see what will change. Nothing is saved yet.</p> : <>
+        <div className="pe-sim"><div><small>Will update</small><b>{imp.update}</b></div><div><small>No change</small><b>{imp.same}</b></div><div className={imp.skipped ? 'down' : ''}><small>Skipped (see why)</small><b>{imp.skipped}</b></div></div>
+        <div className="tbl-wrap mt" style={{ maxHeight: 360 }}><table className="tbl"><thead><tr><th>Row</th><th>Unit</th><th>Result</th><th>Details</th></tr></thead><tbody>{imp.rows.map((r: any) => <tr key={r.row}><td>{r.row}</td><td>{r.unit}</td><td><span className={`badge ${r.action === 'update' ? 'b-green' : r.action === 'skip' ? 'b-red' : ''}`}>{r.action}</span></td><td className="small">{r.why ?? (r.fields ?? []).join(', ')}</td></tr>)}</tbody></table></div></>}</Modal>}
+  </>;
 }

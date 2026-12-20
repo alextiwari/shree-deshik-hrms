@@ -21,6 +21,7 @@ export const SALES_MODULES: SalesModule[] = [
     { href: '/projects-hub/', label: 'Projects (master)', perm: ['crm.inventory', 'crm.inventory.manage', 'crm.bookings', 'crm.leads.all'], icon: I.Building2 },
     { href: '/projects-hub/stacking/', label: 'Stacking plan', perm: ['crm.inventory', 'crm.leads.own', 'crm.leads.all'], icon: I.LayoutGrid },
     { href: '/projects-hub/pricing/', label: 'Pricing & rate plan', perm: ['crm.inventory', 'crm.inventory.manage'], icon: I.IndianRupee },
+    { href: '/projects-hub/unit-data/', label: 'Unit details sheet', perm: ['crm.inventory', 'crm.inventory.manage', 'crm.bookings'], icon: I.Sheet },
     { href: '/projects-hub/categories/', label: 'Categories & fields', perm: ['project.categories', 'crm.inventory.manage'], icon: I.Shapes },
     { href: '/crm/overview/', label: 'Inventory overview', perm: ['crm.inventory', 'crm.bookings'], icon: I.LayoutGrid },
     { href: '/crm/inventory/', label: 'Inventory (units)', perm: ['crm.inventory', 'crm.leads.own'], icon: I.Building },

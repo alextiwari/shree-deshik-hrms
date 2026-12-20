@@ -197,3 +197,35 @@ test('TEST 1 / 7 – stacking plan groups by block and floor with status counts;
   const loose = ok(await api('admin', 'GET', `/project-engine/projects/${P.pa}/stacking`)); assert.equal(loose.loose.length, 2, 'villas without floors are listed separately');
   assert.equal((await api(null, 'GET', `/project-engine/projects/${P.rate}/stacking`)).status, 401);
 });
+
+test('unit details sheet: sale deed & handover fields, Excel upload with preview, PDF upload, Sanjan charges template', async () => {
+  const ExcelJS = (await import('exceljs')).default;
+  const pid = await project('Handover'); ok(await api('admin', 'POST', `/crm/projects/${pid}/units/generate`, { kind: 'range', from: 1, to: 3, prefix: 'RH-', pad: 2, dry_run: false }));
+  const list = await units(pid);
+  for (const u of list) ok(await api('admin', 'PATCH', `/project-engine/units/${u.id}`, { category_id: cats.RH.id, values: { config: '3 BHK', structure: 'G+1', plot: 1200, construction: 1850 } }));
+  const d = ok(await api('admin', 'GET', `/project-engine/projects/${pid}/unit-data`));
+  for (const k of ['owner_name', 'sale_deed_status', 'sale_deed_pdf', 'dgvcl_consumer_no', 'property_tax_amount']) assert.ok(d.fields.find(f => f.key === k), k);
+  const xl = await fetch(`${API}/project-engine/projects/${pid}/unit-data/excel`, { headers: { Authorization: `Bearer ${T.admin}` } }); assert.equal(xl.status, 200);
+  const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('S');
+  ws.addRow(['Unit No', 'Owner name (as per sale deed)', 'Sale deed', 'Sale deed date', 'DGVCL consumer no.', 'Property tax amount (₹)', 'Property tax']);
+  ws.addRow(['1', 'TEST OWNER ONE', 'done', '15/03/2026', '41920000001', 3200, 'Paid']);
+  ws.addRow(['RH-02', 'TEST OWNER TWO', 'Pending', '', '', '', 'Maybe']);
+  ws.addRow(['99', 'NOBODY', 'Done']);
+  const buf = Buffer.from(await wb.xlsx.writeBuffer());
+  const send = async dry => { const f = new FormData(); f.append('file', new Blob([buf]), 'h.xlsx'); f.append('dry_run', String(dry)); const r = await fetch(`${API}/project-engine/projects/${pid}/unit-data/import`, { method: 'POST', headers: { Authorization: `Bearer ${T.admin}` }, body: f }); return { status: r.status, body: await r.json() }; };
+  const pv = ok(await send(true));
+  assert.equal(pv.update, 1); assert.equal(pv.skipped, 2, 'bad dropdown value and unknown unit are skipped');
+  assert.match(JSON.stringify(pv.rows), /Maybe/); assert.match(JSON.stringify(pv.rows), /no unit with this number/);
+  assert.equal(ok(await api('admin', 'GET', `/project-engine/projects/${pid}/unit-data`)).rows[0].values.owner_name, undefined, 'preview saved nothing');
+  ok(await send(false));
+  const v = ok(await api('admin', 'GET', `/project-engine/projects/${pid}/unit-data`)).rows.find(r => r.label === 'RH-01').values;
+  assert.equal(v.owner_name, 'TEST OWNER ONE'); assert.equal(v.sale_deed_status, 'Done'); assert.equal(v.sale_deed_date, '2026-03-15'); assert.equal(v.property_tax_amount, 3200); assert.equal(v.plot, 1200, 'areas untouched');
+  // PDF into the sale deed field
+  const pdf = new Blob([Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF')], { type: 'application/pdf' });
+  const f = new FormData(); f.append('file', pdf, 'deed.pdf');
+  const up = await fetch(`${API}/project-engine/units/${list[0].id}/files/sale_deed_pdf`, { method: 'POST', headers: { Authorization: `Bearer ${T.admin}` }, body: f }); assert.equal(up.status, 201);
+  assert.ok(ok(await api('admin', 'GET', `/project-engine/units/${list[0].id}`)).values.sale_deed_pdf);
+  const f2 = new FormData(); f2.append('file', pdf, 'x.pdf');
+  assert.equal((await fetch(`${API}/project-engine/units/${list[0].id}/files/owner_name`, { method: 'POST', headers: { Authorization: `Bearer ${T.admin}` }, body: f2 })).status, 400, 'not a file field');
+  const tpl = ok(await api('admin', 'GET', '/project-templates')).find(t => t.key === 'std-gp-flats'); assert.ok(tpl, 'Sanjan pattern template'); assert.equal(tpl.data.charges.length, 9);
+});
