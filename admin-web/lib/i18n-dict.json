@@ -1,5 +1,14 @@
 {
 "en_hi": {
+"Sales – inventory & booking": "सेल्स – इन्वेंटरी और बुकिंग",
+"Inventory bulk update": "इन्वेंटरी बल्क अपडेट",
+"Booking bulk update (Excel)": "बुकिंग बल्क अपडेट (एक्सेल)",
+"Pre-sales reports": "प्री-सेल्स रिपोर्ट",
+"Post-sales reports": "पोस्ट-सेल्स रिपोर्ट",
+"Project reports": "प्रोजेक्ट रिपोर्ट",
+"Sales reports – inventory & booking": "सेल्स रिपोर्ट – इन्वेंटरी और बुकिंग",
+"Pending payments – customer-wise": "बकाया भुगतान – ग्राहक-वार",
+"Booking register (agreement, received, pending)": "बुकिंग रजिस्टर (एग्रीमेंट, प्राप्त, बकाया)",
 "Unit details sheet": "यूनिट विवरण शीट",
 "Sale deed & handover": "सेल डीड और हैंडओवर",
 "Download Excel": "एक्सेल डाउनलोड करें",

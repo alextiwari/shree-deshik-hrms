@@ -229,3 +229,16 @@ test('unit details sheet: sale deed & handover fields, Excel upload with preview
   assert.equal((await fetch(`${API}/project-engine/units/${list[0].id}/files/owner_name`, { method: 'POST', headers: { Authorization: `Bearer ${T.admin}` }, body: f2 })).status, 400, 'not a file field');
   const tpl = ok(await api('admin', 'GET', '/project-templates')).find(t => t.key === 'std-gp-flats'); assert.ok(tpl, 'Sanjan pattern template'); assert.equal(tpl.data.charges.length, 9);
 });
+
+test('section reports: every report opens and downloads as Excel; rights are checked', async () => {
+  const keys = ['leads_list', 'followups_due', 'visits_list', 'lost_leads', 'inventory_all', 'holds', 'price_list', 'bookings_register', 'cancellations', 'outstanding', 'loan_status', 'handover_status', 'projects_list', 'project_charges',
+    'project_summary', 'unsold', 'collection', 'collection_summary', 'upcoming_dues', 'executive', 'associates', 'lead_source', 'unassigned_leads'];
+  for (const k of keys) {
+    const r = ok(await api('admin', 'GET', `/crm/sales-reports/${k}?from=2020-01-01&to=2030-12-31`), k); assert.ok(Array.isArray(r.rows), k);
+    const x = await fetch(`${API}/crm/sales-reports/${k}/excel?from=2020-01-01&to=2030-12-31`, { headers: { Authorization: `Bearer ${T.admin}` } });
+    assert.equal(x.status, 200, `${k} excel`); assert.match(x.headers.get('content-type') ?? '', /spreadsheetml/);
+  }
+  const inv = ok(await api('admin', 'GET', `/crm/sales-reports/inventory_all?project_id=${P.rate}`)); assert.equal(inv.rows.length, 52); assert.ok(inv.rows[0].code);
+  assert.equal((await api('ravi', 'GET', '/crm/sales-reports/outstanding')).status, 403, 'an employee without payment rights gets no payment report');
+  assert.equal((await api(null, 'GET', '/crm/sales-reports/outstanding/excel')).status, 401);
+});
