@@ -30,6 +30,7 @@ export const SOURCES = ['Facebook', 'Instagram', 'WhatsApp', 'Website', 'Google 
 const CALL_OUTCOMES = ['connected', 'interested', 'callback', 'not_reachable', 'not_interested', 'wrong_number'] as const;
 const UNIT_STATUSES = ['available', 'hold', 'booked', 'sold', 'blocked'] as const;
 import { PAY_MODES, PAYER_TYPES, cleanPayDetails, insertReceipt } from './payments';
+import { SheetSpec, sendSheet, sheetApply, sheetPreview, sheetXlsx } from '../core/sheet-sync';
 const PTYPES = ['plot', 'row_house', 'apartment', 'farm_land', 'commercial', 'mixed', 'industrial'] as const;
 const SKEY = 'crm_sources';
 
@@ -401,6 +402,53 @@ export class CrmController {
   @Perm('crm.leads.all', 'crm.telecall') @Get('crm/calls') async calls(@Query() q: any, @User() u: AuthUser) {
     const p: any[] = []; const w = this.all(u) ? 'TRUE' : (p.push(u.userId), 'c.by_user=$1');
     return this.db.q(`SELECT c.*, l.name lead_name, l.phone, ${NAME_SQL('')} by_name FROM crm_calls c JOIN crm_leads l ON l.id=c.lead_id LEFT JOIN users u ON u.id=c.by_user LEFT JOIN employees e ON e.id=u.employee_id WHERE ${w} ORDER BY c.at DESC LIMIT 300`, p);
+  }
+
+  // ---------------------------------------------------------------- Excel round trip: download → edit → upload → preview → apply
+  private async leadSheet(u: AuthUser) {
+    const f = fieldRights(u); const projects = await this.db.q('SELECT id, name FROM projects ORDER BY name');
+    const spec: SheetSpec = { key: 'leads', title: 'Leads', cols: [
+      { key: 'name', label: 'Name', required: true, width: 24 }, { key: 'phone', label: 'Mobile', readonly: true },
+      { key: 'project_id', label: 'Project', type: 'enum', options: projects.map((p: any) => ({ value: p.id, label: p.name })), width: 26 },
+      { key: 'source', label: 'Source', type: 'enum', options: (await this.core.sourceNames()).map((x: string) => ({ value: x, label: x })) },
+      { key: 'status', label: 'Status', type: 'enum', options: LEAD_STATUSES.map(x => ({ value: x, label: x.replace(/_/g, ' ') })) },
+      { key: 'budget', label: 'Budget', type: 'number' }, { key: 'interest', label: 'Interest' }, { key: 'city', label: 'City' },
+      { key: 'email', label: 'Email', readonly: !f.contact }, { key: 'profession', label: 'Profession' }, { key: 'address', label: 'Address', width: 30 },
+      { key: 'owner_name', label: 'Assigned to', readonly: true }, { key: 'next_followup_at', label: 'Next follow-up', type: 'date', readonly: true }],
+      note: 'Mobile number, assigned person and follow-up dates are changed on the lead screen (they keep the call history).' };
+    const p: any[] = []; const rows = guardRows(u, await this.db.q(`SELECT l.id, l.name, l.phone, l.project_id, l.source, l.status, l.budget::float, l.interest, l.city, l.email, l.profession, l.address, l.next_followup_at, ${NAME_SQL('o')} owner_name
+      FROM crm_leads l LEFT JOIN users ou ON ou.id=l.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id WHERE ${this.scope(u, 'l', p)} ORDER BY l.id`, p));
+    return { spec, rows };
+  }
+  @Perm('crm.leads.own', 'crm.leads.all') @Get('crm/sheets/leads') async leadSheetGet(@User() u: AuthUser, @Res() res: any) {
+    const { spec, rows } = await this.leadSheet(u); await this.audit.log(u, 'crm.leads.sheet.export', 'crm_lead', null, null, { rows: rows.length }); return sendSheet(res, 'Leads', await sheetXlsx(spec, rows));
+  }
+  @Perm('crm.leads.own', 'crm.leads.all') @Post('crm/sheets/leads/preview') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 8 << 20 } }))
+  async leadSheetPreview(@UploadedFile() file: any, @User() u: AuthUser) { const { spec, rows } = await this.leadSheet(u); return sheetPreview(spec, file, rows, r => `${r.name} (${r.phone ?? '#' + r.id})`); }
+  @Perm('crm.leads.own', 'crm.leads.all') @Post('crm/sheets/leads/apply') async leadSheetApply(@Body() b: any, @User() u: AuthUser) {
+    const { spec, rows } = await this.leadSheet(u);
+    const r = await sheetApply(spec, b, rows, (id, set) => this.update(String(id), set, u));
+    await this.audit.log(u, 'crm.leads.sheet.apply', 'crm_lead', null, null, r); return r;
+  }
+  private async partnerSheet() {
+    const spec: SheetSpec = { key: 'partners', title: 'Associates & brokers', allowNew: true, cols: [
+      { key: 'name', label: 'Name', required: true, width: 26 }, { key: 'contact_person', label: 'Contact person' }, { key: 'phone', label: 'Mobile' }, { key: 'whatsapp', label: 'WhatsApp' },
+      { key: 'email', label: 'Email' }, { key: 'designation', label: 'Designation' }, { key: 'rera_no', label: 'RERA no.' }, { key: 'rera_valid_till', label: 'RERA valid till', type: 'date' },
+      { key: 'commission_pct', label: 'Commission %', type: 'number' }, { key: 'commission_basis', label: 'Commission on', type: 'enum', options: [{ value: 'booking', label: 'booking' }, { value: 'collection', label: 'collection' }] },
+      { key: 'joined_on', label: 'Joined on', type: 'date' }, { key: 'address', label: 'Address', width: 30 }, { key: 'is_active', label: 'Active', type: 'bool' }] };
+    const rows = await this.db.q(`SELECT id, name, contact_person, phone, whatsapp, email, designation, rera_no, rera_valid_till, commission_pct::float, commission_basis, joined_on, address, is_active FROM crm_partners ORDER BY id`);
+    return { spec, rows };
+  }
+  @Perm('crm.leads.all') @Get('crm/sheets/partners') async partnerSheetGet(@User() u: AuthUser, @Res() res: any) {
+    const { spec, rows } = await this.partnerSheet(); await this.audit.log(u, 'crm.partners.sheet.export', 'crm_partner', null, null, { rows: rows.length }); return sendSheet(res, 'Associates', await sheetXlsx(spec, rows));
+  }
+  @Perm('crm.leads.all') @Post('crm/sheets/partners/preview') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 8 << 20 } }))
+  async partnerSheetPreview(@UploadedFile() file: any) { const { spec, rows } = await this.partnerSheet(); return sheetPreview(spec, file, rows, r => r.name); }
+  @Perm('crm.leads.all') @Post('crm/sheets/partners/apply') async partnerSheetApply(@Body() b: any, @User() u: AuthUser) {
+    const { spec, rows } = await this.partnerSheet();
+    const r = await sheetApply(spec, b, rows, async (id, set) => { const before = rows.find((x: any) => x.id === id); const after = await this.updPartner(String(id), set); await this.audit.log(u, 'crm.partner.update', 'crm_partner', id, before, after); },
+      vals => this.addPartner(vals, u));
+    await this.audit.log(u, 'crm.partners.sheet.apply', 'crm_partner', null, null, r); return r;
   }
 
   /** Excel / CSV import (99acres, MagicBricks, old lists). Columns: name, mobile/phone, email, city, project, source, budget, note. */

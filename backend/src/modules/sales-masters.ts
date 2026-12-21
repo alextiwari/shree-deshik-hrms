@@ -1,4 +1,6 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Put, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { SheetSpec, sendSheet, sheetApply, sheetPreview, sheetXlsx } from '../core/sheet-sync';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,6 +28,23 @@ export class SalesMastersController {
   constructor(private db: Db, private audit: Audit) {}
 
   // ------------------------------------------------------------------ masters
+  // Excel round trip for the masters (download → edit → upload → preview → apply; new rows allowed, nothing deleted)
+  private async masterSheet() {
+    const spec: SheetSpec = { key: 'masters', title: 'Sales masters', allowNew: true, cols: [
+      { key: 'kind', label: 'List', type: 'enum', required: true, options: KINDS.map(k => ({ value: k, label: k.replace(/_/g, ' ') })), width: 18 },
+      { key: 'name', label: 'Name', required: true, width: 28 }, { key: 'alias', label: 'Short name' }, { key: 'sort', label: 'Order', type: 'number' }, { key: 'is_active', label: 'Active', type: 'bool' }] };
+    return { spec, rows: await this.db.q('SELECT id, kind, name, alias, sort, is_active FROM crm_masters ORDER BY kind, sort, lower(name)') };
+  }
+  @Get('crm/sheets/masters') async masterSheetGet(@User() u: AuthUser, @Res() res: any) {
+    if (!canManage(u)) throw new ForbiddenException(); const { spec, rows } = await this.masterSheet(); return sendSheet(res, 'Sales masters', await sheetXlsx(spec, rows));
+  }
+  @Post('crm/sheets/masters/preview') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 8 << 20 } }))
+  async masterSheetPreview(@UploadedFile() file: any, @User() u: AuthUser) { if (!canManage(u)) throw new ForbiddenException(); const { spec, rows } = await this.masterSheet(); return sheetPreview(spec, file, rows, r => `${r.kind.replace(/_/g, ' ')}: ${r.name}`); }
+  @Post('crm/sheets/masters/apply') async masterSheetApply(@Body() b: any, @User() u: AuthUser) {
+    if (!canManage(u)) throw new ForbiddenException(); const { spec, rows } = await this.masterSheet();
+    return sheetApply(spec, b, rows, async (id, set) => { if (set.kind !== undefined) throw new BadRequestException('The list of a master cannot be changed – add it again in the other list'); await this.updMaster(String(id), set, u); }, vals => this.addMaster(vals, u));
+  }
+
   @Get('crm/masters') async masters(@Query('all') all: string, @User() u: AuthUser) {
     if (!crmUser(u)) throw new ForbiddenException();
     const rows = await this.db.q(`SELECT id, kind, name, alias, sort, is_active FROM crm_masters ${all === '1' && canManage(u) ? '' : 'WHERE is_active'} ORDER BY kind, sort, lower(name)`);

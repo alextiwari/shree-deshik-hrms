@@ -1,4 +1,6 @@
-import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Put } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Put, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { SheetSpec, sendSheet, sheetApply, sheetPreview, sheetXlsx } from '../core/sheet-sync';
 import { Db, Q } from '../core/db';
 import { Audit } from '../core/audit';
 import { AuthUser, Perm, User } from '../core/auth';
@@ -96,6 +98,29 @@ export class CrmChargesController {
   @Perm('crm.inventory', 'crm.bookings', 'crm.leads.own') @Get('crm/projects/:id/charges') async list(@Param('id') id: string) {
     const p = await this.db.one('SELECT id, name FROM projects WHERE id=$1', [idParam(id)]); if (!p) throw new NotFoundException('Project not found');
     return { project: p, charges: await this.db.q('SELECT *, value::float, gst_pct::float, min_amt::float, max_amt::float FROM crm_project_charges WHERE project_id=$1 ORDER BY sort, id', [p.id]), presets: CHARGE_PRESETS, vars: VARS };
+  }
+  // Excel round trip for the charges of every project: amounts, GST, who gets it, when collected, on/off. The way a charge is
+  // worked out (calc / formula) stays on the screen. Each changed row is saved through the normal "save charges" check.
+  private async chargeSheet() {
+    const spec: SheetSpec = { key: 'charges', title: 'Project charges', cols: [
+      { key: 'project', label: 'Project', readonly: true, width: 26 }, { key: 'name', label: 'Charge', required: true, width: 28 }, { key: 'calc', label: 'How worked out', readonly: true },
+      { key: 'value', label: 'Value', type: 'number' }, { key: 'gst_pct', label: 'GST %', type: 'number' },
+      { key: 'paid_to', label: 'Paid to', type: 'enum', options: ['builder', 'government', 'other'].map(x => ({ value: x, label: x })) },
+      { key: 'collect', label: 'Collected', type: 'enum', options: ['separate', 'booking', 'agreement', 'possession'].map(x => ({ value: x, label: x })) },
+      { key: 'optional', label: 'Optional', type: 'bool' }, { key: 'grp', label: 'Group' }, { key: 'note', label: 'Note', width: 30 }, { key: 'sort', label: 'Order', type: 'number' }, { key: 'is_active', label: 'Active', type: 'bool' }],
+      note: 'To add a new charge or change how it is worked out (percentage, slab, formula), use Projects → Project masters → Project charges.' };
+    const rows = await this.db.q(`SELECT c.*, c.value::float, c.gst_pct::float, c.min_amt::float, c.max_amt::float, p.name project FROM crm_project_charges c JOIN projects p ON p.id=c.project_id ORDER BY p.name, c.sort, c.id`);
+    return { spec, rows };
+  }
+  @Perm('crm.inventory.manage', 'settings.manage') @Get('crm/sheets/charges') async chargeSheetGet(@Res() res: any) { const { spec, rows } = await this.chargeSheet(); return sendSheet(res, 'Project charges', await sheetXlsx(spec, rows)); }
+  @Perm('crm.inventory.manage', 'settings.manage') @Post('crm/sheets/charges/preview') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 8 << 20 } }))
+  async chargeSheetPreview(@UploadedFile() file: any) { const { spec, rows } = await this.chargeSheet(); return sheetPreview(spec, file, rows, r => `${r.project} – ${r.name}`); }
+  @Perm('crm.inventory.manage', 'settings.manage') @Post('crm/sheets/charges/apply') async chargeSheetApply(@Body() b: any, @User() u: AuthUser) {
+    const { spec, rows } = await this.chargeSheet();
+    return sheetApply(spec, b, rows, async (id, set) => {
+      const row = rows.find((r: any) => r.id === id); const list = (await this.db.q('SELECT *, value::float, gst_pct::float, min_amt::float, max_amt::float FROM crm_project_charges WHERE project_id=$1 ORDER BY sort, id', [row.project_id]));
+      await this.save(String(row.project_id), { charges: list.map((x: any) => x.id === id ? { ...x, ...set } : x) }, u);
+    });
   }
   /** Replace the project's charge list (admin / authorised). */
   @Perm('crm.inventory.manage', 'settings.manage') @Put('crm/projects/:id/charges') async save(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {

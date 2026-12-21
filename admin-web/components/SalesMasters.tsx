@@ -1,6 +1,7 @@
 'use client';
 // Sales → Masters: one place to add the lists used in sales forms (interest, budget, facing, documents, banks, localities,
 // amenities, lead tags) and a company-wide charge library that can be copied into any project's charges.
+import { ExcelSync } from './ExcelSync';
 import { useState } from 'react';
 import Link from 'next/link';
 import * as I from 'lucide-react';
@@ -19,7 +20,7 @@ const CALC: Record<string, string> = { pct: '% of agreement value', fixed: 'Fixe
 export function SalesMasters() {
   const { can } = useApp(); const edit = can('crm.leads.all', 'crm.inventory.manage', 'settings.manage');
   const [kind, setKind] = useState('interest');
-  return <><PageHead title="Sales masters" sub="Add or switch off the choices used in leads, visits, bookings and documents. Changes show in the forms straight away." />
+  return <><PageHead title="Sales masters" sub="Add or switch off the choices used in leads, visits, bookings and documents. Changes show in the forms straight away.">{edit && <ExcelSync base="/crm/sheets/masters" name="Sales masters" onDone={() => location.reload()} />}</PageHead>
     <div className="masters">
       <div className="card masters-nav">{KINDS.map(([k, label, Ic]) => <button key={k} className={`masters-tab${kind === k ? ' on' : ''}`} onClick={() => setKind(k)}><Ic size={16} />{label}</button>)}
         <div className="masters-sep">Other settings</div>{LINKS.map(([h, l]) => <Link key={h} href={h} className="masters-tab"><I.ExternalLink size={14} />{l}</Link>)}</div>

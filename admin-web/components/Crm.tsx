@@ -1,4 +1,5 @@
 'use client';
+import { ExcelSync } from './ExcelSync';
 import { ReactNode, useEffect, useState } from 'react';
 import { WaIcon } from '@/components/CallBtns';
 import * as I from 'lucide-react';
@@ -353,7 +354,7 @@ export function CrmLeads() {
   const L = useLoad<any[]>(`/crm/leads?${qs}`, [qs]); const [lead, setLead] = useState<number | null>(null); const [nl, setNl] = useState(false); const [imp, setImp] = useState(false);
   return <>
     <PageHead title="Leads" sub="Highest score first – call those first. Click a lead for history, call, follow-up, site visit and booking.">
-      {m?.me.all && <button className="btn" onClick={() => setImp(true)}><I.Upload size={15} />Import Excel</button>}<button className="btn primary" onClick={() => setNl(true)}><I.UserPlus size={15} />New lead</button></PageHead>
+      <ExcelSync base="/crm/sheets/leads" name="Leads" labels={{ project_id: 'Project' }} onDone={L.reload} />{m?.me.all && <button className="btn" onClick={() => setImp(true)}><I.Upload size={15} />Import new leads</button>}<button className="btn primary" onClick={() => setNl(true)}><I.UserPlus size={15} />New lead</button></PageHead>
     <Tabs tabs={[['open', 'Open'], ['today', 'Today follow-ups'], ['pending', 'Pending follow-ups'], ['today_visit', 'Today visit'], ['pending_visit', 'Pending visit'], ['', 'All']]} value={f.tab ?? ''} onChange={t => setF({ ...f, tab: t })} />
     <div className="card"><DataTable rows={L.data} loading={L.loading} exportName="leads" onRow={r => setLead(r.id)}
       filters={m && <><select value={f.status ?? ''} onChange={e => setF({ ...f, status: e.target.value })}><option value="">All status</option>{m.statuses.map((s: string) => <option key={s} value={s}>{ST_LABEL[s]}</option>)}</select>
@@ -517,7 +518,7 @@ export function CrmBookings() { return <BookingsHub BookingModal={BookingModal} 
 
 export function CrmPartners() {
   const P = useLoad<any[]>('/crm/partners'); const { can } = useApp(); const toast = useToast(); const [n, setN] = useState<any>(null); const [err, setErr] = useState<any>(null); const [sel, setSel] = useState<any>(null);
-  return <><PageHead title="Channel partners" sub="Brokers who bring buyers – their leads, bookings and commission.">{can('crm.leads.all') && <><SampleBtn kind="partners" /><label className="btn"><I.Upload size={15} />Upload Excel<input hidden type="file" accept=".xlsx" onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { const r = await upload('/crm/partners/import', f); toast(`Added ${r.added}, updated ${r.updated}${r.errors.length ? ` · ${r.errors.length} rows with problems: ${r.errors.slice(0, 3).join('; ')}` : ''}`); P.reload(); } catch (x) { setErr(x); } }} /></label><button className="btn primary" onClick={() => setN({ commission_pct: 1.5 })}><I.Plus size={15} />Add partner</button></>}</PageHead><ErrorBox e={err} />
+  return <><PageHead title="Channel partners" sub="Brokers who bring buyers – their leads, bookings and commission.">{can('crm.leads.all') && <><ExcelSync base="/crm/sheets/partners" name="Associates" onDone={P.reload} /><SampleBtn kind="partners" /><label className="btn"><I.Upload size={15} />Upload Excel<input hidden type="file" accept=".xlsx" onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { const r = await upload('/crm/partners/import', f); toast(`Added ${r.added}, updated ${r.updated}${r.errors.length ? ` · ${r.errors.length} rows with problems: ${r.errors.slice(0, 3).join('; ')}` : ''}`); P.reload(); } catch (x) { setErr(x); } }} /></label><button className="btn primary" onClick={() => setN({ commission_pct: 1.5 })}><I.Plus size={15} />Add partner</button></>}</PageHead><ErrorBox e={err} />
     <div className="card"><DataTable rows={P.data} loading={P.loading} onRow={r => can('crm.leads.all', 'crm.receipts') && setSel(r)} cols={[{ key: 'name', label: 'Partner', render: r => <div><b>{r.name}</b><div className="small muted">{r.contact_person ?? ''} {r.phone ?? ''}</div></div> }, { key: 'rera_no', label: 'RERA no.' }, { key: 'commission_pct', label: 'Commission %', num: true },
       { key: 'leads', label: 'Leads', num: true }, { key: 'bookings', label: 'Bookings', num: true }, { key: 'commission', label: 'Commission earned', num: true, render: r => inr(r.commission) }, { key: 'is_active', label: 'Status', render: r => <Badge s={r.is_active ? 'active' : 'inactive'} /> }]} /></div>
     {n && <Modal title="Add channel partner" onClose={() => setN(null)} footer={<button className="btn primary" onClick={async () => { try { await post('/crm/partners', n); toast('Partner added'); setN(null); P.reload(); } catch (e) { setErr(e); } }}>Save</button>}><ErrorBox e={err} />
