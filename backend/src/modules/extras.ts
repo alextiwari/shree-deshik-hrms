@@ -53,7 +53,7 @@ export class ExtrasDaily implements OnModuleInit, OnModuleDestroy {
     const d = istDate();
     const s = await this.db.one(`SELECT
       (SELECT count(*)::int FROM crm_bookings WHERE booked_on=$1 AND status='active') bookings, (SELECT COALESCE(sum(price-discount),0)::float FROM crm_bookings WHERE booked_on=$1 AND status='active') value,
-      (SELECT COALESCE(sum(amount),0)::float FROM crm_receipts WHERE paid_on=$1) collected, (SELECT count(*)::int FROM crm_leads WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date=$1) leads,
+      (SELECT COALESCE(sum(amount),0)::float FROM crm_receipts WHERE paid_on=$1 AND verified_at IS NOT NULL) collected, (SELECT count(*)::int FROM crm_leads WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date=$1) leads,
       (SELECT count(*)::int FROM crm_visits WHERE (visit_at AT TIME ZONE 'Asia/Kolkata')::date=$1 AND status <> 'scheduled') visits,
       (SELECT count(*)::int FROM employees WHERE status='active') staff, (SELECT count(DISTINCT employee_id)::int FROM attendance WHERE work_date=$1 AND punch_in_at IS NOT NULL) present,
       (SELECT count(*)::int FROM attendance WHERE work_date=$1 AND late_minutes > 0) late, (SELECT count(*)::int FROM approval_tasks WHERE status='pending') approvals,

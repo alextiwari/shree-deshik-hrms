@@ -72,7 +72,7 @@ const EXTRA: Tool[] = [
   // ---------------- Finance
   { name: 'collection_report', agent: 'finance', perms: ['crm.receipts', 'reports.read', 'accounts.read'], run: async ({ db, en, project }) => {
     const pj = project ? `AND b.unit_id IN (SELECT id FROM crm_units WHERE project_id=${Number(project.id)})` : '';
-    const q = (w: string) => db.one(`SELECT COALESCE(sum(r.amount),0)::float v FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id WHERE r.mode <> 'Transfer' ${pj} AND ${w}`);
+    const q = (w: string) => db.one(`SELECT COALESCE(sum(r.amount),0)::float v FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id WHERE r.mode <> 'Transfer' AND r.verified_at IS NOT NULL ${pj} AND ${w}`);
     const t = await q(`r.paid_on=${IST_TODAY}`), m = await q(MONTH('r.paid_on')), p = await q(MONTH('r.paid_on', 1));
     const where = project ? project.name + ' – ' : '';
     return { reply: en ? `${where}Collection today ${cr(t.v)} · this month ${cr(m.v)}${chg(m.v, p.v, en)} · last month ${cr(p.v)}` : `${where}आज की वसूली ${cr(t.v)} · इस महीने ${cr(m.v)}${chg(m.v, p.v, en)} · पिछले महीने ${cr(p.v)}`, data: { today: t.v, month: m.v, last: p.v } };
@@ -111,7 +111,7 @@ const EXTRA: Tool[] = [
   { name: 'customer_search', agent: 'customer', perms: ['crm.bookings', 'crm.receipts'], run: async ({ db, en }, args) => {
     const q = String(args?.q ?? '').trim(); if (q.length < 3) return { reply: en ? 'Tell me the customer name or mobile number.' : 'ग्राहक का नाम या mobile नंबर बताइए।' };
     const digits = q.replace(/\D/g, '');
-    const r = await db.q(`SELECT b.id, b.buyer_name, b.phone, x.label unit, p.name project, (b.price-b.discount)::float net, COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received
+    const r = await db.q(`SELECT b.id, b.buyer_name, b.phone, x.label unit, p.name project, (b.price-b.discount)::float net, COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0)::float received
       FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id WHERE b.status='active' AND (${digits.length >= 6 ? `right(regexp_replace(b.phone,'\\D','','g'),10) LIKE '%' || $1 || '%'` : 'b.buyer_name ILIKE $1'}) ORDER BY b.id DESC LIMIT 10`, [digits.length >= 6 ? digits : `%${q}%`]);
     if (!r.length) return { reply: en ? `No customer found for "${q}".` : `"${q}" नाम का कोई ग्राहक नहीं मिला।`, items: [] };
     return { reply: r.map((x: any) => en ? `• ${x.buyer_name} – ${x.project} ${x.unit}: received ${cr(x.received)} of ${cr(x.net)}, balance ${cr(x.net - x.received)}` : `• ${x.buyer_name} – ${x.project} ${x.unit}: ${cr(x.net)} में से ${cr(x.received)} मिला, बाकी ${cr(x.net - x.received)}`).join('\n'), items: r };

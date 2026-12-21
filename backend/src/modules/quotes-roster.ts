@@ -1,3 +1,4 @@
+import { verifiedSum } from './crm-lib';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Put, Query, Res, StreamableFile } from '@nestjs/common';
 import { computeCharges } from '../core/charge-engine';
 import { projectCharges, unitCtx } from './crm-charges';
@@ -133,7 +134,7 @@ export class QuotesRosterController {
     if (!b) throw new NotFoundException('Booking not found');
     const today = istDate();
     const stages = await this.db.q(`SELECT seq, stage, amount::float, due_date, demanded_at FROM crm_booking_schedule WHERE booking_id=$1 ORDER BY seq`, [b.id]);
-    const received = (await this.db.one('SELECT COALESCE(sum(amount),0)::float v FROM crm_receipts WHERE booking_id=$1', [b.id])).v;
+    const received = (await this.db.one('SELECT COALESCE(sum(amount),0)::float v FROM crm_receipts WHERE booking_id=$1 AND verified_at IS NOT NULL', [b.id])).v;
     const dueStages = stages.filter((s: any) => (s.due_date && String(s.due_date instanceof Date ? s.due_date.toISOString() : s.due_date).slice(0, 10) <= today) || s.demanded_at);
     const dueTotal = r2(dueStages.reduce((a: number, s: any) => a + s.amount, 0));
     return { b, stages: dueStages, received, due_total: dueTotal, due_now: r2(Math.max(0, dueTotal - received)) };
@@ -167,8 +168,8 @@ export class QuotesRosterController {
     if (!b) throw new NotFoundException('Booking not found');
     const today = istDate(); const ds = (v: any) => v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null;
     const stages = await this.db.q(`SELECT seq, stage, amount::float, due_date, demanded_at, is_charge FROM crm_booking_schedule WHERE booking_id=$1 ORDER BY seq`, [b.id]);
-    const receipts = await this.db.q(`SELECT receipt_no, paid_on, amount::float, mode FROM crm_receipts WHERE booking_id=$1 ORDER BY paid_on, id`, [b.id]);
-    const received = r2(receipts.reduce((a: number, r: any) => a + r.amount, 0));
+    const receipts = await this.db.q(`SELECT receipt_no, paid_on, amount::float, mode, verified_at IS NOT NULL verified FROM crm_receipts WHERE booking_id=$1 ORDER BY paid_on, id`, [b.id]);
+    const received = r2(verifiedSum(receipts));
     // Payments fill instalments in order, so each row shows paid / pending
     let left = received; const rows = stages.map((s: any) => { const paid = r2(Math.min(s.amount, Math.max(0, left))); left = r2(left - paid);
       const due = (ds(s.due_date) && ds(s.due_date)! <= today) || !!s.demanded_at; return { ...s, paid, pending: r2(s.amount - paid), due }; });

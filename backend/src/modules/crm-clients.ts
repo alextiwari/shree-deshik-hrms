@@ -95,7 +95,7 @@ export class CrmClientsController {
     if (q.project_id) { p.push(idParam(q.project_id)); w.push(`x.project_id=$${p.length}`); }
     if (!can(u, 'crm.leads.all') && !can(u, 'crm.receipts')) { p.push(u.userId); w.push(`b.owner_user_id=$${p.length}`); }
     const rows = await this.db.q(`SELECT b.id, b.buyer_name, b.phone, b.buyer_email, b.buyer_dob, b.buyer_anniversary, b.booked_on, x.label unit, x.config, p.id project_id, p.name project,
-        (b.price-b.discount)::float net, COALESCE((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received, b.price_pending_only,
+        (b.price-b.discount)::float net, COALESCE((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0)::float received, b.price_pending_only,
         (SELECT u2.last_login_at FROM users u2 JOIN roles r2 ON r2.id=u2.role_id WHERE u2.login_phone=right(regexp_replace(b.phone, '\\D', '', 'g'), 10) AND r2.key='customer' LIMIT 1) last_login_at,
         EXISTS (SELECT 1 FROM users u2 JOIN roles r2 ON r2.id=u2.role_id WHERE u2.login_phone=right(regexp_replace(b.phone, '\\D', '', 'g'), 10) AND r2.key='customer') has_login
       FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id WHERE ${w.join(' AND ')} ORDER BY p.name, length(x.label), x.label`, p);

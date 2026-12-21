@@ -92,7 +92,7 @@ test('Sales CRM: inventory, leads with duplicate check & privacy, follow-up, tel
   assert.equal(ok(await api('ravi', 'GET', `/crm/leads/${L1.id}`)).status, 'booked');
   assert.equal((await api('ravi', 'POST', `/crm/bookings/${bk.id}/receipts`, { paid_on: '2026-12-01', amount: 100000, mode: 'UPI' })).status, 403, 'sales cannot record payments');
   const rc = ok(await api('acc', 'POST', `/crm/bookings/${bk.id}/receipts`, { paid_on: '2026-12-01', amount: 100000, mode: 'UPI', reference: 'UTR123' })); assert.match(rc.receipt_no, /^SDI-R-\d{5}$/);
-  const b = ok(await api('acc', 'GET', `/crm/bookings/${bk.id}`)); assert.equal(b.received, 300000); assert.equal(b.net, 2450000); assert.equal(b.receipts.length, 2);
+  const b = ok(await api('acc', 'GET', `/crm/bookings/${bk.id}`)); assert.equal(b.received, 100000, 'only verified money counts'); assert.equal(b.pending_verification, 200000, 'sales person booking amount waits for Accounts'); assert.equal(b.net, 2450000); assert.equal(b.receipts.length, 2);
   assert.ok(ok(await api('ravi', 'GET', '/crm/bookings')).some(x => x.id === bk.id));
   const after = ok(await api('ravi', 'GET', `/crm/projects/${P.id}/units`)); assert.equal(after.find(u => u.id === u101.id).status, 'booked');
   ok(await api('admin', 'POST', `/crm/bookings/${bk.id}/cancel`, { reason: 'Test cancel' }));

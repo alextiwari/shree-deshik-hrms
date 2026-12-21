@@ -134,8 +134,8 @@ export class BookingExtrasController {
   /* ---------------- TDS 1% (s.194-IA) register + Form 16B */
   @Perm('crm.receipts', 'accounts.read') @Get('crm/tds') async tds() {
     const bs = await this.db.q(`SELECT b.id, b.buyer_name, b.phone, x.label unit, p.name project, (b.price-b.discount)::float net,
-        COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.mode <> 'Transfer'),0)::float paid,
-        COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.mode='TDS'),0)::float tds,
+        COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.mode <> 'Transfer' AND r.verified_at IS NOT NULL),0)::float paid,
+        COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.mode='TDS' AND r.verified_at IS NOT NULL),0)::float tds,
         (SELECT count(*)::int FROM crm_receipts r WHERE r.booking_id=b.id AND r.mode='TDS' AND r.form16b_file_id IS NULL) missing_16b
       FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id WHERE b.status='active' AND (b.price-b.discount) >= 5000000 ORDER BY b.id DESC`);
     return bs.map((b: any) => ({ ...b, expected_tds: Math.round(b.paid * 0.01), short: Math.max(0, Math.round(b.paid * 0.01 - b.tds)) }));
@@ -156,7 +156,7 @@ export class BookingExtrasController {
     const b = await this.booking(idParam(id)); const cs: any = await costSheet(this.db.pool, b.id);
     const gst = (cs?.charges ?? []).reduce((a: number, x: any) => a + Number(x.gst_amount || 0), 0) + (cs?.charges ?? []).filter((x: any) => /gst/i.test(x.name)).reduce((a: number, x: any) => a + Number(x.amount || 0), 0);
     const total = Number(cs?.total ?? (b.price - b.discount));
-    const received = Number((await this.db.one(`SELECT COALESCE(sum(amount),0)::float v FROM crm_receipts WHERE booking_id=$1 AND mode <> 'Transfer'`, [b.id])).v);
+    const received = Number((await this.db.one(`SELECT COALESCE(sum(amount),0)::float v FROM crm_receipts WHERE booking_id=$1 AND mode <> 'Transfer' AND verified_at IS NOT NULL`, [b.id])).v);
     const share = total ? gst / total : 0;
     return { total_cost: total, gst_total: Math.round(gst), received, gst_in_received: Math.round(received * share), note: 'GST part of money received is in the same ratio as in the cost sheet (an estimate for the statement, not a tax invoice).' };
   }
@@ -171,6 +171,6 @@ export class BookingExtrasController {
 
 /** Amount still due on a booking (schedule incl. charges minus money received); used before handing over possession. */
 export async function bookingDue(c: Q, bookingId: number) {
-  const r = (await c.query(`SELECT COALESCE((SELECT sum(amount) FROM crm_booking_schedule WHERE booking_id=$1),0)::float s, COALESCE((SELECT sum(amount) FROM crm_receipts WHERE booking_id=$1),0)::float rcv`, [bookingId])).rows[0];
+  const r = (await c.query(`SELECT COALESCE((SELECT sum(amount) FROM crm_booking_schedule WHERE booking_id=$1),0)::float s, COALESCE((SELECT sum(amount) FROM crm_receipts WHERE booking_id=$1 AND verified_at IS NOT NULL),0)::float rcv`, [bookingId])).rows[0];
   return Math.max(0, Math.round(r.s - r.rcv));
 }

@@ -14,7 +14,7 @@ import { AuthUser, Perm, User, can } from '../core/auth';
 import { guardRow, guardRows, fieldRights } from '../core/fields';
 import { idParam, pick } from '../core/validate';
 import { istDate } from './calc';
-import { phone10, scheduleOf } from './crm-lib';
+import { phone10, scheduleOf, verifiedSum } from './crm-lib';
 import { costSheet } from './crm-charges';
 import { bookingDue } from './booking-extras';
 
@@ -82,7 +82,7 @@ export class CrmCustomersController {
         COALESCE(h.status, 'not_started') handover
       FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id LEFT JOIN users ou ON ou.id=b.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id
         LEFT JOIN crm_handover h ON h.booking_id=b.id
-        CROSS JOIN LATERAL (SELECT COALESCE(sum(r.amount),0)::float received, count(*)::int receipts FROM crm_receipts r WHERE r.booking_id=b.id) rc
+        CROSS JOIN LATERAL (SELECT COALESCE(sum(r.amount) FILTER (WHERE r.verified_at IS NOT NULL),0)::float received, COALESCE(sum(r.amount) FILTER (WHERE r.verified_at IS NULL),0)::float pending_verification, count(*)::int receipts FROM crm_receipts r WHERE r.booking_id=b.id) rc
         LEFT JOIN LATERAL (SELECT z.stage next_stage, z.due_date next_stage_due, LEAST(z.amount, z.cum - rc.received)::float next_amount
           FROM (SELECT s.stage, s.due_date, s.amount, sum(s.amount) OVER (ORDER BY s.due_date NULLS LAST, s.seq) cum FROM crm_booking_schedule s WHERE s.booking_id=b.id) z
           WHERE z.cum > rc.received + 0.5 ORDER BY z.cum LIMIT 1) nx ON true
@@ -110,8 +110,8 @@ export class CrmCustomersController {
   }
   private async ledgerOf(b: any) {
     const schedule = await scheduleOf(this.db.pool, b.id);
-    const receipts = await this.db.q('SELECT id, receipt_no, paid_on, amount::float, mode, reference FROM crm_receipts WHERE booking_id=$1 ORDER BY paid_on, id', [b.id]);
-    const received = receipts.reduce((a: number, r: any) => a + r.amount, 0); const cs = await costSheet(this.db.pool, b.id);
+    const receipts = await this.db.q('SELECT id, receipt_no, paid_on, amount::float, mode, reference, verified_at IS NOT NULL verified FROM crm_receipts WHERE booking_id=$1 ORDER BY paid_on, id', [b.id]);
+    const received = verifiedSum(receipts); const cs = await costSheet(this.db.pool, b.id);
     return { booking_id: b.id, net: b.net, received, outstanding: Math.round((b.net - received) * 100) / 100, due_now: schedule.filter((s: any) => ['due', 'overdue', 'part'].includes(s.state)).reduce((a: number, s: any) => a + s.balance, 0), schedule, receipts, cost_sheet: cs };
   }
 

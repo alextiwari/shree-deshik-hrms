@@ -33,7 +33,7 @@ export async function teamEarnings(c: Q, partnerId: number, bookingId?: number) 
     while (cur && !seen.has(cur.id)) { if (cur.id === partnerId) return out; seen.add(cur.id); out.push(cur); cur = cur.sponsor_id ? by.get(cur.sponsor_id) : null; } return null; };
   const team = all.filter((p: any) => p.id !== partnerId && chain(p.id)).map((p: any) => p.id); if (!team.length) return { settings: s, rows: [], earned: 0, paid: 0 };
   const bks = (await c.query(`SELECT b.id, b.partner_id, b.booked_on, (b.price-b.discount)::float net, x.label unit, p.name project,
-      COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received,
+      COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0)::float received,
       COALESCE((SELECT sum(amount) FROM crm_partner_payouts o WHERE o.booking_id=b.id AND o.partner_id=$2),0)::float paid
     FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id WHERE b.partner_id = ANY($1::int[]) AND b.status='active' ${bookingId ? 'AND b.id=$3' : ''} ORDER BY b.booked_on DESC`,
     bookingId ? [team, partnerId, bookingId] : [team, partnerId])).rows;

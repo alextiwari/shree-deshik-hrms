@@ -14,7 +14,7 @@ import { encrypt, decrypt } from '../core/crypto';
 import { AuthUser, Perm, Public, User, can } from '../core/auth';
 import { guardRow, guardRows, dropHidden, fieldRights } from '../core/fields';
 import { idParam, pick } from '../core/validate';
-import { buildSchedule, ensureOutsideLogin, loginText } from './crm-lib';
+import { buildSchedule, ensureOutsideLogin, loginText, verifiedSum, pendingSum } from './crm-lib';
 
 /**
  * Sales CRM (Pre-sales → Sales → Post-sales) inside SDI HRMS.
@@ -222,7 +222,7 @@ export class CrmController {
     const b = await this.db.one(`SELECT count(*) FILTER (WHERE b.booked_on > (now() AT TIME ZONE 'Asia/Kolkata')::date - 30)::int bookings_30d,
       COALESCE(sum(b.price - b.discount) FILTER (WHERE b.booked_on > (now() AT TIME ZONE 'Asia/Kolkata')::date - 30),0)::float value_30d, count(*)::int bookings
       FROM crm_bookings b WHERE b.status='active' AND ${bsc}`, bp);
-    const coll = await this.db.one(`SELECT COALESCE(sum(r.amount),0)::float amt FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id WHERE b.status='active' AND r.paid_on > (now() AT TIME ZONE 'Asia/Kolkata')::date - 30 AND ${bsc}`, bp);
+    const coll = await this.db.one(`SELECT COALESCE(sum(r.amount),0)::float amt FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id WHERE b.status='active' AND r.verified_at IS NOT NULL AND r.paid_on > (now() AT TIME ZONE 'Asia/Kolkata')::date - 30 AND ${bsc}`, bp);
     const sources = await this.db.q(`SELECT l.source, count(*)::int n, count(*) FILTER (WHERE l.status='booked')::int booked FROM crm_leads l WHERE ${sc} GROUP BY 1 ORDER BY 2 DESC`, p);
     const funnel = await this.db.q(`SELECT l.status, count(*)::int n FROM crm_leads l WHERE ${sc} GROUP BY 1`, p);
     const hot = await this.db.q(`SELECT l.id, l.name, l.phone, l.status, l.score, pr.name project FROM crm_leads l LEFT JOIN projects pr ON pr.id=l.project_id WHERE ${sc} AND l.status NOT IN ('booked','lost') ORDER BY l.score DESC, l.id DESC LIMIT 6`, p);
@@ -605,7 +605,8 @@ export class CrmController {
   @Perm('crm.bookings', 'crm.receipts') @Get('crm/bookings') async bookings(@Query() q: any, @User() u: AuthUser) {
     const p: any[] = []; const w = [this.bookingScope(u, p)]; if (q.project_id) { p.push(idParam(q.project_id)); w.push(`x.project_id=$${p.length}`); } if (q.status !== 'all') w.push(`b.status='active'`);
     return guardRows(u, await this.db.q(`SELECT b.*, b.price::float, b.discount::float, (b.price-b.discount)::float net, x.label unit, x.config, p.name project, p.id project_id, ${NAME_SQL('o')} owner_name, cp.name partner,
-        COALESCE((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received
+        COALESCE((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0)::float received,
+        COALESCE((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NULL),0)::float pending_verification
       FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id LEFT JOIN users ou ON ou.id=b.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id LEFT JOIN crm_partners cp ON cp.id=b.partner_id
       WHERE ${w.join(' AND ')} ORDER BY b.booked_on DESC, b.id DESC LIMIT 500`, p));
   }
@@ -656,7 +657,7 @@ export class CrmController {
       FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id LEFT JOIN users ou ON ou.id=b.owner_user_id LEFT JOIN employees oe ON oe.id=ou.employee_id LEFT JOIN crm_partners cp ON cp.id=b.partner_id WHERE b.id=$1 AND ${sc}`, p);
     if (!b) throw new NotFoundException('Booking not found');
     const receipts = await this.db.q(`SELECT r.*, r.amount::float FROM crm_receipts r WHERE r.booking_id=$1 ORDER BY r.paid_on, r.id`, [b.id]);
-    return guardRow(u, { ...b, receipts, received: receipts.reduce((s: number, r: any) => s + r.amount, 0), cost_sheet: await costSheet(this.db.pool, b.id) });
+    return guardRow(u, { ...b, receipts, received: verifiedSum(receipts), pending_verification: pendingSum(receipts), cost_sheet: await costSheet(this.db.pool, b.id) });
   }
   @Perm('crm.receipts') @Post('crm/bookings/:id/receipts') async receipt(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
     const bk = await this.db.one(`SELECT * FROM crm_bookings WHERE id=$1 AND status='active'`, [idParam(id)]); if (!bk) throw new NotFoundException('Active booking not found');

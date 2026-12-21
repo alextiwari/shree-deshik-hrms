@@ -76,7 +76,7 @@ export class AccCore implements OnModuleInit, OnModuleDestroy {
       { key: 'crm_bookings', sql: `SELECT b.id, b.booked_on d, b.status, (b.price-b.discount)::float net, b.buyer_name, x.label, x.project_id, p.name project FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id`,
         spec: r => r.status !== 'active' ? null : { vtype: 'sales', vdate: D(r.d), project_id: r.project_id, narration: `Booking ${r.project} ${r.label} – ${r.buyer_name}`,
           lines: [{ acc: 'receivable', dr: r.net, pt: 'customer', pid: r.id, pn: r.buyer_name }, { acc: 'sales', cr: r.net }] } },
-      { key: 'crm_receipts', sql: `SELECT r.id, r.paid_on d, r.amount::float amt, r.mode, r.receipt_no, r.reference, b.id bid, b.buyer_name, x.project_id, x.label FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id JOIN crm_units x ON x.id=b.unit_id`,
+      { key: 'crm_receipts', sql: `SELECT r.id, r.paid_on d, r.amount::float amt, r.mode, r.receipt_no, r.reference, b.id bid, b.buyer_name, x.project_id, x.label FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id JOIN crm_units x ON x.id=b.unit_id WHERE r.verified_at IS NOT NULL`,
         spec: r => ({ vtype: 'receipt', vdate: D(r.d), project_id: r.project_id, narration: `Receipt ${r.receipt_no ?? r.id} from ${r.buyer_name} (${r.label}) – ${r.mode}${r.reference ? ' ' + r.reference : ''}`,
           lines: [{ acc: cashOr(r.mode), dr: r.amt }, { acc: 'receivable', cr: r.amt, pt: 'customer', pid: r.bid, pn: r.buyer_name }] }) },
       { key: 'crm_refunds', sql: `SELECT f.id, f.paid_on d, f.amount::float amt, f.mode, f.reason, b.id bid, b.buyer_name, x.project_id FROM crm_refunds f JOIN crm_bookings b ON b.id=f.booking_id JOIN crm_units x ON x.id=b.unit_id`,
@@ -272,7 +272,7 @@ export class AccountsController {
   @Perm('accounts.read') @Get('accounts/receivables') async receivables() {
     await this.acc.sync();
     return this.db.q(`SELECT b.id booking_id, b.buyer_name, b.phone, p.name project, x.label unit, b.status, (b.price-b.discount)::float net,
-        COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received, COALESCE((SELECT sum(amount) FROM crm_refunds f WHERE f.booking_id=b.id),0)::float refunded,
+        COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0)::float received, COALESCE((SELECT sum(amount) FROM crm_refunds f WHERE f.booking_id=b.id),0)::float refunded,
         COALESCE((SELECT sum(l.debit - l.credit) FROM acc_lines l JOIN acc_accounts a ON a.id=l.account_id WHERE a.sys_key='receivable' AND l.party_type='customer' AND l.party_id=b.id),0)::float balance,
         (SELECT min(s.due_date) FROM crm_booking_schedule s WHERE s.booking_id=b.id AND s.due_date <= CURRENT_DATE) first_due
       FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id ORDER BY 10 DESC LIMIT 3000`);

@@ -9,10 +9,15 @@ export const NAME_SQL = (a: string) => `COALESCE(NULLIF(trim(${a}e.first_name ||
 export const phone10 = (p: any) => String(p ?? '').replace(/\D/g, '').slice(-10);
 export type Stage = { name: string; pct: number; when: 'booking' | 'days' | 'stage'; days?: number };
 
+/** Money received means receipts verified by Accounts (verified_at set). Unverified receipts are shown but never counted. */
+export const isVerified = (r: any) => r?.verified === true || (r?.verified === undefined && !!r?.verified_at);
+export const verifiedSum = (rs: any[]) => Math.round(rs.filter(isVerified).reduce((a: number, r: any) => a + Number(r.amount || 0), 0) * 100) / 100;
+export const pendingSum = (rs: any[]) => Math.round(rs.filter(r => !isVerified(r)).reduce((a: number, r: any) => a + Number(r.amount || 0), 0) * 100) / 100;
+
 /** Instalments of one booking, with receipts allocated oldest-first: state = paid / part / due / overdue / upcoming. */
 export async function scheduleOf(c: Q, bookingId: number) {
   const rows = (await c.query(`SELECT s.*, s.amount::float, s.pct::float FROM crm_booking_schedule s WHERE booking_id=$1 ORDER BY seq`, [bookingId])).rows;
-  let left = Number((await c.query('SELECT COALESCE(sum(amount),0)::float a FROM crm_receipts WHERE booking_id=$1', [bookingId])).rows[0].a);
+  let left = Number((await c.query('SELECT COALESCE(sum(amount),0)::float a FROM crm_receipts WHERE booking_id=$1 AND verified_at IS NOT NULL', [bookingId])).rows[0].a);
   const today = (await c.query(`SELECT ${IST_TODAY}::text d`)).rows[0].d as string;
   // money received pays the instalments that fell due first (then the rest in order)
   const order = [...rows].sort((a: any, b: any) => String(a.due_date ? new Date(a.due_date).toISOString() : '9999').localeCompare(String(b.due_date ? new Date(b.due_date).toISOString() : '9999')) || a.seq - b.seq);

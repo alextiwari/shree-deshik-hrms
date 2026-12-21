@@ -12,7 +12,7 @@ import { Notify } from '../core/notify';
 import { AuthUser, Perm, User, can } from '../core/auth';
 import { idParam, pick } from '../core/validate';
 import { CrmCore } from './crm';
-import { IST_TODAY, NAME_SQL, buildSchedule, ensureOutsideLogin, loginText, phone10, scheduleOf } from './crm-lib';
+import { IST_TODAY, NAME_SQL, buildSchedule, ensureOutsideLogin, loginText, phone10, scheduleOf, verifiedSum } from './crm-lib';
 
 /**
  * Sales CRM part 2 – post-sales and outside logins.
@@ -173,8 +173,8 @@ export class CrmPostSalesController {
   }
   @Perm('crm.leads.all', 'crm.receipts') @Get('crm/partners/:id/statement') async statement(@Param('id') id: string) {
     const pid = idParam(id);
-    const bookings = await this.db.q(`SELECT b.id, b.buyer_name, b.booked_on, (b.price-b.discount)::float net, x.label unit, p.name project, round((CASE WHEN cp.commission_basis='collection' THEN LEAST(COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0), b.price-b.discount) ELSE b.price-b.discount END)*cp.commission_pct/100, 2)::float commission, round((b.price-b.discount)*cp.commission_pct/100, 2)::float full_commission, cp.commission_basis,
-      COALESCE((SELECT sum(amount) FROM crm_partner_payouts o WHERE o.booking_id=b.id AND o.partner_id=b.partner_id),0)::float paid, COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received
+    const bookings = await this.db.q(`SELECT b.id, b.buyer_name, b.booked_on, (b.price-b.discount)::float net, x.label unit, p.name project, round((CASE WHEN cp.commission_basis='collection' THEN LEAST(COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0), b.price-b.discount) ELSE b.price-b.discount END)*cp.commission_pct/100, 2)::float commission, round((b.price-b.discount)*cp.commission_pct/100, 2)::float full_commission, cp.commission_basis,
+      COALESCE((SELECT sum(amount) FROM crm_partner_payouts o WHERE o.booking_id=b.id AND o.partner_id=b.partner_id),0)::float paid, COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0)::float received
       FROM crm_bookings b JOIN crm_partners cp ON cp.id=b.partner_id JOIN crm_units x ON x.id=b.unit_id JOIN projects p ON p.id=x.project_id WHERE b.partner_id=$1 AND b.status='active' ORDER BY b.booked_on DESC`, [pid]);
     const payouts = await this.db.q('SELECT o.*, o.amount::float FROM crm_partner_payouts o WHERE partner_id=$1 ORDER BY paid_on DESC', [pid]);
     const team = await teamEarnings(this.db.pool, pid);
@@ -184,7 +184,7 @@ export class CrmPostSalesController {
   @Perm('crm.leads.all', 'crm.receipts') @Post('crm/partners/:id/payouts') async payout(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
     const pid = idParam(id); const d = pick(b, { booking_id: 'int', amount: { type: 'money', required: true, min: 1 }, paid_on: { type: 'date', required: true }, reference: 'string' });
     if (d.booking_id && !(await this.db.one('SELECT 1 FROM crm_bookings WHERE id=$1 AND partner_id=$2', [d.booking_id, pid]))) throw new BadRequestException('This booking is not from this partner');
-    if (d.booking_id) { const e = await this.db.one(`SELECT round(CASE WHEN cp.commission_basis='collection' THEN LEAST(COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0), b.price-b.discount) ELSE b.price-b.discount END * cp.commission_pct/100, 2)::float earned,
+    if (d.booking_id) { const e = await this.db.one(`SELECT round(CASE WHEN cp.commission_basis='collection' THEN LEAST(COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0), b.price-b.discount) ELSE b.price-b.discount END * cp.commission_pct/100, 2)::float earned,
         COALESCE((SELECT sum(amount) FROM crm_partner_payouts o WHERE o.booking_id=b.id AND o.partner_id=b.partner_id),0)::float paid, cp.commission_basis FROM crm_bookings b JOIN crm_partners cp ON cp.id=b.partner_id WHERE b.id=$1`, [d.booking_id]);
       if (e && e.paid + d.amount > e.earned + 0.005) throw new BadRequestException(`Only ₹${Math.max(0, Math.round((e.earned - e.paid) * 100) / 100)} commission is eligible on this booking now${e.commission_basis === 'collection' ? ' (commission follows the money the buyer has paid)' : ''}`); }
     const r = (await this.db.q('INSERT INTO crm_partner_payouts(partner_id, booking_id, amount, paid_on, reference, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *', [pid, d.booking_id ?? null, d.amount, d.paid_on, d.reference ?? null, u.userId]))[0];
@@ -213,7 +213,7 @@ export class PortalController {
   @Perm('partner.portal') @Get('partner/me') async pme(@User() u: AuthUser) {
     const p = await this.partner(u);
     const leads = await this.db.one(`SELECT count(*)::int total, count(*) FILTER (WHERE status NOT IN ('booked','lost'))::int open, count(*) FILTER (WHERE status IN ('visit_done','negotiation'))::int visited, count(*) FILTER (WHERE status='booked')::int booked FROM crm_leads WHERE partner_id=$1`, [p.id]);
-    const money = await this.db.one(`SELECT count(*)::int bookings, COALESCE(sum((CASE WHEN cp.commission_basis='collection' THEN LEAST(COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0), b.price-b.discount) ELSE b.price-b.discount END)*$2/100),0)::float earned, COALESCE(sum((b.price-b.discount)*$2/100),0)::float on_full_payment, COALESCE(sum(b.price-b.discount),0)::float sales FROM crm_bookings b JOIN crm_partners cp ON cp.id=b.partner_id WHERE b.partner_id=$1 AND b.status='active'`, [p.id, p.commission_pct]);
+    const money = await this.db.one(`SELECT count(*)::int bookings, COALESCE(sum((CASE WHEN cp.commission_basis='collection' THEN LEAST(COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0), b.price-b.discount) ELSE b.price-b.discount END)*$2/100),0)::float earned, COALESCE(sum((b.price-b.discount)*$2/100),0)::float on_full_payment, COALESCE(sum(b.price-b.discount),0)::float sales FROM crm_bookings b JOIN crm_partners cp ON cp.id=b.partner_id WHERE b.partner_id=$1 AND b.status='active'`, [p.id, p.commission_pct]);
     const paid = await this.db.one(`SELECT COALESCE(sum(amount) FILTER (WHERE kind='own'),0)::float paid, COALESCE(sum(amount) FILTER (WHERE kind='team'),0)::float team_paid FROM crm_partner_payouts WHERE partner_id=$1`, [p.id]);
     const team = await teamEarnings(this.db.pool, p.id);
     return { team: { mode: team.settings.mode, earned: team.earned, paid: paid.team_paid, due: Math.max(0, r2t(team.earned - paid.team_paid)) }, partner: { id: p.id, name: p.name, contact_person: p.contact_person, phone: p.phone, rera_no: p.rera_no, commission_pct: Number(p.commission_pct), commission_basis: p.commission_basis }, leads, ...money, paid: paid.paid, due: Math.max(0, money.earned - paid.paid) };
@@ -240,7 +240,7 @@ export class PortalController {
   }
   @Perm('partner.portal') @Get('partner/bookings') async pbook(@User() u: AuthUser) {
     const p = await this.partner(u);
-    const rows = await this.db.q(`SELECT b.id, b.buyer_name, b.booked_on, x.label unit, pr.name project, (b.price-b.discount)::float net, round((CASE WHEN cp.commission_basis='collection' THEN LEAST(COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0), b.price-b.discount) ELSE b.price-b.discount END)*$2/100,2)::float commission, COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received,
+    const rows = await this.db.q(`SELECT b.id, b.buyer_name, b.booked_on, x.label unit, pr.name project, (b.price-b.discount)::float net, round((CASE WHEN cp.commission_basis='collection' THEN LEAST(COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0), b.price-b.discount) ELSE b.price-b.discount END)*$2/100,2)::float commission, COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0)::float received,
       COALESCE((SELECT sum(amount) FROM crm_partner_payouts o WHERE o.booking_id=b.id AND o.partner_id=b.partner_id),0)::float paid FROM crm_bookings b JOIN crm_partners cp ON cp.id=b.partner_id JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id WHERE b.partner_id=$1 AND b.status='active' ORDER BY b.booked_on DESC`, [p.id, p.commission_pct]);
     const payouts = await this.db.q('SELECT amount::float, paid_on, reference, booking_id, kind FROM crm_partner_payouts WHERE partner_id=$1 ORDER BY paid_on DESC', [p.id]);
     return { bookings: rows, payouts };
@@ -254,11 +254,11 @@ export class PortalController {
     const out = [];
     for (const b of bookings) {
       const schedule = await scheduleOf(this.db.pool, b.id);
-      const receipts = await this.db.q('SELECT receipt_no, paid_on, amount::float, mode, reference FROM crm_receipts WHERE booking_id=$1 ORDER BY paid_on, id', [b.id]);
+      const receipts = await this.db.q('SELECT receipt_no, paid_on, amount::float, mode, reference, verified_at IS NOT NULL verified FROM crm_receipts WHERE booking_id=$1 ORDER BY paid_on, id', [b.id]);
       const documents = await this.db.q('SELECT d.id, d.title, d.file_id, d.created_at, f.mime_type FROM crm_documents d JOIN files f ON f.id=d.file_id WHERE d.booking_id=$1 AND d.visible_to_buyer ORDER BY d.id DESC', [b.id]);
       const updates = await this.db.q('SELECT id, text, photo_file_id, created_at FROM crm_project_updates WHERE project_id=$1 ORDER BY id DESC LIMIT 20', [b.project_id]);
       const requests = await this.db.q('SELECT id, subject, message, status, reply, created_at, replied_at FROM crm_requests WHERE booking_id=$1 ORDER BY id DESC', [b.id]);
-      const received = receipts.reduce((a: number, r: any) => a + r.amount, 0);
+      const received = verifiedSum(receipts);
       const cost_sheet = await costSheet(this.db.pool, b.id);
       out.push({ ...b, cost_sheet, received, balance: b.net - received, due_now: schedule.filter((s: any) => ['due', 'overdue', 'part'].includes(s.state)).reduce((a: number, s: any) => a + s.balance, 0), next: schedule.find((s: any) => s.state !== 'paid') ?? null, schedule, receipts, documents, updates, requests });
     }

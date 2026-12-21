@@ -32,7 +32,7 @@ export class ErpController {
       one(`SELECT count(*)::int bookings, COALESCE(sum(b.price-b.discount),0)::float value, count(DISTINCT b.phone)::int customers,
              count(*) FILTER (WHERE b.booked_on BETWEEN $1 AND $2)::int period_bookings, COALESCE(sum(b.price-b.discount) FILTER (WHERE b.booked_on BETWEEN $1 AND $2),0)::float period_value
            FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id WHERE b.status='active' ${P('x.project_id')}`, [from, to]),
-      one(`SELECT COALESCE(sum(r.amount),0)::float total, COALESCE(sum(r.amount) FILTER (WHERE r.paid_on BETWEEN $1 AND $2),0)::float period FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id JOIN crm_units x ON x.id=b.unit_id WHERE b.status='active' ${P('x.project_id')}`, [from, to]),
+      one(`SELECT COALESCE(sum(r.amount),0)::float total, COALESCE(sum(r.amount) FILTER (WHERE r.paid_on BETWEEN $1 AND $2),0)::float period FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id JOIN crm_units x ON x.id=b.unit_id WHERE b.status='active' AND r.verified_at IS NOT NULL ${P('x.project_id')}`, [from, to]),
       one(`SELECT count(*)::int total, count(*) FILTER (WHERE (created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1 AND $2)::int period, count(*) FILTER (WHERE status NOT IN ('booked','lost'))::int open,
              count(*) FILTER (WHERE status NOT IN ('booked','lost') AND next_followup_at < now())::int overdue FROM crm_leads WHERE true ${P('project_id')}`, [from, to]),
       one(`SELECT (SELECT count(*)::int FROM employees WHERE status='active') employees, (SELECT count(DISTINCT employee_id)::int FROM attendance WHERE work_date=$1 AND punch_in_at IS NOT NULL) present_today`, [t]),
@@ -56,11 +56,11 @@ export class ErpController {
       FROM projects p LEFT JOIN acc_lines l ON l.project_id=p.id LEFT JOIN acc_accounts a ON a.id=l.account_id WHERE p.archived_at IS NULL ${P('p.id')} GROUP BY p.id ORDER BY p.name`);
     for (const r of profit) r.profit = r2(r.income - r.expense);
     const trend = await this.db.q(`SELECT to_char(m, 'Mon YY') label, (SELECT COALESCE(sum(b.price-b.discount),0)::float FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id WHERE b.status='active' AND date_trunc('month', b.booked_on)=m ${P('x.project_id')}) sales,
-        (SELECT COALESCE(sum(r.amount),0)::float FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id JOIN crm_units x ON x.id=b.unit_id WHERE date_trunc('month', r.paid_on)=m ${P('x.project_id')}) collections
+        (SELECT COALESCE(sum(r.amount),0)::float FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id JOIN crm_units x ON x.id=b.unit_id WHERE r.verified_at IS NOT NULL AND date_trunc('month', r.paid_on)=m ${P('x.project_id')}) collections
       FROM generate_series(date_trunc('month', CURRENT_DATE) - interval '5 months', date_trunc('month', CURRENT_DATE), interval '1 month') m`);
     const alerts: { level: string; text: string; link: string }[] = [];
     const dueCnt = await one(`SELECT count(*)::int n, COALESCE(sum(due - got),0)::float amt FROM (SELECT b.id, (SELECT COALESCE(sum(s.amount),0) FROM crm_booking_schedule s WHERE s.booking_id=b.id AND s.due_date < CURRENT_DATE) due,
-        (SELECT COALESCE(sum(r.amount),0) FROM crm_receipts r WHERE r.booking_id=b.id) got FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id WHERE b.status='active' ${P('x.project_id')}) z WHERE due > got + 1`).catch(() => null);
+        (SELECT COALESCE(sum(r.amount),0) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL) got FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id WHERE b.status='active' ${P('x.project_id')}) z WHERE due > got + 1`).catch(() => null);
     if (dueCnt?.n) alerts.push({ level: 'high', text: `${dueCnt.n} buyers have overdue instalments (₹${Math.round(dueCnt.amt).toLocaleString('en-IN')})`, link: '/crm/dues' });
     if (con?.delayed_stages) alerts.push({ level: 'high', text: `${con.delayed_stages} construction stages are late`, link: '/construction' });
     if (con?.critical_issues) alerts.push({ level: 'high', text: `${con.critical_issues} high / critical site issues open`, link: '/construction' });
@@ -132,7 +132,7 @@ export class ErpController {
   @Perm('crm.receipts') @Get('crm/bookings/:id/refunds') refunds(@Param('id') id: string) { return this.db.q('SELECT f.*, f.amount::float FROM crm_refunds f WHERE booking_id=$1 ORDER BY paid_on', [idParam(id)]); }
   @Perm('crm.receipts') @Post('crm/bookings/:id/refunds') async refund(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
     const d = pick(b, { amount: { type: 'money', required: true, min: 1 }, paid_on: 'date', mode: { type: 'string', required: true, enum: ['RTGS', 'NEFT', 'UPI', 'Cheque', 'Cash', 'DD'] }, reference: 'string', reason: { type: 'text', required: true } });
-    const bk = await this.db.one(`SELECT b.*, COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received, COALESCE((SELECT sum(amount) FROM crm_refunds f WHERE f.booking_id=b.id),0)::float refunded FROM crm_bookings b WHERE b.id=$1`, [idParam(id)]);
+    const bk = await this.db.one(`SELECT b.*, COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0)::float received, COALESCE((SELECT sum(amount) FROM crm_refunds f WHERE f.booking_id=b.id),0)::float refunded FROM crm_bookings b WHERE b.id=$1`, [idParam(id)]);
     if (!bk) throw new NotFoundException('Booking not found'); if (bk.status !== 'cancelled') throw new BadRequestException('Cancel the booking first – refunds are only for cancelled bookings');
     if (d.amount > bk.received - bk.refunded + 0.005) throw new BadRequestException(`Only ₹${r2(bk.received - bk.refunded)} was received and not yet refunded`);
     if (d.mode !== 'Cash' && !d.reference) throw new BadRequestException('Write the UTR / cheque number');

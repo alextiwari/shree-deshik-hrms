@@ -239,7 +239,7 @@ export class LoanController {
       a.disbursements = await this.db.q('SELECT *, requested_amount::float, approved_amount::float, disbursed_amount::float FROM loan_disbursements WHERE app_id=$1 ORDER BY id', [a.id]);
     }
     const reports = await this.db.q(`SELECT r.*, COALESCE(la.name, us.email) by_name FROM loan_reports r LEFT JOIN users us ON us.id=r.by_user LEFT JOIN loan_agents la ON la.user_id=us.id WHERE r.file_id=$1 ORDER BY r.created_at DESC LIMIT 200`, [f.id]);
-    const booking = f.booking_id && this.core.staff(u) ? await this.db.one(`SELECT b.id, (b.price-b.discount)::float net, COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received FROM crm_bookings b WHERE b.id=$1`, [f.booking_id]) : null;
+    const booking = f.booking_id && this.core.staff(u) ? await this.db.one(`SELECT b.id, (b.price-b.discount)::float net, COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0)::float received FROM crm_bookings b WHERE b.id=$1`, [f.booking_id]) : null;
     return { ...f, stage_label: STAGES.find(s => s[0] === f.stage)?.[1], stages, docs, apps, reports, booking };
   }
   @Patch('loan/files/:id') async upd(@Param('id') id: string, @Body() b: any, @User() u: AuthUser) {
@@ -370,7 +370,7 @@ export class LoanController {
     const f = await this.db.one('SELECT * FROM loan_files WHERE id=$1', [x.file_id]);
     const out = await this.db.tx(async c => {
       let rid: number | null = null;
-      if (f.booking_id) { const rc = (await c.query(`INSERT INTO crm_receipts(booking_id, paid_on, amount, mode, reference, note, created_by) VALUES ($1,$2,$3,'Home loan',$4,$5,$6) RETURNING id`, [f.booking_id, x.disbursed_on, x.disbursed_amount, x.utr ?? null, `Loan disbursement – ${x.bank}`, u.userId])).rows[0];
+      if (f.booking_id) { const rc = (await c.query(`INSERT INTO crm_receipts(booking_id, paid_on, amount, mode, reference, note, created_by, verified_by, verified_at) VALUES ($1,$2,$3,'Home loan',$4,$5,$6,$7,CASE WHEN $7::int IS NULL THEN NULL ELSE now() END) RETURNING id`, [f.booking_id, x.disbursed_on, x.disbursed_amount, x.utr ?? null, `Loan disbursement – ${x.bank}`, u.userId, can(u, 'crm.receipts') ? u.userId : null])).rows[0];
         await c.query(`UPDATE crm_receipts SET receipt_no='SDI-R-' || lpad(id::text, 5, '0') WHERE id=$1`, [rc.id]); rid = rc.id; }
       await c.query('UPDATE loan_disbursements SET reconciled=true, crm_receipt_id=$2, reconciled_by=$3, reconciled_at=now() WHERE id=$1', [x.id, rid, u.userId]);
       const s = (await c.query(`SELECT COALESCE(sum(d.disbursed_amount) FILTER (WHERE d.reconciled),0)::float rec, (SELECT COALESCE(sum(sanctioned_amount),0)::float FROM loan_apps WHERE file_id=$1 AND status='sanctioned') sanc,

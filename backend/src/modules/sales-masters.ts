@@ -174,11 +174,11 @@ export class SalesMastersController {
           FROM crm_booking_schedule s JOIN crm_bookings b ON b.id=s.booking_id JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id
           WHERE b.status='active' AND s.due_date BETWEEN $1::date AND $1::date + 30 ${pw} ORDER BY s.due_date, pr.name`, [today]) }; }
       case 'collection': { need('crm.receipts', 'crm.leads.all'); if (!f.payments) throw new ForbiddenException('You cannot see payment details');
-        const rows = await this.db.q(`SELECT r.paid_on, r.receipt_no, pr.name project, x.label unit, b.buyer_name, r.mode, r.amount::float amount
+        const rows = await this.db.q(`SELECT r.paid_on, r.receipt_no, pr.name project, x.label unit, b.buyer_name, r.mode, r.amount::float amount, CASE WHEN r.verified_at IS NULL THEN 'No' ELSE 'Yes' END verified
           FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id WHERE r.paid_on BETWEEN $1 AND $2 ${pw} ORDER BY r.paid_on DESC, r.id DESC`, [from, to]);
-        return { title: 'Collection list', rows, total: rows.reduce((a: number, r: any) => a + r.amount, 0) }; }
+        return { title: 'Collection list', rows, total: rows.filter((r: any) => r.verified === 'Yes').reduce((a: number, r: any) => a + r.amount, 0), pending_verification: rows.filter((r: any) => r.verified !== 'Yes').reduce((a: number, r: any) => a + r.amount, 0) }; }
       case 'collection_summary': { need('crm.receipts', 'crm.leads.all'); if (!f.payments) throw new ForbiddenException('You cannot see payment details');
-        return { title: 'Collection summary (project × mode)', rows: await this.db.q(`SELECT pr.name project, r.mode, count(*)::int receipts, sum(r.amount)::float amount
+        return { title: 'Collection summary (project × mode)', rows: await this.db.q(`SELECT pr.name project, r.mode, count(*)::int receipts, COALESCE(sum(r.amount) FILTER (WHERE r.verified_at IS NOT NULL),0)::float amount, COALESCE(sum(r.amount) FILTER (WHERE r.verified_at IS NULL),0)::float pending_verification
           FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id WHERE r.paid_on BETWEEN $1 AND $2 ${pw} GROUP BY 1, 2 ORDER BY 1, 4 DESC`, [from, to]) }; }
       case 'associates': { need('crm.leads.all');
         const rows = await this.db.q(`SELECT cp.name associate, cp.designation, sp.name sponsor, (SELECT count(*)::int FROM crm_partners c WHERE c.sponsor_id=cp.id) direct_team,
@@ -198,13 +198,13 @@ export class SalesMastersController {
     const f = fieldRights(u); const range = `$1::date AND ($1::date + interval '1 month' - interval '1 day')`;
     const money = await this.db.one(`SELECT
         COALESCE((SELECT sum(b.price-b.discount) FROM crm_bookings b WHERE b.status <> 'cancelled' AND b.booked_on BETWEEN ${range} AND ${own}),0)::float revenue,
-        COALESCE((SELECT sum(r.amount) FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id WHERE r.paid_on BETWEEN ${range} AND ${own}),0)::float received,
+        COALESCE((SELECT sum(r.amount) FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id WHERE r.verified_at IS NOT NULL AND r.paid_on BETWEEN ${range} AND ${own}),0)::float received,
         COALESCE((SELECT sum(s.amount) FROM crm_booking_schedule s JOIN crm_bookings b ON b.id=s.booking_id WHERE b.status='active' AND s.due_date BETWEEN ${range} AND ${own}),0)::float due,
         COALESCE((SELECT sum((b.price-b.discount) * cp.commission_pct / 100) FROM crm_bookings b JOIN crm_partners cp ON cp.id=b.partner_id WHERE b.status <> 'cancelled' AND b.booked_on BETWEEN ${range} AND ${own}),0)::float commission`, [from]);
     const prev = new Date(Date.parse(from + 'T00:00:00Z')); prev.setUTCMonth(prev.getUTCMonth() - 1); const pm = prev.toISOString().slice(0, 10);
     const before = await this.db.one(`SELECT
         COALESCE((SELECT sum(b.price-b.discount) FROM crm_bookings b WHERE b.status <> 'cancelled' AND b.booked_on BETWEEN ${range} AND ${own}),0)::float revenue,
-        COALESCE((SELECT sum(r.amount) FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id WHERE r.paid_on BETWEEN ${range} AND ${own}),0)::float received,
+        COALESCE((SELECT sum(r.amount) FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id WHERE r.verified_at IS NOT NULL AND r.paid_on BETWEEN ${range} AND ${own}),0)::float received,
         COALESCE((SELECT sum(s.amount) FROM crm_booking_schedule s JOIN crm_bookings b ON b.id=s.booking_id WHERE b.status='active' AND s.due_date BETWEEN ${range} AND ${own}),0)::float due,
         COALESCE((SELECT sum((b.price-b.discount) * cp.commission_pct / 100) FROM crm_bookings b JOIN crm_partners cp ON cp.id=b.partner_id WHERE b.status <> 'cancelled' AND b.booked_on BETWEEN ${range} AND ${own}),0)::float commission`, [pm]);
     const pct = (a: number, b: number) => b ? Math.round(((a - b) / b) * 1000) / 10 : (a ? 100 : 0);

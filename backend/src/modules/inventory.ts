@@ -76,7 +76,7 @@ export class InventoryController {
   @Get('crm/units/:id/detail') async detail(@Param('id') id: string, @User() u: AuthUser) {
     this.view(u); const x = await this.db.one(`SELECT x.*, x.area_sqft::float, x.carpet_sqft::float, x.saleable_sqft::float, x.rate::float, pr.name project FROM crm_units x JOIN projects pr ON pr.id=x.project_id WHERE x.id=$1`, [idParam(id)]);
     if (!x) throw new NotFoundException('Unit not found'); const money = can(u, 'crm.bookings') || can(u, 'crm.receipts') || can(u, 'crm.leads.all');
-    const bookings = money ? await this.db.q(`SELECT b.id, b.buyer_name, b.phone, b.status, b.booked_on, (b.price-b.discount)::float net, COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received,
+    const bookings = money ? await this.db.q(`SELECT b.id, b.buyer_name, b.phone, b.status, b.booked_on, (b.price-b.discount)::float net, COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0)::float received,
         (SELECT count(*)::int FROM crm_documents d WHERE d.booking_id=b.id) documents FROM crm_bookings b WHERE b.unit_id=$1 ORDER BY b.id DESC`, [x.id]) : [];
     const loan = money ? await this.db.one('SELECT id, customer_name, stage FROM loan_files WHERE unit_id=$1 ORDER BY id DESC LIMIT 1', [x.id]).catch(() => null) : null;
     const prices = await this.db.q(`SELECT r.*, r.old_rate::float, r.new_rate::float FROM crm_price_requests r WHERE r.unit_id=$1 ORDER BY r.id DESC LIMIT 20`, [x.id]);

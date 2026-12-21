@@ -49,7 +49,7 @@ export class ProjectHubController {
         count(x.id)::int total, count(x.id) FILTER (WHERE x.status='available')::int available, count(x.id) FILTER (WHERE x.status='hold')::int hold,
         count(x.id) FILTER (WHERE x.status='booked')::int booked, count(x.id) FILTER (WHERE x.status='sold')::int sold, count(x.id) FILTER (WHERE x.status='blocked')::int blocked,
         COALESCE((SELECT sum(b.price-b.discount) FROM crm_bookings b JOIN crm_units u ON u.id=b.unit_id WHERE u.project_id=p.id AND b.status='active'),0)::float booking_value,
-        COALESCE((SELECT sum(r.amount) FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id JOIN crm_units u ON u.id=b.unit_id WHERE u.project_id=p.id AND b.status='active'),0)::float received
+        COALESCE((SELECT sum(r.amount) FROM crm_receipts r JOIN crm_bookings b ON b.id=r.booking_id JOIN crm_units u ON u.id=b.unit_id WHERE u.project_id=p.id AND b.status='active' AND r.verified_at IS NOT NULL),0)::float received
       FROM projects p LEFT JOIN crm_units x ON x.project_id=p.id GROUP BY p.id ORDER BY p.archived_at NULLS FIRST, p.for_sale DESC, p.name`);
   }
   /** Create a project (Project Command Center → Create project). */
@@ -75,7 +75,7 @@ export class ProjectHubController {
     const units = await this.db.q(`SELECT x.id, x.status, x.area_sqft::float, x.carpet_sqft::float, x.saleable_sqft::float, x.construction_sqft::float, x.jantri_rate::float, x.category, x.config, x.owner_kind, x.owner_partner_id FROM crm_units x WHERE x.project_id=$1`, [p.id]);
     const by = (s: string) => units.filter((x: any) => x.status === s).length;
     let agreement = 0, priced = 0; for (const x of units) { const a = agreementValue(x, p); if (a.value) { agreement += a.value; priced++; } }
-    const money = await this.db.one(`SELECT count(*)::int bookings, COALESCE(sum(b.price-b.discount),0)::float booking_value, COALESCE(sum((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id)),0)::float received
+    const money = await this.db.one(`SELECT count(*)::int bookings, COALESCE(sum(b.price-b.discount),0)::float booking_value, COALESCE(sum((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL)),0)::float received
       FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id WHERE x.project_id=$1 AND b.status='active'`, [p.id]);
     const sales = await this.db.one(`SELECT (SELECT count(*)::int FROM crm_leads WHERE project_id=$1) leads, (SELECT count(*)::int FROM crm_leads WHERE project_id=$1 AND status NOT IN ('booked','lost')) open_leads,
       (SELECT count(*)::int FROM crm_visits WHERE project_id=$1) visits`, [p.id]).catch(() => ({ leads: 0, open_leads: 0, visits: 0 }));
@@ -297,7 +297,7 @@ export class ProjectHubController {
   @Perm(...VIEW) @Get('projects-hub/:id/jv-report') async jvReport(@Param('id') id: string, @Query('format') fmt: string, @User() u: AuthUser, @Res({ passthrough: true }) res: any) {
     this.jv(u); const p = await this.project(id); const s = await this.jvSummary(id, u);
     const units = await this.db.q(`SELECT x.id, x.label, x.block, x.floor, x.config, x.category, x.status, x.owner_kind, x.owner_partner_id, x.owner_note, x.area_sqft::float, x.carpet_sqft::float, x.saleable_sqft::float, x.construction_sqft::float, x.jantri_rate::float, x.rate::float,
-        pp.name owner_name, b.buyer_name, (b.price-b.discount)::float booking_value, COALESCE((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received
+        pp.name owner_name, b.buyer_name, (b.price-b.discount)::float booking_value, COALESCE((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0)::float received
       FROM crm_units x LEFT JOIN project_partners pp ON pp.id=x.owner_partner_id
       LEFT JOIN LATERAL (SELECT bb.* FROM crm_bookings bb WHERE bb.unit_id=x.id AND bb.status='active' ORDER BY bb.id DESC LIMIT 1) b ON true
       WHERE x.project_id=$1 ORDER BY x.block NULLS FIRST, x.floor NULLS FIRST, x.label`, [p.id]);

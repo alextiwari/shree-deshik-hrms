@@ -91,11 +91,11 @@ export async function shreeActions(x: Ctx): Promise<ShreeAns | null> {
     const projs = await db.q('SELECT id, name FROM projects WHERE archived_at IS NULL'); const pr = projs.find((p: any) => p.name.toLowerCase().split(/\s+/).some((w: string) => w.length > 3 && t.includes(w)));
     const P = pr ? `AND x.project_id=${Number(pr.id)}` : ''; const month = has(t, 'is mahine', 'इस महीने', 'this month', 'mahine', 'महीने'); const from = month ? today.slice(0, 8) + '01' : '2000-01-01';
     const r = await db.one(`SELECT count(*) FILTER (WHERE b.booked_on >= $1)::int bookings, COALESCE(sum(b.price-b.discount) FILTER (WHERE b.booked_on >= $1),0)::float value,
-        COALESCE((SELECT sum(rc.amount) FROM crm_receipts rc JOIN crm_bookings bb ON bb.id=rc.booking_id JOIN crm_units xx ON xx.id=bb.unit_id WHERE bb.status='active' AND rc.paid_on >= $1 ${P.replace(/x\./g, 'xx.')}),0)::float collected,
+        COALESCE((SELECT sum(rc.amount) FROM crm_receipts rc JOIN crm_bookings bb ON bb.id=rc.booking_id JOIN crm_units xx ON xx.id=bb.unit_id WHERE bb.status='active' AND rc.verified_at IS NOT NULL AND rc.paid_on >= $1 ${P.replace(/x\./g, 'xx.')}),0)::float collected,
         COALESCE(sum(b.price-b.discount),0)::float total_value FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id WHERE b.status='active' ${P}`, [from]);
-    const tot = await db.one(`SELECT COALESCE(sum(rc.amount),0)::float s FROM crm_receipts rc JOIN crm_bookings b ON b.id=rc.booking_id JOIN crm_units x ON x.id=b.unit_id WHERE b.status='active' ${P}`);
+    const tot = await db.one(`SELECT COALESCE(sum(rc.amount),0)::float s FROM crm_receipts rc JOIN crm_bookings b ON b.id=rc.booking_id JOIN crm_units x ON x.id=b.unit_id WHERE b.status='active' AND rc.verified_at IS NOT NULL ${P}`);
     const due = await db.one(`SELECT COALESCE(sum(GREATEST(d - g, 0)),0)::float s, count(*) FILTER (WHERE d > g + 1)::int n FROM (SELECT (SELECT COALESCE(sum(s.amount),0) FROM crm_booking_schedule s WHERE s.booking_id=b.id AND s.due_date <= CURRENT_DATE) d,
-        (SELECT COALESCE(sum(rc.amount),0) FROM crm_receipts rc WHERE rc.booking_id=b.id) g FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id WHERE b.status='active' ${P}) z`);
+        (SELECT COALESCE(sum(rc.amount),0) FROM crm_receipts rc WHERE rc.booking_id=b.id AND rc.verified_at IS NOT NULL) g FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id WHERE b.status='active' ${P}) z`);
     const av = await db.one(`SELECT count(*) FILTER (WHERE status='available')::int a, count(*)::int t FROM crm_units x WHERE true ${P}`);
     const L = (v: number) => v >= 1e7 ? `₹${(v / 1e7).toFixed(2)} Cr` : v >= 1e5 ? `₹${(v / 1e5).toFixed(1)} L` : `₹${Math.round(v).toLocaleString('en-IN')}`;
     const where = pr ? pr.name : T('सभी projects', 'all projects'); const per = month ? T('इस महीने', 'this month') : T('अब तक', 'till date');

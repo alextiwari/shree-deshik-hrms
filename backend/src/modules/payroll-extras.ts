@@ -132,8 +132,8 @@ export class PayrollExtrasController {
     await this.db.q(`UPDATE incentive_entries x SET status='cancelled', note='Booking cancelled' FROM crm_bookings b WHERE b.id=x.booking_id AND b.status='cancelled' AND x.status='pending'`);
     for (const r of await this.db.q('SELECT * FROM incentive_rules WHERE is_active')) {
       const rows = await this.db.q(`SELECT b.id, b.booked_on, (b.price-b.discount)::float net, ou.employee_id,
-          (SELECT COALESCE(sum(amount),0)::float FROM crm_receipts rc WHERE rc.booking_id=b.id) received,
-          (SELECT max(rc.paid_on) FROM crm_receipts rc WHERE rc.booking_id=b.id) last_receipt
+          (SELECT COALESCE(sum(amount),0)::float FROM crm_receipts rc WHERE rc.booking_id=b.id AND rc.verified_at IS NOT NULL) received,
+          (SELECT max(rc.paid_on) FROM crm_receipts rc WHERE rc.booking_id=b.id AND rc.verified_at IS NOT NULL) last_receipt
         FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN users ou ON ou.id=b.owner_user_id
         WHERE b.status='active' AND ou.employee_id IS NOT NULL AND ($1::int IS NULL OR x.project_id=$1) AND ($2::date IS NULL OR b.booked_on >= $2) AND ($3::date IS NULL OR b.booked_on <= $3)
           AND NOT EXISTS (SELECT 1 FROM incentive_entries e WHERE e.rule_id=$4 AND e.booking_id=b.id)`, [r.project_id, r.valid_from, r.valid_to, r.id]);

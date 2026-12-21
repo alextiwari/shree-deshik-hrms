@@ -7,7 +7,7 @@ import { Audit } from '../core/audit';
 import { AuthUser, Perm, User, can } from '../core/auth';
 import { idParam } from '../core/validate';
 import { cleanXlsx } from './crm-import';
-import { scheduleOf } from './crm-lib';
+import { scheduleOf, verifiedSum, pendingSum } from './crm-lib';
 
 /**
  * Payments in full detail: who paid, from which bank, cheque / DD / UTR, into which company account, for which instalment,
@@ -234,7 +234,8 @@ export class PaymentsController {
     const all = can(u, 'crm.leads.all') || can(u, 'crm.receipts');
     const bookings = await this.db.q(`SELECT b.id, b.status, b.buyer_name, b.phone, b.email, b.booked_on, b.plan, b.custom_plan, (b.price-b.discount)::float net, b.agreement_value::float, b.owner_user_id, b.agreement_date, b.registry_date, b.loan_bank, b.loan_status,
         x.label unit, x.config, p.id project_id, p.name project,
-        COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received,
+        COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0)::float received,
+        COALESCE((SELECT sum(amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NULL),0)::float pending_verification,
         COALESCE((SELECT sum(amount) FROM crm_refunds f WHERE f.booking_id=b.id),0)::float refunded,
         COALESCE((SELECT sum(amount) FROM crm_booking_schedule s WHERE s.booking_id=b.id AND s.is_charge),0)::float charges,
         (SELECT count(*) FROM crm_cheques q WHERE q.booking_id=b.id AND q.status IN ('pdc','in_hand','deposited'))::int cheques_open,
@@ -256,14 +257,14 @@ export class PaymentsController {
     const ref = await this.db.q(`SELECT f.*, f.amount::float FROM crm_refunds f WHERE f.booking_id=$1 ORDER BY f.paid_on, f.id`, [bk.id]);
     const today = todayIst(); const rows: any[] = [];
     for (const s of sch) if (s.due_date && ymd(s.due_date) <= today) rows.push({ date: ymd(s.due_date), kind: 'demand', text: s.stage, debit: Number(s.amount), credit: 0 });
-    for (const r of rec) rows.push({ date: ymd(r.paid_on), kind: 'receipt', text: `${r.receipt_no} · ${r.mode}${r.instrument_no || r.reference ? ` · ${r.instrument_no ?? r.reference}` : ''}${r.payer_bank ? ` · ${r.payer_bank}` : ''}`, debit: 0, credit: r.amount, verified: !!r.verified_at });
+    for (const r of rec) rows.push({ date: ymd(r.paid_on), kind: 'receipt', text: `${r.receipt_no} · ${r.mode}${r.instrument_no || r.reference ? ` · ${r.instrument_no ?? r.reference}` : ''}${r.payer_bank ? ` · ${r.payer_bank}` : ''}`, debit: 0, credit: r.verified_at ? r.amount : 0, verified: !!r.verified_at, ...(r.verified_at ? {} : { pending_amount: r.amount, text_note: 'Awaiting verification by Accounts' }) });
     for (const f of ref) rows.push({ date: ymd(f.paid_on), kind: 'refund', text: `Refund · ${f.mode}${f.reference ? ` · ${f.reference}` : ''}`, debit: f.amount, credit: 0 });
     rows.sort((a, z) => a.date.localeCompare(z.date) || (a.kind === 'demand' ? -1 : 1)); let bal = 0; for (const r of rows) { bal = r2(bal + r.debit - r.credit); r.balance = bal; }
     const future = sch.filter((s: any) => !s.due_date || ymd(s.due_date) > today).map((s: any) => ({ stage: s.stage, due_date: s.due_date ? ymd(s.due_date) : null, amount: Number(s.amount), trigger: s.trigger }));
     const cheques = await this.db.q(`SELECT ${CHQ_COLS} ${CHQ_FROM} WHERE q.booking_id=$1 AND q.status IN ('pdc','in_hand','deposited','bounced') ORDER BY q.instrument_date NULLS LAST`, [bk.id]);
     const charges = sch.filter((s: any) => s.is_charge).reduce((a: number, s: any) => a + Number(s.amount), 0);
-    const received = rec.reduce((a: number, r: any) => a + r.amount, 0);
-    return { booking: b, rows, future, cheques, totals: { value: r2(b.net + charges), demanded: r2(rows.filter(r => r.kind === 'demand').reduce((a, r) => a + r.debit, 0)), received: r2(received), due_now: Math.max(0, bal), balance: r2(b.net + charges - received), generated_at: new Date().toISOString() } };
+    const received = verifiedSum(rec); const pending = pendingSum(rec);
+    return { booking: b, rows, future, cheques, totals: { value: r2(b.net + charges), demanded: r2(rows.filter(r => r.kind === 'demand').reduce((a, r) => a + r.debit, 0)), received: r2(received), pending_verification: r2(pending), due_now: Math.max(0, bal), balance: r2(b.net + charges - received), generated_at: new Date().toISOString() } };
   }
 
   /** Money of a cancelled booking used for the person's new booking (instead of a refund). */
@@ -276,7 +277,7 @@ export class PaymentsController {
       const to = (await c.query(`SELECT b.* FROM crm_bookings b WHERE b.id=$1 FOR UPDATE`, [idParam(String(b?.to_booking_id))])).rows[0]; if (!to) throw new NotFoundException('New booking not found');
       if (to.status !== 'active') throw new ConflictException('The new booking must be active'); if (to.id === from.id) throw new BadRequestException('Choose another booking');
       if (p10(to.phone) !== p10(from.phone) && !b?.other_person_ok) throw new BadRequestException('The new booking is in another person’s name – tick “other person” to confirm');
-      const held = Number((await c.query(`SELECT (COALESCE((SELECT sum(amount) FROM crm_receipts WHERE booking_id=$1),0) - COALESCE((SELECT sum(amount) FROM crm_refunds WHERE booking_id=$1),0))::float h`, [from.id])).rows[0].h);
+      const held = Number((await c.query(`SELECT (COALESCE((SELECT sum(amount) FROM crm_receipts WHERE booking_id=$1 AND verified_at IS NOT NULL),0) - COALESCE((SELECT sum(amount) FROM crm_refunds WHERE booking_id=$1),0))::float h`, [from.id])).rows[0].h);
       if (amount > held + 0.001) throw new BadRequestException(`Only ₹${held.toLocaleString('en-IN')} of this booking is still with the company`);
       const today = todayIst();
       await c.query(`INSERT INTO crm_refunds(booking_id, amount, paid_on, mode, reference, reason, created_by, transfer_booking_id) VALUES ($1,$2,$3,'Transfer',$4,$5,$6,$7)`, [from.id, amount, today, `To booking #${to.id}`, reason, u.userId, to.id]);
