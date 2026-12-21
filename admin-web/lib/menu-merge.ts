@@ -10,8 +10,10 @@ export const MERGED: MergeGroup[] = [
   { key: 'payroll', label: 'Payroll & salary slips', icon: I.Calculator, hrefs: ['/payroll/', '/payslips/', '/payroll-tools/'] },
   { key: 'expenses', label: 'Expenses & reimbursements', icon: I.Receipt, hrefs: ['/expenses/', '/reimbursements/'] },
   { key: 'books', label: 'Accounts & ledgers', icon: I.Scale, hrefs: ['/accounts/', '/ledger/'] },
-  // one place for projects AND inventory (sales + construction): the project page has tabs for units, booking, 3D and bulk work
-  { key: 'projects', label: 'Projects & inventory', icon: I.Building2, hrefs: ['/projects-hub/', '/crm/inventory/', '/crm/overview/', '/crm/units/', '/crm/plans/', '/crm/charges/', '/projects-hub/templates/', '/projects/', '/project-register/'] },
+  // projects (master data) and inventory (selling) are separate sections
+  { key: 'projects', label: 'All projects', icon: I.Building2, hrefs: ['/projects-hub/', '/projects-hub/templates/', '/projects/', '/project-register/'] },
+  // inventory lives in Sales: overview, unit list and bulk update as tabs of one entry
+  { key: 'inventory', label: 'Inventory', icon: I.Building, hrefs: ['/crm/overview/', '/crm/inventory/', '/crm/units/'] },
   { key: 'clients', label: 'Customers', icon: I.Users, hrefs: ['/crm/clients/', '/crm/client/'] },
   { key: 'collect', label: 'Collections & dues', icon: I.IndianRupee, hrefs: ['/crm/collections/', '/crm/dues/', '/crm/reports/?r=collection'] },
   { key: 'loans', label: 'Home loans', icon: I.Landmark, hrefs: ['/loan/', '/loan/files/', '/loan/reports/', '/loan/agents/'] },

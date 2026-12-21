@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import * as I from 'lucide-react';
 import { DataTable } from '@/components/DataTable';
 import { ErrorBox, PageHead, useLoad } from '@/components/ui';
-import { inr, fmtDate, fmtDT, patch } from '@/lib/api';
+import { download, inr, fmtDate, fmtDT, patch } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
 import { AddSubBroker, TeamCommissionCard, TeamPanel } from './BulkTools';
 
@@ -36,17 +36,38 @@ export function AssociateTree() {
     {team && <TeamPanel p={team} onClose={() => setTeam(null)} />}{add && <AddSubBroker sponsor={add} onClose={() => setAdd(null)} onDone={() => { setAdd(null); L.reload(); }} />}</>;
 }
 
-const REPORTS: { key: string; label: string; group: string; perm: string[]; dates?: boolean; money?: string[]; dateCols?: string[] }[] = [
-  { key: 'project_summary', label: 'Project-wise summary', group: 'Inventory', perm: ['crm.inventory', 'crm.bookings', 'crm.leads.all'], money: ['unsold_value', 'sold_value'] },
-  { key: 'unsold', label: 'Unsold inventory', group: 'Inventory', perm: ['crm.inventory', 'crm.leads.own', 'crm.leads.all'], money: ['rate'] },
-  { key: 'unassigned_leads', label: 'Unassigned leads', group: 'Leads', perm: ['crm.leads.all'], dateCols: ['created_at'] },
-  { key: 'lead_source', label: 'Lead source → visit → booking', group: 'Leads', perm: ['crm.leads.all'], dates: true },
-  { key: 'executive', label: 'Sales team performance', group: 'Leads', perm: ['crm.leads.all'], dates: true, money: ['booked_value'] },
-  { key: 'collection', label: 'Collection list', group: 'Payments', perm: ['crm.receipts', 'crm.leads.all'], dates: true, money: ['amount'], dateCols: ['paid_on'] },
-  { key: 'collection_summary', label: 'Collection summary', group: 'Payments', perm: ['crm.receipts', 'crm.leads.all'], dates: true, money: ['amount'] },
-  { key: 'upcoming_dues', label: 'Upcoming instalments (30 days)', group: 'Payments', perm: ['crm.receipts', 'crm.leads.all'], money: ['amount'], dateCols: ['due_date'] },
-  { key: 'associates', label: 'Associate / broker performance', group: 'Associates', perm: ['crm.leads.all'], money: ['business'] },
+type Rep = { key: string; label: string; group: string; perm: string[]; dates?: boolean; money?: string[]; dateCols?: string[]; sec: string[]; hint?: string; allDates?: boolean };
+const LEADS_P = ['crm.leads.own', 'crm.leads.all'];
+const REPORTS: Rep[] = [
+  // Pre-sales
+  { key: 'leads_list', label: 'All leads (with source, owner, next follow-up)', group: 'Leads', perm: LEADS_P, dates: true, money: ['budget'], dateCols: ['added_on', 'next_followup', 'last_activity'], sec: ['presales'] },
+  { key: 'followups_due', label: 'Follow-ups due today & overdue', group: 'Leads', perm: LEADS_P, dateCols: ['followup_at', 'last_activity'], sec: ['presales'] },
+  { key: 'unassigned_leads', label: 'Unassigned leads', group: 'Leads', perm: ['crm.leads.all'], dateCols: ['created_at'], sec: ['presales'] },
+  { key: 'visits_list', label: 'Site visits', group: 'Site visits', perm: LEADS_P, dates: true, dateCols: ['visit_at', 'checkin_at'], sec: ['presales'] },
+  { key: 'lead_source', label: 'Lead source → visit → booking', group: 'Performance', perm: ['crm.leads.all'], dates: true, sec: ['presales', 'sales'] },
+  { key: 'lost_leads', label: 'Lost leads – reasons', group: 'Performance', perm: ['crm.leads.all'], dates: true, sec: ['presales'] },
+  { key: 'executive', label: 'Sales team performance', group: 'Performance', perm: ['crm.leads.all'], dates: true, money: ['booked_value'], sec: ['presales', 'sales'] },
+  { key: 'associates', label: 'Associate / broker performance', group: 'Performance', perm: ['crm.leads.all'], money: ['business'], sec: ['presales', 'sales'] },
+  // Sales – inventory & booking
+  { key: 'inventory_all', label: 'Full inventory (every unit)', group: 'Inventory', perm: ['crm.inventory', 'crm.leads.own', 'crm.leads.all', 'crm.bookings'], money: ['base_price'], dateCols: ['hold_until'], sec: ['sales', 'projects'] },
+  { key: 'unsold', label: 'Unsold inventory', group: 'Inventory', perm: ['crm.inventory', 'crm.leads.own', 'crm.leads.all'], money: ['rate'], sec: ['sales'] },
+  { key: 'price_list', label: 'Price list (unsold)', group: 'Inventory', perm: ['crm.inventory', 'crm.leads.own', 'crm.leads.all'], money: ['base_price', 'rate', 'effective_per_sqft'], sec: ['sales', 'projects'] },
+  { key: 'holds', label: 'Units on hold', group: 'Inventory', perm: ['crm.inventory', 'crm.leads.all', 'crm.bookings'], money: ['base_price'], dateCols: ['hold_until'], sec: ['sales'] },
+  { key: 'project_summary', label: 'Project-wise summary', group: 'Inventory', perm: ['crm.inventory', 'crm.bookings', 'crm.leads.all'], money: ['unsold_value', 'sold_value'], sec: ['sales', 'projects'] },
+  { key: 'bookings_register', label: 'Booking register (agreement, received, pending)', group: 'Bookings', perm: ['crm.bookings', 'crm.receipts', 'crm.leads.all'], dates: true, allDates: true, money: ['agreement_value', 'discount', 'charges', 'received', 'total_due', 'pending', 'loan_amount'], dateCols: ['booked_on', 'agreement_date', 'registry_date'], sec: ['sales', 'postsales'] },
+  { key: 'cancellations', label: 'Cancelled bookings', group: 'Bookings', perm: ['crm.bookings', 'crm.leads.all'], money: ['agreement_value', 'received'], dateCols: ['booked_on'], sec: ['sales'] },
+  // Post-sales
+  { key: 'outstanding', label: 'Pending payments – customer-wise', group: 'Payments', perm: ['crm.receipts', 'crm.leads.all'], money: ['agreement_value', 'total_due', 'received', 'overdue_now', 'pending'], dateCols: ['next_due', 'next_followup'], sec: ['postsales'] },
+  { key: 'collection', label: 'Collection list (every receipt)', group: 'Payments', perm: ['crm.receipts', 'crm.leads.all'], dates: true, money: ['amount'], dateCols: ['paid_on'], sec: ['postsales'] },
+  { key: 'collection_summary', label: 'Collection summary (project × mode)', group: 'Payments', perm: ['crm.receipts', 'crm.leads.all'], dates: true, money: ['amount'], sec: ['postsales'] },
+  { key: 'upcoming_dues', label: 'Upcoming instalments (30 days)', group: 'Payments', perm: ['crm.receipts', 'crm.leads.all'], money: ['amount'], dateCols: ['due_date'], sec: ['postsales'] },
+  { key: 'loan_status', label: 'Home loan status', group: 'Loans & handover', perm: ['crm.receipts', 'crm.bookings', 'loan.manage', 'loan.view'], money: ['loan_amount', 'agreement_value'], sec: ['postsales'] },
+  { key: 'handover_status', label: 'Sale deed & handover status', group: 'Loans & handover', perm: ['crm.bookings', 'crm.receipts', 'crm.inventory.manage', 'crm.leads.all'], money: ['property_tax_amount'], sec: ['postsales', 'projects'] },
+  // Projects
+  { key: 'projects_list', label: 'All projects (type, RERA, units, sold)', group: 'Projects', perm: ['crm.inventory', 'crm.bookings', 'crm.leads.all', 'org.manage'], dateCols: ['start_date', 'possession'], sec: ['projects'] },
+  { key: 'project_charges', label: 'Project charges', group: 'Projects', perm: ['crm.inventory', 'crm.bookings', 'crm.inventory.manage'], sec: ['projects'] },
 ];
+const SECTIONS: Record<string, string> = { presales: 'Pre-sales reports', sales: 'Sales reports – inventory & booking', postsales: 'Post-sales reports', projects: 'Project reports', all: 'All sales reports' };
 const LINKS: [string, string, string, string[]][] = [
   ['Payments', 'Booking due & demands', '/crm/dues/', ['crm.receipts', 'crm.leads.all']], ['Bookings', 'Bookings, booking-wise amount & customer ledger', '/crm/bookings/', ['crm.bookings', 'crm.receipts']],
   ['Bookings', 'Possession / handover report', '/crm/clients/', ['crm.bookings', 'crm.receipts', 'crm.leads.all']], ['Leads', 'Site visit report', '/crm/visits/', ['crm.leads.own', 'crm.leads.all']],
@@ -54,24 +75,25 @@ const LINKS: [string, string, string, string[]][] = [
   ['Inventory', 'Inventory overview (Excel)', '/crm/overview/', ['crm.inventory', 'crm.bookings']], ['Leads', 'Targets & incentives', '/crm/targets/', ['sales.targets', 'crm.leads.own', 'crm.leads.all']],
 ];
 const LABEL = (k: string) => k.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()).replace('Pct', '%');
-export function SalesReports() {
-  const { can } = useApp(); const list = REPORTS.filter(r => can(...r.perm));
+export function SalesReports({ section = 'all' }: { section?: string }) {
+  const { can } = useApp(); const sec = section;
+  const list = REPORTS.filter(r => can(...r.perm) && (sec === 'all' || r.sec.includes(sec))); const [allD, setAllD] = useState(false);
   const [key, setKey] = useState(() => { const r = typeof window !== 'undefined' ? new URLSearchParams(location.search).get('r') : null; return r && list.some(x => x.key === r) ? r : list[0]?.key ?? ''; });
   const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); const [from, setFrom] = useState(today.slice(0, 8) + '01'); const [to, setTo] = useState(today); const [pid, setPid] = useState('');
   const rep = list.find(r => r.key === key); const P = useLoad<any[]>('/crm/all-projects');
-  const qs = new URLSearchParams({ ...(rep?.dates ? { from, to } : {}), ...(pid ? { project_id: pid } : {}) }).toString();
+  const qs = new URLSearchParams({ ...(rep?.dates ? { from, to } : {}), ...(pid ? { project_id: pid } : {}), ...(rep?.allDates && allD ? { all: '1' } : {}) }).toString();
   const R = useLoad<any>(rep ? `/crm/sales-reports/${key}?${qs}` : null, [key, qs]);
   const rows: any[] = R.data?.rows ?? []; const keys = rows.length ? Object.keys(rows[0]).filter(k => k !== 'id') : [];
-  const groups = [...new Set([...list.map(r => r.group), ...LINKS.filter(l => can(...l[3])).map(l => l[0])])];
-  return <><PageHead title="Sales reports" sub="All sales reports in one place – pick a report on the left. You only see what your rights allow." />
+  const groups = [...new Set([...list.map(r => r.group), ...(sec === 'all' ? LINKS.filter(l => can(...l[3])).map(l => l[0]) : [])])];
+  return <><PageHead title={SECTIONS[sec] ?? SECTIONS.all} sub="Pick a report, choose project and dates, see it on screen and download it as Excel. You only see what your rights allow.">{rep && <button className="btn primary" onClick={() => download(`/crm/sales-reports/${key}/excel?${qs}`)}><I.FileSpreadsheet size={15} />Download Excel</button>}</PageHead>
     <div className="masters">
       <div className="card masters-nav">{groups.map(g => <div key={g}><div className="masters-sep" style={{ borderTop: 0, marginTop: 0 }}>{g}</div>
         {list.filter(r => r.group === g).map(r => <button key={r.key} className={`masters-tab${r.key === key ? ' on' : ''}`} onClick={() => setKey(r.key)}><I.FileBarChart size={15} />{r.label}</button>)}
-        {LINKS.filter(l => l[0] === g && can(...l[3])).map(l => <a key={l[2]} href={l[2]} className="masters-tab"><I.ExternalLink size={14} />{l[1]}</a>)}</div>)}</div>
+        {sec === 'all' && LINKS.filter(l => l[0] === g && can(...l[3])).map(l => <a key={l[2]} href={l[2]} className="masters-tab"><I.ExternalLink size={14} />{l[1]}</a>)}</div>)}</div>
       <div className="card">{!rep ? <div className="empty">No report for your login.</div> : <>
         <div className="card-h"><h3>{R.data?.title ?? rep.label}</h3><div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           <select value={pid} onChange={e => setPid(e.target.value)} style={{ maxWidth: 200 }}><option value="">All projects</option>{(P.data ?? []).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-          {rep.dates && <><input type="date" value={from} onChange={e => setFrom(e.target.value)} /><input type="date" value={to} onChange={e => setTo(e.target.value)} /></>}</div></div>
+          {rep.dates && !(rep.allDates && allD) && <><input type="date" value={from} onChange={e => setFrom(e.target.value)} /><input type="date" value={to} onChange={e => setTo(e.target.value)} /></>}{rep.allDates && <label className="pe-chk"><input type="checkbox" checked={allD} onChange={e => setAllD(e.target.checked)} />All dates</label>}</div></div>
         {R.error ? <div className="card-b"><ErrorBox e={R.error} /></div> : <DataTable rows={R.data ? rows : null} loading={R.loading} exportName={key} cols={keys.map(k => ({ key: k, label: LABEL(k), num: typeof rows[0][k] === 'number',
           render: (r: any) => r[k] == null ? '—' : rep.money?.includes(k) ? inr(r[k]) : rep.dateCols?.includes(k) ? (String(r[k]).length > 10 ? fmtDT(r[k]) : fmtDate(r[k])) : String(r[k]) }))} />}
         {R.data?.total != null && <div className="card-b"><b>Total: {inr(R.data.total)}</b></div>}</>}</div>

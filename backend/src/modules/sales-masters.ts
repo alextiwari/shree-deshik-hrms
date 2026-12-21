@@ -9,6 +9,9 @@ import { idParam, pick } from '../core/validate';
 import { config } from '../core/config';
 import { fieldRights } from '../core/fields';
 import { istDate } from './calc';
+import { sendReportXlsx } from '../core/report-xlsx';
+/** Person's name for reports (needs users u + employees e joined). */
+const PN = `COALESCE(NULLIF(trim(e.first_name || ' ' || COALESCE(e.last_name,'')),''), u.email)`;
 
 /**
  * Sales "General Masters" (one place for the lists used in forms), a charge library copied into projects,
@@ -134,6 +137,9 @@ export class SalesMastersController {
 
 
   // ------------------------------------------------------------------ report catalogue (each one respects the user's rights)
+  @Get('crm/sales-reports/:key/excel') async reportExcel(@Param('key') key: string, @Query() q: any, @User() u: AuthUser, @Res() res: any) {
+    const r: any = await this.report(key, q, u); await sendReportXlsx(res, r.title, r.rows, r.total, q);
+  }
   @Get('crm/sales-reports/:key') async report(@Param('key') key: string, @Query() q: any, @User() u: AuthUser) {
     const f = fieldRights(u); const today = istDate(); const D = /^\d{4}-\d{2}-\d{2}$/;
     const from = D.test(q.from ?? '') ? q.from : today.slice(0, 8) + '01'; const to = D.test(q.to ?? '') ? q.to : today;
@@ -186,6 +192,83 @@ export class SalesMastersController {
           (SELECT COALESCE(sum(b.price-b.discount),0)::float FROM crm_bookings b WHERE b.partner_id=cp.id AND b.status='active') business
           FROM crm_partners cp LEFT JOIN crm_partners sp ON sp.id=cp.sponsor_id WHERE cp.is_active ORDER BY 7 DESC, 1`);
         return { title: 'Associate / broker performance', rows: rows.map(money('business')) }; }
+
+      // ---------- Pre-sales
+      case 'leads_list': { need('crm.leads.own', 'crm.leads.all'); const own = can(u, 'crm.leads.all') ? 'TRUE' : `l.owner_user_id=${Number(u.userId)}`;
+        return { title: 'All leads', rows: await this.db.q(`SELECT l.created_at::date added_on, l.name, ${f.contact ? 'l.phone' : "'••••' || right(l.phone,2) phone"}, l.city, pr.name project, l.source, l.status, l.budget::float budget, l.interest,
+          ${PN} owner, l.next_followup_at next_followup, l.last_activity_at last_activity, l.lost_reason
+          FROM crm_leads l LEFT JOIN projects pr ON pr.id=l.project_id LEFT JOIN users u ON u.id=l.owner_user_id LEFT JOIN employees e ON e.id=u.employee_id
+          WHERE ${own} AND l.created_at::date BETWEEN $1 AND $2 ${pw} ORDER BY l.created_at DESC LIMIT 5000`, [from, to]) }; }
+      case 'followups_due': { need('crm.leads.own', 'crm.leads.all'); const own = can(u, 'crm.leads.all') ? 'TRUE' : `l.owner_user_id=${Number(u.userId)}`;
+        return { title: 'Follow-ups due (today and overdue)', rows: await this.db.q(`SELECT l.next_followup_at followup_at, CASE WHEN l.next_followup_at::date < $1::date THEN 'Overdue' ELSE 'Today' END due, l.name, ${f.contact ? 'l.phone' : "'••••' || right(l.phone,2) phone"},
+          pr.name project, l.status, ${PN} owner, l.last_activity_at last_activity
+          FROM crm_leads l LEFT JOIN projects pr ON pr.id=l.project_id LEFT JOIN users u ON u.id=l.owner_user_id LEFT JOIN employees e ON e.id=u.employee_id
+          WHERE ${own} AND l.status NOT IN ('booked','lost') AND l.next_followup_at::date <= $1::date ${pw} ORDER BY l.next_followup_at LIMIT 5000`, [today]) }; }
+      case 'visits_list': { need('crm.leads.own', 'crm.leads.all'); const own = can(u, 'crm.leads.all') ? 'TRUE' : `(v.by_user=${Number(u.userId)} OR l.owner_user_id=${Number(u.userId)})`;
+        return { title: 'Site visits', rows: await this.db.q(`SELECT v.visit_at, pr.name project, l.name lead, ${f.contact ? 'l.phone' : "'••••' || right(l.phone,2) phone"}, l.source, v.status, ${PN} done_by, v.checkin_at, v.remark, l.status lead_status
+          FROM crm_visits v JOIN crm_leads l ON l.id=v.lead_id LEFT JOIN projects pr ON pr.id=v.project_id LEFT JOIN users u ON u.id=v.by_user LEFT JOIN employees e ON e.id=u.employee_id
+          WHERE ${own} AND v.visit_at::date BETWEEN $1 AND $2 ${pw} ORDER BY v.visit_at DESC LIMIT 5000`, [from, to]) }; }
+      case 'lost_leads': { need('crm.leads.all');
+        return { title: 'Lost leads and reasons', rows: await this.db.q(`SELECT COALESCE(NULLIF(l.lost_reason,''),'(no reason)') reason, count(*)::int leads, string_agg(DISTINCT COALESCE(l.source,'—'), ', ') sources
+          FROM crm_leads l LEFT JOIN projects pr ON pr.id=l.project_id WHERE l.status='lost' AND l.updated_at::date BETWEEN $1 AND $2 ${pw} GROUP BY 1 ORDER BY 2 DESC`, [from, to]) }; }
+      // ---------- Inventory
+      case 'inventory_all': { need('crm.inventory', 'crm.leads.own', 'crm.leads.all', 'crm.bookings');
+        const rows = await this.db.q(`SELECT pr.name project, x.inv_code code, x.label unit, COALESCE(pc.name, x.category) property_type, x.config type, x.block, x.floor, x.facing,
+          x.carpet_sqft::float carpet_sqft, x.saleable_sqft::float saleable_sqft, x.area_sqft::float land_sqft, x.construction_sqft::float construction_sqft, x.price_mode pricing, x.rate::float base_price, x.status, x.hold_until
+          FROM crm_units x JOIN projects pr ON pr.id=x.project_id LEFT JOIN project_categories pc ON pc.id=x.category_id WHERE TRUE ${pw} ORDER BY pr.name, x.block NULLS FIRST, x.floor NULLS FIRST, length(x.label), x.label`);
+        return { title: 'Full inventory', rows: rows.map(money('base_price')) }; }
+      case 'holds': { need('crm.inventory', 'crm.leads.all', 'crm.bookings');
+        return { title: 'Units on hold', rows: await this.db.q(`SELECT pr.name project, x.label unit, x.config type, x.hold_until, ${PN} held_by, x.rate::float base_price
+          FROM crm_units x JOIN projects pr ON pr.id=x.project_id LEFT JOIN users u ON u.id=x.hold_by LEFT JOIN employees e ON e.id=u.employee_id WHERE x.status='hold' ${pw} ORDER BY x.hold_until NULLS LAST`).then(r => r.map(money('base_price'))) }; }
+      case 'price_list': { need('crm.inventory', 'crm.leads.own', 'crm.leads.all'); if (!f.price) throw new ForbiddenException('You cannot see prices');
+        const rows = await this.db.q(`SELECT pr.name project, x.label unit, x.config type, x.floor, COALESCE(x.saleable_sqft, x.carpet_sqft, x.construction_sqft, x.area_sqft)::float area_sqft, x.price_mode pricing,
+          x.price_rate::float rate, x.price_uom rate_per, x.rate::float base_price, round(x.rate / NULLIF(COALESCE(x.saleable_sqft, x.carpet_sqft, x.construction_sqft, x.area_sqft),0))::float effective_per_sqft, x.status
+          FROM crm_units x JOIN projects pr ON pr.id=x.project_id WHERE x.status IN ('available','hold') ${pw} ORDER BY pr.name, x.floor NULLS FIRST, length(x.label), x.label`);
+        return { title: 'Price list (unsold units)', rows }; }
+      // ---------- Bookings
+      case 'bookings_register': { need('crm.bookings', 'crm.receipts', 'crm.leads.all'); const own = can(u, 'crm.leads.all') || can(u, 'crm.receipts') ? 'TRUE' : `b.owner_user_id=${Number(u.userId)}`;
+        const rows = await this.db.q(`SELECT b.id booking_id, b.booked_on, pr.name project, x.label unit, x.config type, b.buyer_name, ${f.contact ? 'b.phone' : "'••••' || right(b.phone,2) phone"},
+          (b.price - b.discount)::float agreement_value, b.discount::float discount, COALESCE((SELECT sum(s.amount) FROM crm_booking_schedule s WHERE s.booking_id=b.id AND s.is_charge),0)::float charges,
+          COALESCE((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received, b.plan payment_plan, ${PN} salesperson, cp.name associate,
+          b.loan_bank, b.loan_amount::float loan_amount, b.loan_status, b.agreement_date, b.registry_date, b.registry_no, b.status
+          FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id LEFT JOIN users u ON u.id=b.owner_user_id LEFT JOIN employees e ON e.id=u.employee_id LEFT JOIN crm_partners cp ON cp.id=b.partner_id
+          WHERE ${own} AND b.status<>'cancelled' AND b.booked_on BETWEEN $1 AND $2 ${pw} ORDER BY b.booked_on DESC, b.id DESC`, [q.all === '1' ? '1900-01-01' : from, to]);
+        for (const r of rows as any[]) { r.total_due = r.agreement_value + r.charges; r.pending = Math.round((r.total_due - r.received) * 100) / 100; }
+        if (!f.payments) for (const r of rows as any[]) { r.received = null; r.pending = null; }
+        return { title: 'Booking register', rows: rows.map(money('agreement_value', 'discount', 'charges', 'total_due')), total: f.payments ? rows.reduce((a: number, r: any) => a + (r.pending ?? 0), 0) : undefined }; }
+      case 'cancellations': { need('crm.bookings', 'crm.leads.all');
+        return { title: 'Cancelled bookings', rows: await this.db.q(`SELECT b.booked_on, pr.name project, x.label unit, b.buyer_name, (b.price-b.discount)::float agreement_value,
+          COALESCE((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received, b.remarks, b.note
+          FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id WHERE b.status='cancelled' ${pw} ORDER BY b.booked_on DESC`).then(r => r.map(money('agreement_value'))) }; }
+      // ---------- Post-sales
+      case 'outstanding': { need('crm.receipts', 'crm.leads.all'); if (!f.payments) throw new ForbiddenException('You cannot see payment details');
+        const rows = await this.db.q(`SELECT pr.name project, x.label unit, b.buyer_name, ${f.contact ? 'b.phone' : "'••••' || right(b.phone,2) phone"},
+          (b.price-b.discount)::float agreement_value, COALESCE(sc.total, b.price-b.discount)::float total_due, COALESCE(rc.paid,0)::float received,
+          GREATEST(COALESCE(sc.due_now,0) - COALESCE(rc.paid,0), 0)::float overdue_now, sc.next_due, b.pay_followup_at next_followup, b.loan_status
+          FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id
+          LEFT JOIN LATERAL (SELECT sum(s.amount) total, sum(s.amount) FILTER (WHERE s.due_date <= $1::date) due_now, min(s.due_date) FILTER (WHERE s.due_date > $1::date) next_due FROM crm_booking_schedule s WHERE s.booking_id=b.id) sc ON TRUE
+          LEFT JOIN LATERAL (SELECT sum(r.amount) paid FROM crm_receipts r WHERE r.booking_id=b.id) rc ON TRUE
+          WHERE b.status='active' ${pw} ORDER BY pr.name, x.label`, [today]);
+        for (const r of rows as any[]) r.pending = Math.round((r.total_due - r.received) * 100) / 100;
+        const out = (rows as any[]).filter(r => r.pending > 0.5).map(({ next_due, next_followup, loan_status, ...r }) => ({ ...r, pending: r.pending, next_due, next_followup, loan_status }));
+        return { title: 'Pending payments – customer-wise', rows: out, total: out.reduce((a, r) => a + r.pending, 0) }; }
+      case 'loan_status': { need('crm.receipts', 'crm.bookings', 'loan.manage', 'loan.view');
+        return { title: 'Home loan status', rows: await this.db.q(`SELECT pr.name project, x.label unit, b.buyer_name, b.loan_bank, b.loan_amount::float loan_amount, COALESCE(b.loan_status,'—') loan_status, (b.price-b.discount)::float agreement_value
+          FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id WHERE b.status='active' AND (b.loan_bank IS NOT NULL OR b.loan_status IS NOT NULL OR b.loan_amount IS NOT NULL) ${pw} ORDER BY b.loan_status NULLS LAST, pr.name, x.label`).then(r => r.map(money('agreement_value'))) }; }
+      case 'handover_status': { need('crm.bookings', 'crm.receipts', 'crm.inventory.manage', 'crm.leads.all');
+        return { title: 'Sale deed & handover status', rows: await this.db.q(`SELECT pr.name project, x.label unit, COALESCE(x.attrs->>'owner_name', b.buyer_name) owner, x.attrs->>'sale_deed_status' sale_deed, x.attrs->>'sale_deed_date' sale_deed_date,
+          x.attrs->>'sale_deed_no' sale_deed_no, CASE WHEN x.attrs ? 'sale_deed_pdf' THEN 'Yes' ELSE 'No' END sale_deed_pdf, CASE WHEN x.attrs ? 'index_copy_pdf' THEN 'Yes' ELSE 'No' END index_copy,
+          x.attrs->>'gas_customer_id' gas_id, x.attrs->>'dgvcl_consumer_no' dgvcl_consumer, x.attrs->>'dgvcl_meter_no' dgvcl_meter, x.attrs->>'property_tax_status' property_tax, (x.attrs->>'property_tax_amount')::numeric::float property_tax_amount, x.attrs->>'handover_remarks' remarks
+          FROM crm_units x JOIN projects pr ON pr.id=x.project_id LEFT JOIN crm_bookings b ON b.unit_id=x.id AND b.status='active'
+          WHERE (x.status IN ('booked','sold') OR x.attrs ? 'sale_deed_status') ${pw} ORDER BY pr.name, length(x.label), x.label`) }; }
+      // ---------- Projects
+      case 'projects_list': { need('crm.inventory', 'crm.bookings', 'crm.leads.all', 'org.manage');
+        return { title: 'Projects', rows: await this.db.q(`SELECT pr.name project, pr.code, COALESCE(sc.name, pr.crm_type) type, pr.location, pr.rera_no, pr.status, pr.start_date, pr.end_date possession,
+          (SELECT count(*)::int FROM crm_units x WHERE x.project_id=pr.id) units, (SELECT count(*)::int FROM crm_units x WHERE x.project_id=pr.id AND x.status IN ('booked','sold')) sold, pr.progress_pct construction_pct
+          FROM projects pr LEFT JOIN project_categories sc ON sc.id=pr.subcategory_id WHERE pr.archived_at IS NULL ${pw} ORDER BY pr.name`) }; }
+      case 'project_charges': { need('crm.inventory', 'crm.bookings', 'crm.inventory.manage');
+        return { title: 'Project charges', rows: await this.db.q(`SELECT pr.name project, c.grp "group", c.name charge, c.calc, c.value::float value, c.paid_to, c.gst_pct::float gst_pct, c.applies_to, c.is_active active
+          FROM crm_project_charges c JOIN projects pr ON pr.id=c.project_id WHERE TRUE ${pw} ORDER BY pr.name, c.sort, c.id`).catch(() => []) }; }
       default: throw new NotFoundException('Unknown report');
     }
   }
