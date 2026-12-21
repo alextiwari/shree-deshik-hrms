@@ -106,7 +106,7 @@ const NAV: [string, Item[]][] = [
     { href: '/incentives/', label: 'Incentives & bonus', icon: I.Gift, perm: ['payroll.run', 'payroll.approve'] },
     { href: '/allowances/', label: 'Allowances & benefits', icon: I.Fuel, perm: ['allowances.manage'] },
   ]],
-  ['Reports & Analytics', [
+  ['Reports & analytics', [
     { href: '/reports/', label: 'Reports & analytics', icon: I.BarChart3, perm: ['reports.read'] },
   ]],
   ['System control center', [
@@ -126,7 +126,7 @@ const NAV: [string, Item[]][] = [
 
 const ALL_HREFS = NAV.flatMap(([, items]) => items.map(i => i.href.split('?')[0]));
 /** One calm icon per menu group (orange), plain line icons for the pages – a professional, consistent look. */
-const GROUP_ICON: Record<string, any> = { Workspace: I.Gauge, 'Project management': I.Building2, 'Inventory Management': I.LayoutGrid, 'Marketing Management': I.Megaphone, 'CRM & Pre-Sales': I.UserSearch, 'Sales & Booking': I.BadgeCheck, 'Channel Partner Management': I.Handshake, 'Booking & Documentation': I.FileText, 'Accounts & finance': I.Calculator, 'Loan & legal management': I.Landmark, 'Construction management': I.HardHat, 'Procurement & store': I.Boxes, 'Post-sales & customer portal': I.HandCoins, 'HR & administration': I.Users, 'Reports & Analytics': I.BarChart3, 'System control center': I.Settings };
+const GROUP_ICON: Record<string, any> = { Workspace: I.Gauge, 'Project management': I.Building2, 'Inventory Management': I.LayoutGrid, 'Marketing Management': I.Megaphone, 'CRM & Pre-Sales': I.UserSearch, 'Sales & Booking': I.BadgeCheck, 'Channel Partner Management': I.Handshake, 'Booking & Documentation': I.FileText, 'Accounts & finance': I.Calculator, 'Loan & legal management': I.Landmark, 'Construction management': I.HardHat, 'Procurement & store': I.Boxes, 'Post-sales & customer portal': I.HandCoins, 'HR & administration': I.Users, 'Reports & analytics': I.BarChart3, 'System control center': I.Settings };
 /** "super_admin" → "Super admin" (first letter capital, the rest small). */
 const nice = (s: string) => { const t = String(s ?? '').replace(/_/g, ' ').trim(); return t ? t[0].toUpperCase() + t.slice(1) : t; };
 
