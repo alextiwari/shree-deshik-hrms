@@ -19,22 +19,114 @@ import { FestiveTheme } from './Festivals';
 
 type Item = { href: string; label: string; icon: any; perm?: string[]; roles?: string[]; sales?: boolean };
 const OUTSIDE = ['channel_partner', 'customer', 'loan_agent', 'vendor'];
+const salesItems = (hrefs: string[]): Item[] => SALES_MODULES.flatMap(m => m.links
+  .filter(l => hrefs.includes(l.href))
+  .map(l => ({ href: l.href, label: l.label, icon: l.icon, perm: l.perm, sales: true })));
+
 const NAV: [string, Item[]][] = [
-  ['Overview', [{ href: '/today/', label: 'Today – my work', icon: I.Sun }, { href: '/festivals/', label: 'Festival calendar', icon: I.PartyPopper }, { href: '/executive/', label: 'Executive dashboard', icon: I.Gauge, perm: ['reports.read', 'accounts.read'] }, { href: '/owner/', label: 'आज (Owner)', icon: I.Crown, perm: ['meetings.host', 'attendance.read'] }, { href: '/', label: 'Dashboard', icon: I.LayoutDashboard, perm: ['attendance.read', 'employees.read'] }, { href: '/approvals/', label: 'My approvals', icon: I.Inbox }, { href: '/team/', label: 'My team', icon: I.UsersRound, perm: ['tasks.manage', 'attendance.read', 'approvals.act'] }, { href: '/tasks/', label: 'Tasks', icon: I.ListTodo }, { href: '/checklists/', label: 'Daily checklists', icon: I.ClipboardCheck, perm: ['tasks.manage', 'approvals.act', 'employees.read'] }, { href: '/meetings/', label: 'Meetings', icon: I.CalendarClock, perm: ['meetings.request', 'meetings.host', 'visitors.manage'] }, { href: '/reception/', label: 'Reception', icon: I.ConciergeBell, perm: ['visitors.manage', 'meetings.host'] }]],
-  ['Projects', [{ href: '/projects-hub/', label: 'All projects', icon: I.Building2, perm: ['crm.inventory', 'crm.leads.all', 'org.manage', 'construction.view', 'crm.bookings'] }, { href: '/projects-hub/?new=1', label: 'Create project', icon: I.CirclePlus, perm: ['crm.inventory.manage', 'org.manage'] }, { href: '/projects-hub/templates/', label: 'Project templates', icon: I.LayoutTemplate, perm: ['crm.inventory', 'crm.leads.all', 'org.manage', 'construction.view', 'crm.bookings'] }, { href: '/projects-hub/categories/', label: 'Categories & fields', icon: I.Shapes, perm: ['project.categories', 'crm.inventory.manage', 'crm.inventory'] }, { href: '/projects-hub/stacking/', label: 'Stacking plan', icon: I.LayoutGrid, perm: ['crm.inventory', 'crm.leads.own', 'crm.leads.all'] }, { href: '/projects-hub/pricing/', label: 'Pricing & rate plan', icon: I.IndianRupee, perm: ['crm.inventory', 'crm.inventory.manage'] }, { href: '/projects-hub/unit-data/', label: 'Unit details sheet', icon: I.Sheet, perm: ['crm.inventory', 'crm.inventory.manage', 'crm.bookings'] }]],
-  ['HR', [{ href: '/employees/', label: 'Employees', icon: I.Users, perm: ['employees.read'] }, { href: '/insurance/', label: 'Health insurance', icon: I.HeartPulse, perm: ['employees.read'] }, { href: '/birthdays/', label: 'Birthdays', icon: I.Cake, perm: ['employees.read'] }, { href: '/policies-hr/', label: 'HR policies', icon: I.BookCheck, perm: ['hr.lifecycle', 'policies.approve'] }, { href: '/roster/', label: 'Shift roster', icon: I.CalendarRange, perm: ['attendance.manage', 'tasks.manage', 'approvals.act'] }, { href: '/overtime/', label: 'Overtime approval', icon: I.Clock4, perm: ['approvals.act', 'tasks.manage', 'attendance.read'] }, { href: '/ratings/', label: 'Monthly rating', icon: I.Star, perm: ['tasks.manage', 'approvals.act', 'hr.lifecycle'] }, { href: '/departments/', label: 'Departments', icon: I.Network, perm: ['org.manage', 'employees.read'] }, { href: '/designations/', label: 'Designations', icon: I.BadgeCheck, perm: ['org.manage', 'employees.read'] }, { href: '/hr/', label: 'HR lifecycle', icon: I.UserPlus, perm: ['hr.lifecycle'] }, { href: '/requests/', label: 'Employee requests', icon: I.MessageSquareMore, perm: ['hr.lifecycle', 'payroll.run'] }, { href: '/attendance/', label: 'Attendance', icon: I.CalendarCheck, perm: ['attendance.read'] }, { href: '/attendance/missed/', label: 'Missed punch-out', icon: I.AlarmClockOff, perm: ['attendance.read'] }, { href: '/gps/', label: 'GPS live map', icon: I.Navigation, perm: ['gps.view'] }, { href: '/shifts/', label: 'Shifts & hours', icon: I.Clock, perm: ['shifts.manage', 'employees.read'] }, { href: '/leave/', label: 'Leave management', icon: I.Plane, perm: ['leave.manage', 'leave.reports'] }, { href: '/leave/team/', label: 'Team leave', icon: I.CalendarRange, perm: ['leave.team', 'leave.manage'] }, { href: '/leave/reports/', label: 'Leave reports', icon: I.FileSpreadsheet, perm: ['leave.manage', 'leave.reports', 'leave.team'] }, { href: '/leave/my/', label: 'My leave', icon: I.CalendarHeart }]],
-  ['Accounts', [{ href: '/salary-rules/', label: 'Salary & attendance rules', icon: I.SlidersHorizontal, perm: ['policies.manage', 'policies.approve', 'payroll.run'] }, { href: '/payroll/', label: 'Payroll', icon: I.Calculator, perm: ['payroll.run', 'payroll.approve', 'payroll.lock'] }, { href: '/payslips/', label: 'Salary slips', icon: I.FileText, perm: ['payroll.run', 'payroll.lock'] }, { href: '/payroll-tools/', label: 'Payslip WhatsApp & PF/ESI/TDS', icon: I.FileSpreadsheet, perm: ['payroll.run', 'payroll.lock', 'payroll.approve'] }, { href: '/incentives/', label: 'Incentives & bonus', icon: I.Gift, perm: ['payroll.run', 'payroll.approve'] }, { href: '/allowances/', label: 'Allowances & benefits', icon: I.Fuel, perm: ['allowances.manage'] }, { href: '/expenses/', label: 'Expense claims', icon: I.Receipt, perm: ['expenses.read_all'] }, { href: '/reimbursements/', label: 'Reimbursements', icon: I.Wallet, perm: ['payments.record', 'ledger.read'] }, { href: '/ledger/', label: 'Financial ledgers', icon: I.BookOpen, perm: ['ledger.read'] }, { href: '/accounts/', label: 'Accounts & books (double entry)', icon: I.Scale, perm: ['accounts.read'] }]],
-  ...SALES_MODULES.map(m => [m.label, m.links.map(l => ({ href: l.href, label: l.label, icon: l.icon, perm: l.perm, sales: true }))] as [string, Item[]]),
-  ['Construction', [{ href: '/construction/', label: 'Construction & cost control', icon: I.HardHat, perm: ['construction.view', 'construction.manage'] }, { href: '/project-register/', label: 'Project register (archive)', icon: I.Archive, perm: ['org.manage', 'construction.view', 'crm.inventory'] }, { href: '/projects/', label: 'Projects', icon: I.Building2, perm: ['org.manage', 'employees.read'] }, { href: '/sites/', label: 'Sites & geofences', icon: I.MapPin, perm: ['org.manage', 'employees.read'] }, { href: '/materials/', label: 'Material stock', icon: I.Boxes, perm: ['materials.read'] }, { href: '/operations/', label: 'Purchase & site ops', icon: I.Truck, perm: ['materials.read', 'purchase.manage', 'tasks.manage'] }, { href: '/assets/', label: 'Asset inventory', icon: I.Laptop, perm: ['assets.manage'] }, { href: '/expiring/', label: 'Ending soon (papers)', icon: I.AlarmClock, perm: ['hr.lifecycle', 'org.manage', 'assets.manage'] }, { href: '/documents/', label: 'Document centre', icon: I.FileStack, perm: ['construction.view', 'org.manage', 'hr.lifecycle'] }]],
-  ['Home loans', [{ href: '/loan/', label: 'Loan dashboard', icon: I.Landmark, perm: ['loan.manage', 'loan.work', 'loan.view'] }, { href: '/loan/files/', label: 'Loan files (unit-wise)', icon: I.FolderKanban, perm: ['loan.manage', 'loan.work', 'loan.view'] }, { href: '/loan/reports/', label: 'Agent daily reports', icon: I.ClipboardList, perm: ['loan.manage', 'loan.work', 'loan.view'] }, { href: '/loan/agents/', label: 'Loan agents & commission', icon: I.UserCog, perm: ['loan.manage', 'loan.view'] }]],
-  ['My account', [{ href: '/portal/', label: 'My portal', icon: I.Home, roles: ['channel_partner', 'customer'] }, { href: '/loan/my/', label: 'My loan files', icon: I.FolderKanban, roles: ['loan_agent'] }, { href: '/vendor/', label: 'My orders, bills & payments', icon: I.Truck, roles: ['vendor'] }]],
-  ['Administration', [{ href: '/reports/', label: 'Reports & analytics', icon: I.BarChart3, perm: ['reports.read'] }, { href: '/users/', label: 'Users, roles & permissions', icon: I.ShieldCheck, perm: ['roles.manage', 'audit.read'] }, { href: '/permission-center/', label: 'Permission center', icon: I.KeyRound, perm: ['roles.manage', 'audit.read'] }, { href: '/settings/', label: 'System settings', icon: I.Settings, perm: ['settings.manage', 'workflows.manage'] }, { href: '/audit/', label: 'Audit logs', icon: I.ScrollText, perm: ['audit.read'] }, { href: '/errors/', label: 'System errors', icon: I.AlertTriangle, perm: ['settings.manage'] }, { href: '/backups/', label: 'Backups', icon: I.DatabaseBackup, roles: ['super_admin'] }, { href: '/app-qr/', label: 'App download QR', icon: I.QrCode, perm: ['settings.manage', 'roles.manage'] }, { href: '/sales-reset/', label: 'Reset sales data', icon: I.Eraser, roles: ['super_admin'] }, { href: '/branding/', label: 'Branding & themes', icon: I.Palette, perm: ['branding.manage'] }, { href: '/audio/', label: 'Voice & ringtone studio', icon: I.Music, perm: ['audio.manage'] }]],
+  ['Workspace', [
+    { href: '/today/', label: 'Today – my work', icon: I.Sun },
+    { href: '/executive/', label: 'Executive dashboard', icon: I.Gauge, perm: ['reports.read', 'accounts.read'] },
+    { href: '/', label: 'Dashboard', icon: I.LayoutDashboard, perm: ['attendance.read', 'employees.read'] },
+    { href: '/owner/', label: 'आज (Owner)', icon: I.Crown, perm: ['meetings.host', 'attendance.read'] },
+    { href: '/approvals/', label: 'My approvals', icon: I.Inbox },
+    { href: '/team/', label: 'My team', icon: I.UsersRound, perm: ['tasks.manage', 'attendance.read', 'approvals.act'] },
+    { href: '/tasks/', label: 'Tasks', icon: I.ListTodo },
+    { href: '/checklists/', label: 'Daily checklists', icon: I.ClipboardCheck, perm: ['tasks.manage', 'approvals.act', 'employees.read'] },
+    { href: '/meetings/', label: 'Meetings', icon: I.CalendarClock, perm: ['meetings.request', 'meetings.host', 'visitors.manage'] },
+    { href: '/reception/', label: 'Reception', icon: I.ConciergeBell, perm: ['visitors.manage', 'meetings.host'] },
+    { href: '/festivals/', label: 'Festival calendar', icon: I.PartyPopper },
+  ]],
+  ['Project Management', [
+    { href: '/projects-hub/', label: 'All projects', icon: I.Building2, perm: ['crm.inventory', 'crm.leads.all', 'org.manage', 'construction.view', 'crm.bookings'] },
+    { href: '/projects-hub/?new=1', label: 'Create project', icon: I.CirclePlus, perm: ['crm.inventory.manage', 'org.manage'] },
+    { href: '/projects-hub/templates/', label: 'Project templates', icon: I.LayoutTemplate, perm: ['crm.inventory', 'crm.leads.all', 'org.manage', 'construction.view', 'crm.bookings'] },
+    { href: '/projects-hub/categories/', label: 'Categories & fields', icon: I.Shapes, perm: ['project.categories', 'crm.inventory.manage', 'crm.inventory'] },
+    { href: '/projects/', label: 'Project sites', icon: I.Building2, perm: ['org.manage', 'employees.read'] },
+    { href: '/project-register/', label: 'Project register (archive)', icon: I.Archive, perm: ['org.manage', 'construction.view', 'crm.inventory'] },
+  ]],
+  ['Inventory Management', salesItems(['/projects-hub/stacking/','/projects-hub/pricing/','/projects-hub/unit-data/','/crm/overview/','/crm/inventory/','/crm/plans/','/crm/units/','/crm/charges/','/crm/prices/'])],
+  ['Marketing Management', salesItems(['/crm/campaigns/'])],
+  ['CRM & Pre-Sales', salesItems(['/crm/','/crm/leads/','/crm/pipeline/','/crm/telecall/','/crm/visits/'])],
+  ['Sales & Booking', salesItems(['/crm/quotations/','/crm/targets/','/crm/bookings/','/crm/reports/','/crm/shares/'])],
+  ['Channel Partner Management', salesItems(['/crm/partners/','/crm/associates/'])],
+  ['Booking & Documentation', salesItems(['/crm/letter-formats/','/settings/?tab=bookingform'])],
+  ['Accounts & Finance', [
+    { href: '/expenses/', label: 'Expense claims', icon: I.Receipt, perm: ['expenses.read_all'] },
+    { href: '/reimbursements/', label: 'Reimbursements', icon: I.Wallet, perm: ['payments.record', 'ledger.read'] },
+    { href: '/ledger/', label: 'Financial ledgers', icon: I.BookOpen, perm: ['ledger.read'] },
+    { href: '/accounts/', label: 'Accounts & books (double entry)', icon: I.Scale, perm: ['accounts.read'] },
+    ...salesItems(['/crm/cheques/','/crm/collections/','/crm/dues/','/crm/reports/?r=collection']),
+  ]],
+  ['Loan & Legal Management', [
+    { href: '/loan/', label: 'Loan dashboard', icon: I.Landmark, perm: ['loan.manage', 'loan.work', 'loan.view'] },
+    { href: '/loan/files/', label: 'Loan files (unit-wise)', icon: I.FolderKanban, perm: ['loan.manage', 'loan.work', 'loan.view'] },
+    { href: '/loan/reports/', label: 'Agent daily reports', icon: I.ClipboardList, perm: ['loan.manage', 'loan.work', 'loan.view'] },
+    { href: '/loan/agents/', label: 'Loan agents & commission', icon: I.UserCog, perm: ['loan.manage', 'loan.view'] },
+  ]],
+  ['Construction Management', [
+    { href: '/construction/', label: 'Construction & cost control', icon: I.HardHat, perm: ['construction.view', 'construction.manage'] },
+    { href: '/sites/', label: 'Sites & geofences', icon: I.MapPin, perm: ['org.manage', 'employees.read'] },
+    { href: '/documents/', label: 'Document centre', icon: I.FileStack, perm: ['construction.view', 'org.manage', 'hr.lifecycle'] },
+    { href: '/expiring/', label: 'Ending soon (papers)', icon: I.AlarmClock, perm: ['hr.lifecycle', 'org.manage', 'assets.manage'] },
+  ]],
+  ['Procurement & Store', [
+    { href: '/materials/', label: 'Material stock', icon: I.Boxes, perm: ['materials.read'] },
+    { href: '/operations/', label: 'Purchase & site ops', icon: I.Truck, perm: ['materials.read', 'purchase.manage', 'tasks.manage'] },
+    { href: '/assets/', label: 'Asset inventory', icon: I.Laptop, perm: ['assets.manage'] },
+  ]],
+  ['Post-Sales & Customer Portal', [
+    ...salesItems(['/crm/clients/','/crm/client/','/crm/requests/']),
+    { href: '/portal/', label: 'My portal', icon: I.Home, roles: ['channel_partner', 'customer'] },
+  ]],
+  ['HR & Administration', [
+    { href: '/employees/', label: 'Employees', icon: I.Users, perm: ['employees.read'] },
+    { href: '/insurance/', label: 'Health insurance', icon: I.HeartPulse, perm: ['employees.read'] },
+    { href: '/birthdays/', label: 'Birthdays', icon: I.Cake, perm: ['employees.read'] },
+    { href: '/policies-hr/', label: 'HR policies', icon: I.BookCheck, perm: ['hr.lifecycle', 'policies.approve'] },
+    { href: '/roster/', label: 'Shift roster', icon: I.CalendarRange, perm: ['attendance.manage', 'tasks.manage', 'approvals.act'] },
+    { href: '/overtime/', label: 'Overtime approval', icon: I.Clock4, perm: ['approvals.act', 'tasks.manage', 'attendance.read'] },
+    { href: '/ratings/', label: 'Monthly rating', icon: I.Star, perm: ['tasks.manage', 'approvals.act', 'hr.lifecycle'] },
+    { href: '/departments/', label: 'Departments', icon: I.Network, perm: ['org.manage', 'employees.read'] },
+    { href: '/designations/', label: 'Designations', icon: I.BadgeCheck, perm: ['org.manage', 'employees.read'] },
+    { href: '/hr/', label: 'HR lifecycle', icon: I.UserPlus, perm: ['hr.lifecycle'] },
+    { href: '/requests/', label: 'Employee requests', icon: I.MessageSquareMore, perm: ['hr.lifecycle', 'payroll.run'] },
+    { href: '/attendance/', label: 'Attendance', icon: I.CalendarCheck, perm: ['attendance.read'] },
+    { href: '/attendance/missed/', label: 'Missed punch-out', icon: I.AlarmClockOff, perm: ['attendance.read'] },
+    { href: '/gps/', label: 'GPS live map', icon: I.Navigation, perm: ['gps.view'] },
+    { href: '/shifts/', label: 'Shifts & hours', icon: I.Clock, perm: ['shifts.manage', 'employees.read'] },
+    { href: '/leave/', label: 'Leave management', icon: I.Plane, perm: ['leave.manage', 'leave.reports'] },
+    { href: '/leave/team/', label: 'Team leave', icon: I.CalendarRange, perm: ['leave.team', 'leave.manage'] },
+    { href: '/leave/reports/', label: 'Leave reports', icon: I.FileSpreadsheet, perm: ['leave.manage', 'leave.reports', 'leave.team'] },
+    { href: '/leave/my/', label: 'My leave', icon: I.CalendarHeart },
+    { href: '/salary-rules/', label: 'Salary & attendance rules', icon: I.SlidersHorizontal, perm: ['policies.manage', 'policies.approve', 'payroll.run'] },
+    { href: '/payroll/', label: 'Payroll', icon: I.Calculator, perm: ['payroll.run', 'payroll.approve', 'payroll.lock'] },
+    { href: '/payslips/', label: 'Salary slips', icon: I.FileText, perm: ['payroll.run', 'payroll.lock'] },
+    { href: '/payroll-tools/', label: 'Payslip WhatsApp & PF/ESI/TDS', icon: I.FileSpreadsheet, perm: ['payroll.run', 'payroll.lock', 'payroll.approve'] },
+    { href: '/incentives/', label: 'Incentives & bonus', icon: I.Gift, perm: ['payroll.run', 'payroll.approve'] },
+    { href: '/allowances/', label: 'Allowances & benefits', icon: I.Fuel, perm: ['allowances.manage'] },
+  ]],
+  ['Reports & Analytics', [
+    { href: '/reports/', label: 'Reports & analytics', icon: I.BarChart3, perm: ['reports.read'] },
+  ]],
+  ['System Control Center', [
+    ...salesItems(['/crm/masters/','/crm/sources/','/crm/whatsapp/']),
+    { href: '/users/', label: 'Users, roles & permissions', icon: I.ShieldCheck, perm: ['roles.manage', 'audit.read'] },
+    { href: '/permission-center/', label: 'Permission center', icon: I.KeyRound, perm: ['roles.manage', 'audit.read'] },
+    { href: '/settings/', label: 'System settings', icon: I.Settings, perm: ['settings.manage', 'workflows.manage'] },
+    { href: '/audit/', label: 'Audit logs', icon: I.ScrollText, perm: ['audit.read'] },
+    { href: '/errors/', label: 'System errors', icon: I.AlertTriangle, perm: ['settings.manage'] },
+    { href: '/backups/', label: 'Backups', icon: I.DatabaseBackup, roles: ['super_admin'] },
+    { href: '/app-qr/', label: 'App download QR', icon: I.QrCode, perm: ['settings.manage', 'roles.manage'] },
+    { href: '/sales-reset/', label: 'Reset sales data', icon: I.Eraser, roles: ['super_admin'] },
+    { href: '/branding/', label: 'Branding & themes', icon: I.Palette, perm: ['branding.manage'] },
+    { href: '/audio/', label: 'Voice & ringtone studio', icon: I.Music, perm: ['audio.manage'] },
+  ]],
 ];
 
 const ALL_HREFS = NAV.flatMap(([, items]) => items.map(i => i.href.split('?')[0]));
 /** One calm icon per menu group (orange), plain line icons for the pages – a professional, consistent look. */
-const GROUP_ICON: Record<string, any> = { Overview: I.Gauge, Projects: I.Building2, HR: I.Users, Accounts: I.Calculator, 'Pre-sales': I.UserSearch, Sales: I.Building2, 'Post-sales': I.HandCoins, 'Sales setup': I.Settings2,
-  Construction: I.HardHat, 'Home loans': I.Landmark, 'My account': I.UserRound, Administration: I.ShieldCheck, Employee: I.Smartphone };
+const GROUP_ICON: Record<string, any> = { Workspace: I.Gauge, 'Project Management': I.Building2, 'Inventory Management': I.LayoutGrid, 'Marketing Management': I.Megaphone, 'CRM & Pre-Sales': I.UserSearch, 'Sales & Booking': I.BadgeCheck, 'Channel Partner Management': I.Handshake, 'Booking & Documentation': I.FileText, 'Accounts & Finance': I.Calculator, 'Loan & Legal Management': I.Landmark, 'Construction Management': I.HardHat, 'Procurement & Store': I.Boxes, 'Post-Sales & Customer Portal': I.HandCoins, 'HR & Administration': I.Users, 'Reports & Analytics': I.BarChart3, 'System Control Center': I.Settings };
 /** "super_admin" → "Super admin" (first letter capital, the rest small). */
 const nice = (s: string) => { const t = String(s ?? '').replace(/_/g, ' ').trim(); return t ? t[0].toUpperCase() + t.slice(1) : t; };
 
