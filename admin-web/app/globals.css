@@ -826,10 +826,14 @@ button.own-badge { cursor: pointer; padding: 7px 12px; font-size: 13px; } button
 .cl-steps span.on::before { background: var(--c-success); }
 .cl-steps em { font-style: normal; font-weight: 500; font-size: 11px; color: var(--c-text-muted); }
 /* one menu entry, sibling pages as tabs */
-.page-tabs { display: flex; gap: 4px; overflow-x: auto; margin: 0 0 14px; padding: 4px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 12px; }
-.page-tabs a { display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 9px; font-weight: 600; font-size: 13.5px; color: var(--c-text-muted); white-space: nowrap; text-decoration: none; }
-.page-tabs a:hover { background: var(--c-surface-alt); color: var(--c-text); }
-.page-tabs a.on { background: var(--c-primary); color: #fff; }
+/* sub-page tabs: light, coloured by department (--tabc), so it is clear where you can go next */
+.page-tabs { --tabc: var(--c-primary); display: flex; align-items: center; gap: 6px; overflow-x: auto; margin: 0 0 16px; padding: 6px; background: color-mix(in srgb, var(--tabc) 7%, var(--c-surface)); border: 1px solid color-mix(in srgb, var(--tabc) 22%, var(--c-border)); border-radius: 14px; scrollbar-width: thin; }
+.page-tabs .pt-name { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: color-mix(in srgb, var(--tabc) 75%, var(--c-text)); padding: 0 10px 0 6px; white-space: nowrap; border-right: 1px solid color-mix(in srgb, var(--tabc) 25%, var(--c-border)); }
+.page-tabs a { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 10px; font-weight: 600; font-size: 13.5px; color: color-mix(in srgb, var(--tabc) 55%, var(--c-text)); white-space: nowrap; text-decoration: none; border: 1px solid transparent; }
+.page-tabs a:hover { background: color-mix(in srgb, var(--tabc) 12%, var(--c-surface)); }
+.page-tabs a.on { background: var(--c-surface); color: var(--tabc); border-color: color-mix(in srgb, var(--tabc) 45%, transparent); box-shadow: 0 2px 8px color-mix(in srgb, var(--tabc) 18%, transparent); }
+.nav-sub { font-size: 10.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; opacity: .55; padding: 8px 14px 2px 40px; }
+.collapsed .nav-sub { display: none; }
 /* Today – my work */
 .tw-hero { display: flex; align-items: flex-end; gap: 16px; padding: 22px 24px; margin-bottom: 14px; border-radius: 16px; color: #fff; background: linear-gradient(120deg, #0F1B2D 0%, #1b2d48 60%, #E97039 160%); box-shadow: var(--shadow-sm); }
 .tw-hero small { opacity: .75; font-weight: 600; } .tw-hero h1 { margin: 2px 0 4px; font-size: 26px; color: #fff; } .tw-hero p { margin: 0; opacity: .9; }
@@ -1012,11 +1016,11 @@ button.pe-pill { cursor: pointer; } .pe-pill.dim { opacity: .4; }
 .nav-mini .mini-g.active { background: var(--c-primary); color: var(--c-primary-text); opacity: 1; box-shadow: 0 4px 12px color-mix(in srgb, var(--c-primary) 35%, transparent); }
 .nav-mini .mini-l { font-size: 10px; white-space: normal !important; display: -webkit-box !important; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-weight: 600; line-height: 1.1; text-align: center; max-width: 68px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block !important; }
 .nav-mini .count { position: absolute; top: 4px; right: 10px; margin: 0; }
-.sec-tabs { display: flex; align-items: center; gap: 6px; overflow-x: auto; margin: -6px 0 18px; padding: 8px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 14px; box-shadow: var(--shadow); position: sticky; top: 66px; z-index: 15; scrollbar-width: thin; }
+.sec-tabs { --tabc: var(--c-primary); display: flex; align-items: center; gap: 6px; overflow-x: auto; margin: -6px 0 18px; padding: 8px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 14px; box-shadow: var(--shadow); position: sticky; top: 66px; z-index: 15; scrollbar-width: thin; }
 .sec-tabs .sec-name { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--c-text-muted); padding: 0 8px 0 4px; white-space: nowrap; border-right: 1px solid var(--c-border); margin-right: 2px; }
 .sec-tabs a { display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 10px; color: var(--c-text); font-weight: 550; font-size: 13px; white-space: nowrap; }
 .sec-tabs a:hover { background: var(--c-surface-alt); }
-.sec-tabs a.on { background: var(--c-primary); color: var(--c-primary-text); box-shadow: 0 3px 10px color-mix(in srgb, var(--c-primary) 30%, transparent); }
+.sec-tabs a.on { background: color-mix(in srgb, var(--tabc) 14%, var(--c-surface)); color: var(--tabc); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tabc) 40%, transparent); }
 .sec-tabs a .count { background: var(--c-danger); color: #fff; border-radius: 10px; font-size: 11px; padding: 0 6px; }
 .menu-btn { width: 40px; height: 40px; }
 .pe-sheet td { white-space: nowrap; font-size: 13px; } .pe-sheet th { white-space: nowrap; }

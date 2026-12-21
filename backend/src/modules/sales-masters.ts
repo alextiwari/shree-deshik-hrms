@@ -229,7 +229,7 @@ export class SalesMastersController {
       case 'bookings_register': { need('crm.bookings', 'crm.receipts', 'crm.leads.all'); const own = can(u, 'crm.leads.all') || can(u, 'crm.receipts') ? 'TRUE' : `b.owner_user_id=${Number(u.userId)}`;
         const rows = await this.db.q(`SELECT b.id booking_id, b.booked_on, pr.name project, x.label unit, x.config type, b.buyer_name, ${f.contact ? 'b.phone' : "'••••' || right(b.phone,2) phone"},
           (b.price - b.discount)::float agreement_value, b.discount::float discount, COALESCE((SELECT sum(s.amount) FROM crm_booking_schedule s WHERE s.booking_id=b.id AND s.is_charge),0)::float charges,
-          COALESCE((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received, b.plan payment_plan, ${PN} salesperson, cp.name associate,
+          COALESCE((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0)::float received, b.plan payment_plan, ${PN} salesperson, cp.name associate,
           b.loan_bank, b.loan_amount::float loan_amount, b.loan_status, b.agreement_date, b.registry_date, b.registry_no, b.status
           FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id LEFT JOIN users u ON u.id=b.owner_user_id LEFT JOIN employees e ON e.id=u.employee_id LEFT JOIN crm_partners cp ON cp.id=b.partner_id
           WHERE ${own} AND b.status<>'cancelled' AND b.booked_on BETWEEN $1 AND $2 ${pw} ORDER BY b.booked_on DESC, b.id DESC`, [q.all === '1' ? '1900-01-01' : from, to]);
@@ -238,7 +238,7 @@ export class SalesMastersController {
         return { title: 'Booking register', rows: rows.map(money('agreement_value', 'discount', 'charges', 'total_due')), total: f.payments ? rows.reduce((a: number, r: any) => a + (r.pending ?? 0), 0) : undefined }; }
       case 'cancellations': { need('crm.bookings', 'crm.leads.all');
         return { title: 'Cancelled bookings', rows: await this.db.q(`SELECT b.booked_on, pr.name project, x.label unit, b.buyer_name, (b.price-b.discount)::float agreement_value,
-          COALESCE((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id),0)::float received, b.remarks, b.note
+          COALESCE((SELECT sum(r.amount) FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL),0)::float received, b.remarks, b.note
           FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id WHERE b.status='cancelled' ${pw} ORDER BY b.booked_on DESC`).then(r => r.map(money('agreement_value'))) }; }
       // ---------- Post-sales
       case 'outstanding': { need('crm.receipts', 'crm.leads.all'); if (!f.payments) throw new ForbiddenException('You cannot see payment details');
@@ -247,7 +247,7 @@ export class SalesMastersController {
           GREATEST(COALESCE(sc.due_now,0) - COALESCE(rc.paid,0), 0)::float overdue_now, sc.next_due, b.pay_followup_at next_followup, b.loan_status
           FROM crm_bookings b JOIN crm_units x ON x.id=b.unit_id JOIN projects pr ON pr.id=x.project_id
           LEFT JOIN LATERAL (SELECT sum(s.amount) total, sum(s.amount) FILTER (WHERE s.due_date <= $1::date) due_now, min(s.due_date) FILTER (WHERE s.due_date > $1::date) next_due FROM crm_booking_schedule s WHERE s.booking_id=b.id) sc ON TRUE
-          LEFT JOIN LATERAL (SELECT sum(r.amount) paid FROM crm_receipts r WHERE r.booking_id=b.id) rc ON TRUE
+          LEFT JOIN LATERAL (SELECT sum(r.amount) paid FROM crm_receipts r WHERE r.booking_id=b.id AND r.verified_at IS NOT NULL) rc ON TRUE
           WHERE b.status='active' ${pw} ORDER BY pr.name, x.label`, [today]);
         for (const r of rows as any[]) r.pending = Math.round((r.total_due - r.received) * 100) / 100;
         const out = (rows as any[]).filter(r => r.pending > 0.5).map(({ next_due, next_followup, loan_status, ...r }) => ({ ...r, pending: r.pending, next_due, next_followup, loan_status }));

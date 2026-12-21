@@ -1,5 +1,14 @@
 {
 "en_hi": {
+"Booking form format": "बुकिंग फॉर्म का फ़ॉर्मेट",
+"Sales – booking": "सेल्स – बुकिंग",
+"Project masters": "प्रोजेक्ट मास्टर",
+"Pricing & approvals": "कीमत और मंज़ूरी",
+"Marketing & lead sources": "मार्केटिंग और लीड स्रोत",
+"Associates & targets": "एसोसिएट और टारगेट",
+"Payments & collections": "पेमेंट और वसूली",
+"Possession & documents": "पज़ेशन और दस्तावेज़",
+"Master": "मास्टर",
 "Sales – inventory & booking": "सेल्स – इन्वेंटरी और बुकिंग",
 "Inventory bulk update": "इन्वेंटरी बल्क अपडेट",
 "Booking bulk update (Excel)": "बुकिंग बल्क अपडेट (एक्सेल)",

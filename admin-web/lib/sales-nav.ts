@@ -1,3 +1,4 @@
+// Real estate flow: Projects (master + inventory, in Shell) → Pre-sales → Sales (booking) → Post-sales (collection to possession).
 // Sales CRM in three departments, like a real estate sales office: Pre-sales (leads, calls, visits), Sales (inventory,
 // bookings, customers) and Post-sales (collections, dues, loans). The sidebar shows each department as its own group with
 // these pages; every Sales page also shows the same department bar on top (on small screens).
@@ -17,32 +18,29 @@ export const SALES_MODULES: SalesModule[] = [
     { href: '/crm/partners/', label: 'Associates & brokers', perm: ['crm.leads.all'], icon: I.Handshake },
     { href: '/crm/associates/', label: 'Associate tree', perm: ['crm.leads.all', 'crm.bookings'], icon: I.Network },
     { href: '/crm/targets/', label: 'Targets & incentives', perm: ['sales.targets', ...LEADS], icon: I.Target },
+    { href: '/crm/sources/', label: 'Lead sources', perm: ['crm.leads.all', 'settings.manage'], icon: I.Radio },
+    { href: '/crm/whatsapp/', label: 'WhatsApp kit', perm: ['crm.inventory.manage', 'settings.manage', 'crm.leads.all'], icon: I.MessageCircle },
     { href: '/crm/reports-presales/', label: 'Pre-sales reports', perm: [...LEADS], icon: I.BarChart3 }] },
-  { key: 'sales', label: 'Sales – inventory & booking', icon: I.Building2, links: [
-    { href: '/projects-hub/stacking/', label: 'Stacking plan', perm: ['crm.inventory', 'crm.leads.own', 'crm.leads.all'], icon: I.LayoutGrid },
-    { href: '/crm/overview/', label: 'Inventory overview', perm: ['crm.inventory', 'crm.bookings'], icon: I.LayoutDashboard },
-    { href: '/crm/inventory/', label: 'Inventory (units)', perm: ['crm.inventory', 'crm.leads.own'], icon: I.Building },
-    { href: '/crm/units/', label: 'Inventory bulk update', perm: ['crm.inventory', 'crm.inventory.manage'], icon: I.Table2 },
+  { key: 'sales', label: 'Sales – booking', icon: I.BadgeCheck, links: [
     { href: '/crm/bookings/', label: 'Bookings', perm: ['crm.bookings', 'crm.receipts'], icon: I.BadgeCheck },
     { href: '/crm/bookings-bulk/', label: 'Booking bulk update (Excel)', perm: ['crm.bookings', 'crm.receipts'], icon: I.FileSpreadsheet },
     { href: '/crm/clients/', label: 'Customers', perm: ['crm.bookings', 'crm.receipts', 'crm.leads.all'], icon: I.Users },
+    { href: '/crm/reports-sales/', label: 'Sales reports', perm: [...LEADS, 'crm.bookings', 'crm.receipts', 'crm.inventory'], icon: I.BarChart3 },
     { href: '/crm/shares/', label: 'WhatsApp share report', perm: ['crm.leads.all'], icon: I.Share2 },
-    { href: '/crm/reports-sales/', label: 'Sales reports', perm: [...LEADS, 'crm.bookings', 'crm.receipts', 'crm.inventory'], icon: I.BarChart3 }] },
+    { href: '/crm/reports/', label: 'All sales reports', perm: [...LEADS, 'crm.bookings', 'crm.receipts', 'crm.inventory'], icon: I.FileBarChart }] },
   { key: 'postsales', label: 'Post-sales', icon: I.HandCoins, links: [
     { href: '/crm/cheques/', label: 'Payments & cheques', perm: ['crm.receipts', 'crm.bookings'], icon: I.Landmark },
-    { href: '/crm/client/', label: 'Client page', perm: ['crm.bookings', 'crm.receipts', 'crm.leads.all'], icon: I.Contact },
     { href: '/crm/collections/', label: 'Collections', perm: ['crm.bookings', 'crm.receipts'], icon: I.IndianRupee },
     { href: '/crm/dues/', label: 'Dues & demands', perm: ['crm.receipts', 'crm.leads.all'], icon: I.CalendarClock },
     { href: '/crm/reports/?r=collection', label: 'Collection list', perm: ['crm.receipts', 'crm.leads.all'], icon: I.ListChecks },
+    { href: '/crm/client/', label: 'Client page', perm: ['crm.bookings', 'crm.receipts', 'crm.leads.all'], icon: I.Contact },
     { href: '/crm/requests/', label: 'Buyer requests', perm: ['crm.bookings', 'crm.receipts', 'crm.leads.all'], icon: I.MessageSquare },
-    { href: '/loan/', label: 'Home loans', perm: ['loan.manage', 'loan.work', 'loan.view'], icon: I.Landmark },
+    { href: '/loan/', label: 'Loan dashboard', perm: ['loan.manage', 'loan.work', 'loan.view'], icon: I.Landmark },
+    { href: '/loan/files/', label: 'Loan files (unit-wise)', perm: ['loan.manage', 'loan.work', 'loan.view'], icon: I.FolderKanban },
+    { href: '/loan/reports/', label: 'Agent daily reports', perm: ['loan.manage', 'loan.work', 'loan.view'], icon: I.ClipboardList },
+    { href: '/loan/agents/', label: 'Loan agents & commission', perm: ['loan.manage', 'loan.view'], icon: I.UserCog },
+    { href: '/projects-hub/unit-data/', label: 'Sale deed & handover', perm: ['crm.inventory', 'crm.inventory.manage', 'crm.bookings'], icon: I.KeyRound },
     { href: '/crm/reports-postsales/', label: 'Post-sales reports', perm: ['crm.receipts', 'crm.bookings', 'crm.leads.all', 'loan.view'], icon: I.BarChart3 }] },
-  { key: 'setup', label: 'Sales setup', icon: I.Settings2, links: [
-    { href: '/crm/masters/', label: 'Masters', perm: ['crm.leads.all', 'crm.inventory.manage', 'settings.manage'], icon: I.Database },
-    { href: '/crm/sources/', label: 'Lead sources', perm: ['crm.leads.all', 'settings.manage'], icon: I.Radio },
-    { href: '/crm/whatsapp/', label: 'WhatsApp kit', perm: ['crm.inventory.manage', 'settings.manage', 'crm.leads.all'], icon: I.MessageCircle },
-    { href: '/settings/?tab=bookingform', label: 'Booking form', perm: ['settings.manage'], icon: I.FileCog },
-    { href: '/crm/reports/', label: 'All sales reports', perm: [...LEADS, 'crm.bookings', 'crm.receipts', 'crm.inventory'], icon: I.FileBarChart }] },
 ];
 const clean = (h: string) => h.split('?')[0];
 /** Which department (and link) the current page belongs to – the longest matching link wins. */
