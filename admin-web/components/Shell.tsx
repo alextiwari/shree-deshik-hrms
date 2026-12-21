@@ -37,7 +37,7 @@ const NAV: [string, Item[]][] = [
     { href: '/reception/', label: 'Reception', icon: I.ConciergeBell, perm: ['visitors.manage', 'meetings.host'] },
     { href: '/festivals/', label: 'Festival calendar', icon: I.PartyPopper },
   ]],
-  ['Project Management', [
+  ['Project management', [
     { href: '/projects-hub/', label: 'All projects', icon: I.Building2, perm: ['crm.inventory', 'crm.leads.all', 'org.manage', 'construction.view', 'crm.bookings'] },
     { href: '/projects-hub/?new=1', label: 'Create project', icon: I.CirclePlus, perm: ['crm.inventory.manage', 'org.manage'] },
     { href: '/projects-hub/templates/', label: 'Project templates', icon: I.LayoutTemplate, perm: ['crm.inventory', 'crm.leads.all', 'org.manage', 'construction.view', 'crm.bookings'] },
@@ -51,35 +51,35 @@ const NAV: [string, Item[]][] = [
   ['Sales & Booking', salesItems(['/crm/quotations/','/crm/targets/','/crm/bookings/','/crm/reports/','/crm/shares/'])],
   ['Channel Partner Management', salesItems(['/crm/partners/','/crm/associates/'])],
   ['Booking & Documentation', salesItems(['/crm/letter-formats/','/settings/?tab=bookingform'])],
-  ['Accounts & Finance', [
+  ['Accounts & finance', [
     { href: '/expenses/', label: 'Expense claims', icon: I.Receipt, perm: ['expenses.read_all'] },
     { href: '/reimbursements/', label: 'Reimbursements', icon: I.Wallet, perm: ['payments.record', 'ledger.read'] },
     { href: '/ledger/', label: 'Financial ledgers', icon: I.BookOpen, perm: ['ledger.read'] },
     { href: '/accounts/', label: 'Accounts & books (double entry)', icon: I.Scale, perm: ['accounts.read'] },
     ...salesItems(['/crm/cheques/','/crm/collections/','/crm/dues/','/crm/reports/?r=collection']),
   ]],
-  ['Loan & Legal Management', [
+  ['Loan & legal management', [
     { href: '/loan/', label: 'Loan dashboard', icon: I.Landmark, perm: ['loan.manage', 'loan.work', 'loan.view'] },
     { href: '/loan/files/', label: 'Loan files (unit-wise)', icon: I.FolderKanban, perm: ['loan.manage', 'loan.work', 'loan.view'] },
     { href: '/loan/reports/', label: 'Agent daily reports', icon: I.ClipboardList, perm: ['loan.manage', 'loan.work', 'loan.view'] },
     { href: '/loan/agents/', label: 'Loan agents & commission', icon: I.UserCog, perm: ['loan.manage', 'loan.view'] },
   ]],
-  ['Construction Management', [
+  ['Construction management', [
     { href: '/construction/', label: 'Construction & cost control', icon: I.HardHat, perm: ['construction.view', 'construction.manage'] },
     { href: '/sites/', label: 'Sites & geofences', icon: I.MapPin, perm: ['org.manage', 'employees.read'] },
     { href: '/documents/', label: 'Document centre', icon: I.FileStack, perm: ['construction.view', 'org.manage', 'hr.lifecycle'] },
     { href: '/expiring/', label: 'Ending soon (papers)', icon: I.AlarmClock, perm: ['hr.lifecycle', 'org.manage', 'assets.manage'] },
   ]],
-  ['Procurement & Store', [
+  ['Procurement & store', [
     { href: '/materials/', label: 'Material stock', icon: I.Boxes, perm: ['materials.read'] },
     { href: '/operations/', label: 'Purchase & site ops', icon: I.Truck, perm: ['materials.read', 'purchase.manage', 'tasks.manage'] },
     { href: '/assets/', label: 'Asset inventory', icon: I.Laptop, perm: ['assets.manage'] },
   ]],
-  ['Post-Sales & Customer Portal', [
+  ['Post-sales & customer portal', [
     ...salesItems(['/crm/clients/','/crm/client/','/crm/requests/']),
     { href: '/portal/', label: 'My portal', icon: I.Home, roles: ['channel_partner', 'customer'] },
   ]],
-  ['HR & Administration', [
+  ['HR & administration', [
     { href: '/employees/', label: 'Employees', icon: I.Users, perm: ['employees.read'] },
     { href: '/insurance/', label: 'Health insurance', icon: I.HeartPulse, perm: ['employees.read'] },
     { href: '/birthdays/', label: 'Birthdays', icon: I.Cake, perm: ['employees.read'] },
@@ -109,7 +109,7 @@ const NAV: [string, Item[]][] = [
   ['Reports & Analytics', [
     { href: '/reports/', label: 'Reports & analytics', icon: I.BarChart3, perm: ['reports.read'] },
   ]],
-  ['System Control Center', [
+  ['System control center', [
     ...salesItems(['/crm/masters/','/crm/sources/','/crm/whatsapp/']),
     { href: '/users/', label: 'Users, roles & permissions', icon: I.ShieldCheck, perm: ['roles.manage', 'audit.read'] },
     { href: '/permission-center/', label: 'Permission center', icon: I.KeyRound, perm: ['roles.manage', 'audit.read'] },
@@ -126,7 +126,7 @@ const NAV: [string, Item[]][] = [
 
 const ALL_HREFS = NAV.flatMap(([, items]) => items.map(i => i.href.split('?')[0]));
 /** One calm icon per menu group (orange), plain line icons for the pages – a professional, consistent look. */
-const GROUP_ICON: Record<string, any> = { Workspace: I.Gauge, 'Project Management': I.Building2, 'Inventory Management': I.LayoutGrid, 'Marketing Management': I.Megaphone, 'CRM & Pre-Sales': I.UserSearch, 'Sales & Booking': I.BadgeCheck, 'Channel Partner Management': I.Handshake, 'Booking & Documentation': I.FileText, 'Accounts & Finance': I.Calculator, 'Loan & Legal Management': I.Landmark, 'Construction Management': I.HardHat, 'Procurement & Store': I.Boxes, 'Post-Sales & Customer Portal': I.HandCoins, 'HR & Administration': I.Users, 'Reports & Analytics': I.BarChart3, 'System Control Center': I.Settings };
+const GROUP_ICON: Record<string, any> = { Workspace: I.Gauge, 'Project management': I.Building2, 'Inventory Management': I.LayoutGrid, 'Marketing Management': I.Megaphone, 'CRM & Pre-Sales': I.UserSearch, 'Sales & Booking': I.BadgeCheck, 'Channel Partner Management': I.Handshake, 'Booking & Documentation': I.FileText, 'Accounts & finance': I.Calculator, 'Loan & legal management': I.Landmark, 'Construction management': I.HardHat, 'Procurement & store': I.Boxes, 'Post-sales & customer portal': I.HandCoins, 'HR & administration': I.Users, 'Reports & Analytics': I.BarChart3, 'System control center': I.Settings };
 /** "super_admin" → "Super admin" (first letter capital, the rest small). */
 const nice = (s: string) => { const t = String(s ?? '').replace(/_/g, ' ').trim(); return t ? t[0].toUpperCase() + t.slice(1) : t; };
 
