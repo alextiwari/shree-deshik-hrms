@@ -123,7 +123,9 @@ class _VastuState extends State<VastuPage> with SingleTickerProviderStateMixin, 
     for (final h in home) { final v = r!.verdict(h['id'], h['d'], h['c']); t.write('\n${const {'g': '✅', 'o': '🟡', 'b': '❌'}[v]} ${r!.room(h['id'])['name']}: ${_where(h)}, ${_label[v]}'); if (v == 'b') { final b = r!.best(h['id'], h['d']).first; t.write('\n   सही जगह: ${b.$2} (${b.$3})'); } }
     launchUrl(Uri.parse('https://wa.me/?text=${Uri.encodeComponent(t.toString())}'), mode: LaunchMode.externalApplication);
   }
-  void _pick(String x) { setState(() => id = x); WidgetsBinding.instance.addPostFrameCallback((_) { final k = chipKeys[x]?.currentContext; if (k != null) Scrollable.ensureVisible(k, alignment: .5, duration: const Duration(milliseconds: 250)); }); }
+  void _pick(String x) { setState(() => id = x); WidgetsBinding.instance.addPostFrameCallback((_) { final k = chipKeys[x]?.currentContext; if (k == null) return;
+    Scrollable.of(k).position.ensureVisible(k.findRenderObject()!, alignment: .5, duration: const Duration(milliseconds: 250)); });   // only the row of rooms moves, never the page
+   }
 
   // ---------------- UI
   @override Widget build(BuildContext c) {
@@ -144,7 +146,7 @@ class _VastuState extends State<VastuPage> with SingleTickerProviderStateMixin, 
       Row(children: [_ghost('− 1°', () => _manual(head.value.roundToDouble() - 1)), const SizedBox(width: 6), Expanded(child: _ghost('घर का बीच', () { stop(quiet: true); setState(() => centre = !centre); }, on: centre)), const SizedBox(width: 6),
         Expanded(flex: 2, child: _ghost('सही दिशा दिखाओ', () { final b = x.best(id, head.value); final now = !centre && x.verdict(id, head.value, false) == 'g'; _manual((now && b.length > 1 ? b[1] : b.first).$1); })), const SizedBox(width: 6), _ghost('+ 1°', () => _manual(head.value.roundToDouble() + 1))]),
       const SizedBox(height: 12),
-      SizedBox(height: 44, child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [for (final m in x.rooms) Padding(key: chipKeys.putIfAbsent('${m['id']}', GlobalKey.new), padding: const EdgeInsets.only(right: 8), child: Material(color: m['id'] == id ? Colors.white : const Color(0x24FFFFFF), borderRadius: BorderRadius.circular(22),
+      SizedBox(height: 44, child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final m in x.rooms) Padding(key: chipKeys.putIfAbsent('${m['id']}', GlobalKey.new), padding: const EdgeInsets.only(right: 8), child: Material(color: m['id'] == id ? Colors.white : const Color(0x24FFFFFF), borderRadius: BorderRadius.circular(22),
         child: InkWell(borderRadius: BorderRadius.circular(22), onTap: () => _pick(m['id']), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Row(children: [Icon(_icons[m['id']], size: 20, color: m['id'] == id ? Brand.navy : Colors.white), const SizedBox(width: 7), Text('${m['name']}', style: TextStyle(color: m['id'] == id ? Brand.navy : Colors.white, fontWeight: m['id'] == id ? FontWeight.w800 : FontWeight.w500))])))))]))),
     ]))),
     Padding(padding: const EdgeInsets.fromLTRB(16, 18, 16, 28), child: Constrained(child: ValueListenableBuilder<int>(valueListenable: sector, builder: (c, _, __) => _detail(c, x)))),
@@ -153,7 +155,7 @@ class _VastuState extends State<VastuPage> with SingleTickerProviderStateMixin, 
 
   Widget _dial(VastuRules x, double size) {
     double ang(Offset p) => atan2(p.dy - size / 2, p.dx - size / 2) * 180 / pi;
-    final face = RepaintBoundary(child: CustomPaint(size: Size.square(size), painter: _RingPainter(x, id)));
+    final face = RepaintBoundary(child: CustomPaint(size: Size.square(size), painter: _RingPainter(x, id, DefaultTextStyle.of(context).style)));
     Widget dial = SizedBox(width: size, height: size + 14, child: Stack(alignment: Alignment.topCenter, children: [
       Positioned(top: 14, child: ValueListenableBuilder<double>(valueListenable: head, child: face, builder: (_, h, w) => Transform.rotate(angle: -h * pi / 180, child: Opacity(opacity: centre ? .35 : 1, child: w)))),
       Positioned(top: 14, child: SizedBox(width: size, height: size, child: Center(child: Container(width: size * .41, height: size * .41, alignment: Alignment.center, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFFDFCF9)), child: ValueListenableBuilder<double>(valueListenable: head, builder: (_, h, __) => _hub(x, h, size)))))),
@@ -254,14 +256,14 @@ class _Needle extends CustomPainter {
 
 /// The turning face: degree marks, 16 directions, 32 padas coloured for the chosen thing, and the five elements.
 class _RingPainter extends CustomPainter {
-  final VastuRules x; final String id; _RingPainter(this.x, this.id);
+  final VastuRules x; final String id; final TextStyle font; _RingPainter(this.x, this.id, this.font);
   @override bool shouldRepaint(_RingPainter o) => o.id != id;
   @override void paint(Canvas c, Size s) {
     final m = s.width / 2, k = s.width / 392; final o = Offset(m, m); double rad(double a) => (a - 90) * pi / 180;
     Offset pt(double r, double a) => o + Offset(cos(rad(a)), sin(rad(a))) * r * k;
     Paint fill(Color q) => Paint()..color = q; Paint line(Color q, double w) => Paint()..color = q..strokeWidth = w * k;
     void seg(double r1, double r2, double a, double b, Color q) { final sw = (b - a) * pi / 180; c.drawPath(Path()..arcTo(Rect.fromCircle(center: o, radius: r2 * k), rad(a), sw, true)..arcTo(Rect.fromCircle(center: o, radius: r1 * k), rad(b), -sw, false)..close(), fill(q)); }
-    void text(String t, double r, double a, double size, Color q, FontWeight w) { final tp = TextPainter(text: TextSpan(text: t, style: TextStyle(color: q, fontSize: size * k, fontWeight: w, height: 1.1)), textDirection: TextDirection.ltr)..layout(); c.save(); final p = pt(r, a); c.translate(p.dx, p.dy); c.rotate(a * pi / 180); tp.paint(c, Offset(-tp.width / 2, -tp.height / 2)); c.restore(); }
+    void text(String t, double r, double a, double size, Color q, FontWeight w) { final tp = TextPainter(text: TextSpan(text: t, style: font.copyWith(color: q, fontSize: size * k, fontWeight: w, height: 1.1, letterSpacing: 0)), textDirection: TextDirection.ltr)..layout(); c.save(); final p = pt(r, a); c.translate(p.dx, p.dy); c.rotate(a * pi / 180); tp.paint(c, Offset(-tp.width / 2, -tp.height / 2)); c.restore(); }
     const paper = Color(0xFFFDFCF9);
     c.drawCircle(o, 195 * k, fill(Brand.orange)); c.drawCircle(o, 191 * k, fill(Brand.navy)); c.drawCircle(o, 186 * k, fill(paper));
     for (var i = 0; i < 72; i++) { c.drawLine(pt(185, i * 5), pt(i.isEven ? 178 : 181, i * 5), line(Brand.navy, 1)); }
