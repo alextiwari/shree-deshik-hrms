@@ -159,7 +159,7 @@ class _VastuState extends State<VastuPage> with SingleTickerProviderStateMixin, 
     Widget dial = SizedBox(width: size, height: size + 14, child: Stack(alignment: Alignment.topCenter, children: [
       Positioned(top: 14, child: ValueListenableBuilder<double>(valueListenable: head, child: face, builder: (_, h, w) => Transform.rotate(angle: -h * pi / 180, child: Opacity(opacity: centre ? .35 : 1, child: w)))),
       Positioned(top: 14, child: SizedBox(width: size, height: size, child: Center(child: Container(width: size * .41, height: size * .41, alignment: Alignment.center, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFFDFCF9)), child: ValueListenableBuilder<double>(valueListenable: head, builder: (_, h, __) => _hub(x, h, size)))))),
-      CustomPaint(size: Size(30, size * .09 + 14), painter: _Needle()),
+      CustomPaint(size: Size(30, size * .045 + 14), painter: _Needle()),
       if (live && got) Positioned(right: 0, bottom: 0, child: ValueListenableBuilder<Offset>(valueListenable: up, builder: (_, o, __) { final d = min(1.0, o.distance / .5); final p = o.distance == 0 ? Offset.zero : o / o.distance * d * 14; final flat = o.distance < .22;
         return Container(width: 46, height: 46, decoration: BoxDecoration(shape: BoxShape.circle, color: const Color(0xFF0A1530), border: Border.all(color: Colors.white, width: 2)), child: Stack(alignment: Alignment.center, children: [Container(width: 18, height: 18, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white54))), Transform.translate(offset: p, child: Container(width: 13, height: 13, decoration: BoxDecoration(shape: BoxShape.circle, color: flat ? const Color(0xFF4FD287) : const Color(0xFFF5BD4F))))])); })),
     ]));
