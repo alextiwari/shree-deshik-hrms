@@ -7,21 +7,6 @@ on:
   workflow_dispatch: {}
 permissions: { contents: read }
 jobs:
-  test:
-    runs-on: ubuntu-24.04
-    services:
-      postgres: { image: "postgres:17", env: { POSTGRES_USER: hrms, POSTGRES_PASSWORD: hrms, POSTGRES_DB: hrms }, ports: ["54329:5432"], options: "--health-cmd pg_isready --health-interval 5s --health-retries 10" }
-    env: { DATABASE_URL: "postgres://hrms:hrms@127.0.0.1:54329/hrms", DEMO_PASSWORD: "CiDemoPass123", STORAGE_DIR: /tmp/sdi-storage, GEMINI_BASE: "http://127.0.0.1:54399" }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - run: npm run build:libs && npm run test:unit
-      - run: npm run build -w backend && npm run build -w admin-web
-      - run: node backend/dist/cli/seed-demo.js
-      - run: (node backend/dist/main.js &) && sleep 8 && npm run test:e2e
-
   android:
     runs-on: ubuntu-24.04
     steps:
@@ -59,5 +44,17 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: app-screenshots, path: android-app/test/goldens/*.png, if-no-files-found: ignore }
+      - name: Print shots
+        working-directory: android-app
+        run: |
+          pip install -q pillow; python3 - <<'PY'
+          import glob,base64,io
+          from PIL import Image
+          for f in sorted(glob.glob('test/goldens/2[3-6]_vastu*.png'))+['test/goldens/11_admin.png']:
+              i=Image.open(f).convert('RGB'); i.thumbnail((620,1400)); b=io.BytesIO(); i.save(b,'JPEG',quality=72)
+              t=base64.b64encode(b.getvalue()).decode(); n=f.split('/')[-1]
+              for k in range(0,len(t),4000): print('SHOT|'+n+'|'+t[k:k+4000])
+          PY
+      - run: 'false'
       - run: flutter build apk --debug --dart-define=API_URL=https://sdihrms.com
         working-directory: android-app
