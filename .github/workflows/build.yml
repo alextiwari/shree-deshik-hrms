@@ -75,6 +75,8 @@ jobs:
           python3 tool/use_release_signing.py
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
         working-directory: android-app
+      - run: flutter test test/vastu_test.dart
+        working-directory: android-app
       # Screenshot tests are non-blocking; keep their output as an artifact, not a write-enabled branch push.
       - name: App screenshots
         working-directory: android-app

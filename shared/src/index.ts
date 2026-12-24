@@ -24,13 +24,15 @@ export const PERMISSIONS = {
   'crm.field.contact': 'Field: see customer / lead mobile & email (masked otherwise)', 'crm.field.price': 'Field: set booking price & discount',
   'crm.field.payments': 'Field: see payment amounts, receipts & balances', 'crm.field.commission': 'Field: see channel-partner commission',
   'crm.field.loan': 'Field: see & edit loan bank / loan amount on bookings', 'crm.export': 'Sales CRM: Excel exports & downloads',
+  'vastu.compass': 'Vastu Compass in the mobile app',
   'reports.read': 'Reports & exports', 'roles.manage': 'Manage users, roles & permissions', 'settings.manage': 'System settings', 'audit.read': 'Audit logs',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 /** Portal rights belong only to outside logins (channel partners, buyers), never to staff roles. */
 export const PORTAL_PERMS = ['partner.portal', 'customer.portal', 'loan.agent', 'vendor.portal'];
 const all = (Object.keys(PERMISSIONS) as Permission[]).filter(p => !PORTAL_PERMS.includes(p));
-const OWNER_EXCLUDED: string[] = ['crm.inventory.delete', 'employees.write', 'roles.manage', 'settings.manage', 'salary.edit', 'org.manage', 'branding.manage', 'workflows.manage', 'policies.manage', 'audio.manage'];
+/** 'vastu.compass' is switched on person by person by the Admin, so Founder / Director do not get it automatically. */
+const OWNER_EXCLUDED: string[] = ['vastu.compass', 'crm.inventory.delete', 'employees.write', 'roles.manage', 'settings.manage', 'salary.edit', 'org.manage', 'branding.manage', 'workflows.manage', 'policies.manage', 'audio.manage'];
 export const SYSTEM_ROLES: Record<string, { name: string; permissions: string[] }> = {
   super_admin: { name: 'Super Admin', permissions: ['*'] },
   /** Given by the Super Admin: every right (including editing other users' rights) except creating/changing Super Admins. */
@@ -38,7 +40,7 @@ export const SYSTEM_ROLES: Record<string, { name: string; permissions: string[] 
   /** Founder / Director: see everything, approve, give tasks — cannot add employees, change rights, settings or salaries. */
   founder: { name: 'Founder', permissions: all.filter(p => !OWNER_EXCLUDED.includes(p)) },
   director: { name: 'Director', permissions: all.filter(p => !OWNER_EXCLUDED.includes(p)) },
-  hr_manager: { name: 'HR Manager', permissions: all.filter(p => !['roles.manage', 'settings.manage', 'payroll.lock', 'payments.record', 'branding.manage', 'accounts.post', 'accounts.manage', 'sales.targets'].includes(p) && !p.startsWith('crm.')) },
+  hr_manager: { name: 'HR Manager', permissions: all.filter(p => !['vastu.compass', 'roles.manage', 'settings.manage', 'payroll.lock', 'payments.record', 'branding.manage', 'accounts.post', 'accounts.manage', 'sales.targets'].includes(p) && !p.startsWith('crm.')) },
   accountant: { name: 'Accountant', permissions: ['purchase.manage', 'meetings.request', 'employees.read', 'employees.sensitive', 'attendance.read', 'payroll.run', 'expenses.read_all', 'expenses.review', 'payments.record', 'ledger.read', 'reports.read', 'approvals.act', 'tasks.manage', 'materials.read', 'leave.reports', 'crm.inventory', 'crm.bookings', 'crm.receipts', 'accounts.read', 'accounts.post', 'accounts.manage', 'construction.view'] },
   site_manager: { name: 'Site Manager', permissions: ['crm.possession', 'materials.read', 'materials.write', 'employees.read', 'attendance.read', 'attendance.manage', 'gps.view', 'approvals.act', 'tasks.manage', 'assets.manage', 'reports.read', 'expenses.read_all', 'leave.team', 'construction.manage', 'construction.view'] },
   department_head: { name: 'Department Head', permissions: ['employees.read', 'attendance.read', 'approvals.act', 'tasks.manage', 'reports.read', 'gps.view', 'leave.team'] },
@@ -99,6 +101,7 @@ export const PERMISSION_MATRIX: { module: string; group: string; actions: Partia
   { group: 'Construction', module: 'Construction', actions: { view: 'construction.view', edit: 'construction.manage' } },
   { group: 'Construction', module: 'Materials & purchase', actions: { view: 'materials.read', add: 'materials.write', manage: 'materials.manage', approve: 'purchase.manage' } },
   { group: 'Admin', module: 'Tasks', actions: { view: 'tasks.manage', assign: 'tasks.manage' } },
+  { group: 'Admin', module: 'Vastu Compass (mobile app)', actions: { view: 'vastu.compass' } },
   { group: 'Admin', module: 'Reports', actions: { view: 'reports.read', export: 'reports.read' } },
   { group: 'Admin', module: 'Users & permissions', actions: { view: 'audit.read', manage: 'roles.manage' } },
   { group: 'Admin', module: 'Settings', actions: { manage: 'settings.manage' } },

@@ -8,6 +8,7 @@ import '../core/location.dart';
 import '../core/reminders.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
+import 'vastu.dart';
 import 'common.dart';
 import 'tasks.dart';
 import 'sitework.dart';
@@ -282,6 +283,7 @@ class _S extends State<HomeScreen> with WidgetsBindingObserver {
           tile(Icons.description_outlined, L.t('Payslips'), Brand.blue, () => widget.go(3, 'payslips')), tile(Icons.laptop_chromebook, L.t('My assets'), Brand.warn, () => widget.go(4, 'assets')),
           tile(Icons.edit_note, L.t('Work log'), Brand.orange, () => widget.go(4, 'worklog')), tile(Icons.edit_calendar, L.t('Correction'), Brand.ok, () => widget.go(1, 'correction')),
           tile(Icons.task_alt, L.t('Tasks'), Brand.navy2, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksPage()))), tile(Icons.fact_check, L.lang.value == 'en' ? 'My work today' : 'आज का काम', Brand.ok, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyChecklistsPage()))), tile(Icons.health_and_safety, L.lang.value == 'en' ? 'My insurance' : 'मेरा बीमा', Brand.err, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyInsurancePage()))), if (canDo(['construction.manage', 'construction.view'])) tile(Icons.apartment, L.t('Construction'), const Color(0xFF14B8A6), () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConstructionPage()))),
+          if (canDo(['vastu.compass'])) tile(Icons.explore_outlined, L.t('Vastu Compass'), Brand.orange, () => Navigator.push(context, MaterialPageRoute(builder: (_) => VastuPage(canGrant: canDo(['roles.manage']))))),
           if (isSiteRole) tile(Icons.construction, L.t('Site work'), Brand.warn, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SiteWorkPage())))]))),
         if (sum != null) ...[const SizedBox(height: 14), Section('${DateFormat('MMMM').format(DateTime.now())} summary', action: 'View all', onAction: () => widget.go(1)),
           Card(child: Padding(padding: const EdgeInsets.all(12), child: Row(children: [stat('${sum['present'] ?? 0}', 'Present', Brand.ok), const SizedBox(width: 8), stat('${sum['late'] ?? 0}', 'Late', Brand.warn), const SizedBox(width: 8), stat('${sum['on_leave'] ?? 0}', 'Leave', Brand.blue), const SizedBox(width: 8), stat('${sum['absent'] ?? 0}', 'Absent', Brand.err)])))],

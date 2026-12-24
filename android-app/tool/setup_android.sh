@@ -69,6 +69,26 @@ for f in $(find android/app/src/main -name 'MainActivity.kt' -o -name 'MainActiv
   sed -i 's/io.flutter.embedding.android.FlutterActivity/io.flutter.embedding.android.FlutterFragmentActivity/; s/: FlutterActivity()/: FlutterFragmentActivity()/; s/extends FlutterActivity/extends FlutterFragmentActivity/' "$f"
 done
 
+# Vastu Compass: live heading from the phone's own compass sensor (tool/VastuCompass.kt), no extra package
+MA=$(find android/app/src/main -name 'MainActivity.kt' | head -1)
+[ -n "$MA" ] || { echo "MainActivity.kt not found"; exit 1; }
+PKG=$(grep -m1 '^package ' "$MA")
+{ echo "$PKG"; grep -v '^package ' tool/VastuCompass.kt; } > "$(dirname "$MA")/VastuCompass.kt"
+cat > "$MA" <<KT
+$PKG
+
+import io.flutter.embedding.android.FlutterFragmentActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
+
+class MainActivity : FlutterFragmentActivity() {
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "sdi/compass").setStreamHandler(VastuCompass(this))
+    }
+}
+KT
+
 # minSdk 23 required by geolocator / secure storage / local_auth
 sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/; s/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/' android/app/build.gradle* 2>/dev/null || true
 # flutter_local_notifications requires core library desugaring

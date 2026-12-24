@@ -16,6 +16,7 @@ import 'package:sdi_employee/screens/common.dart';
 import 'package:sdi_employee/screens/shell.dart';
 import 'package:sdi_employee/screens/admin.dart';
 import 'package:sdi_employee/screens/crm.dart';
+import 'package:sdi_employee/screens/vastu.dart';
 
 class MaterialsPageHost extends StatelessWidget { const MaterialsPageHost({super.key}); @override Widget build(BuildContext c) => const MaterialsPage(canWrite: true); }
 class PeopleListHost extends StatelessWidget { PeopleListHost({super.key}); @override Widget build(BuildContext c) => const DashboardCardsHost(); }
@@ -75,6 +76,7 @@ http.Client mockServer() {
     {'id': 2, 'name': 'Divine Enclave', 'low_count': 0, 'incoming_transfers': 1, 'items': [{'material_id': 1, 'name': 'Cement (OPC 53)', 'unit': 'bag', 'qty': 120, 'low': false}]}, {'id': 3, 'name': 'Rukmani Heights', 'low_count': 0, 'incoming_transfers': 0, 'items': []}];
   routes['/materials/movements?status=in_transit'] = [{'id': 9, 'kind': 'transfer', 'material': 'Cement (OPC 53)', 'unit': 'bag', 'quantity': '200', 'from_site': 'Ayodhya Villa', 'to_site': 'Divine Enclave', 'vehicle_no': 'GJ15 AB 1234', 'status': 'in_transit', 'movement_date': '$period-${now.day.toString().padLeft(2, '0')}'}];
   routes['/materials/movements'] = [routes['/materials/movements?status=in_transit'][0], {'id': 8, 'kind': 'in', 'material': 'Cement (OPC 53)', 'unit': 'bag', 'quantity': '500', 'site': 'Ayodhya Villa', 'status': 'done', 'movement_date': '$period-01', 'created_by_name': 'Ajay Moriya'}];
+  routes['/vastu/access'] = [for (final (i, n) in [('Anjanilal Tiwari', 'Super Admin'), ('Ajay Moriya', 'Accountant'), ('Krishna', 'Site Manager'), ('Vansh Patel', 'Site Manager')].indexed) {'user_id': i + 1, 'name': n.$1, 'employee_code': 'SDI-000${i + 1}', 'role': n.$2, 'allowed': i.isEven, 'locked': i == 0}];
   routes['/crm/dashboard'] = {'funnel': [{'status': 'new', 'n': 40}, {'status': 'warm', 'n': 30}, {'status': 'ready_to_visit', 'n': 20}, {'status': 'visit_done', 'n': 16}, {'status': 'negotiation', 'n': 9}, {'status': 'booked', 'n': 6}],
     'visits': {'today': 6}, 'leads': {'followups_pending': 18}, 'team': [{'name': 'Ravi Shah', 'open': 24, 'calls': 61, 'visits': 9, 'bookings': 3}], 'sources': [{'source': 'Facebook', 'n': 52, 'booked': 3}],
     'units': [{'id': 1, 'name': 'Ayodhya Villa', 'location': 'Namdha, Vapi', 'crm_type': 'row_house', 'total': 51, 'booked': 38, 'sold': 0, 'available': 13}, {'id': 2, 'name': 'Divine Enclave', 'location': 'Sanjan', 'crm_type': 'mixed', 'total': 120, 'booked': 88, 'sold': 0, 'available': 32}]};
@@ -133,6 +135,19 @@ void main() {
     await shot(t, Builder(builder: (_) => const ApprovalsPage()), '13_approvals');
     await shot(t, Builder(builder: (_) => PeopleListHost()), '14_present_list');
     mePerms = [];
+  });
+  testWidgets('vastu compass', (t) async {
+    t.view.physicalSize = const Size(390, 844) * 3; t.view.devicePixelRatio = 3; addTearDown(t.view.reset);
+    await t.runAsync(VastuRules.load);
+    // the phone's sensor: top of the phone turned to 135 degrees (south-east), lying flat
+    t.binding.defaultBinaryMessenger.setMockStreamHandler(const EventChannel('sdi/compass'), MockStreamHandler.inline(onListen: (_, s) => s.success({'h': 135.0, 'x': 0.0, 'y': 0.0, 'z': 1.0, 'a': 3.0, 's': 3, 'f': 42.0})));
+    Future<void> wait() async { await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 400)); }); await t.pump(); await t.pump(const Duration(milliseconds: 300)); }
+    await shot(t, const VastuPage(canGrant: true), '23_vastu_live', then: () async { await wait(); expect(find.textContaining('135°'), findsWidgets); expect(find.text('यहीं रोकें'), findsOneWidget); await t.tap(find.text('किचन')); await t.pump(); expect(find.text('किचन: सही दिशा'), findsOneWidget); await t.pump(const Duration(milliseconds: 400)); expect(t.getTopLeft(find.byKey(const ValueKey('vastu_live'))).dy, greaterThan(300), reason: 'choosing a room must not scroll the page'); });
+    await shot(t, const VastuPage(canGrant: true), '24_vastu_rooms', br: Brightness.dark, then: () async { await wait(); await t.tap(find.text('कमरे')); await t.pump(); });
+    await shot(t, const VastuPage(canGrant: true), '25_vastu_access', then: () async { await wait(); await t.tap(find.text('किसको दें')); await wait(); });
+    // no sensor in the phone -> clear message, the finger still turns the chakra
+    t.binding.defaultBinaryMessenger.setMockStreamHandler(const EventChannel('sdi/compass'), MockStreamHandler.inline(onListen: (_, s) => s.error(code: 'NO_SENSOR')));
+    await shot(t, const VastuPage(), '26_vastu_no_sensor', then: () async { await wait(); expect(find.textContaining('sensor नहीं मिला'), findsOneWidget); expect(find.text('किसको दें'), findsNothing); await t.timedDragFrom(const Offset(195, 130), const Offset(90, 60), const Duration(milliseconds: 300)); });
   });
   testWidgets('sales app', (t) async {
     t.view.physicalSize = const Size(390, 844) * 3; t.view.devicePixelRatio = 3; addTearDown(t.view.reset);
