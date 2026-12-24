@@ -142,7 +142,7 @@ void main() {
     // the phone's sensor: top of the phone turned to 135 degrees (south-east), lying flat
     t.binding.defaultBinaryMessenger.setMockStreamHandler(const EventChannel('sdi/compass'), MockStreamHandler.inline(onListen: (_, s) => s.success({'h': 135.0, 'x': 0.0, 'y': 0.0, 'z': 1.0, 'a': 3.0, 's': 3, 'f': 42.0})));
     Future<void> wait() async { await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 400)); }); await t.pump(); await t.pump(const Duration(milliseconds: 300)); }
-    await shot(t, const VastuPage(canGrant: true), '23_vastu_live', then: () async { await wait(); expect(find.textContaining('135°'), findsWidgets); expect(find.text('यहीं रोकें'), findsOneWidget); await t.tap(find.text('किचन')); await t.pump(); expect(find.text('किचन: सही दिशा'), findsOneWidget); });
+    await shot(t, const VastuPage(canGrant: true), '23_vastu_live', then: () async { await wait(); expect(find.textContaining('135°'), findsWidgets); expect(find.text('यहीं रोकें'), findsOneWidget); await t.tap(find.text('किचन')); await t.pump(); expect(find.text('किचन: सही दिशा'), findsOneWidget); await t.pump(const Duration(milliseconds: 400)); expect(t.getTopLeft(find.byKey(const ValueKey('vastu_live'))).dy, greaterThan(300), reason: 'choosing a room must not scroll the page'); });
     await shot(t, const VastuPage(canGrant: true), '24_vastu_rooms', br: Brightness.dark, then: () async { await wait(); await t.tap(find.text('कमरे')); await t.pump(); });
     await shot(t, const VastuPage(canGrant: true), '25_vastu_access', then: () async { await wait(); await t.tap(find.text('किसको दें')); await wait(); });
     // no sensor in the phone -> clear message, the finger still turns the chakra
