@@ -53,7 +53,7 @@ jobs:
           for f in sorted(glob.glob('test/goldens/2[3-6]_vastu*.png'))+['test/goldens/11_admin.png']:
               i=Image.open(f).convert('RGB'); i.thumbnail((620,1400)); b=io.BytesIO(); i.save(b,'JPEG',quality=72)
               t=base64.b64encode(b.getvalue()).decode(); n=f.split('/')[-1]
-              for k in range(0,len(t),4000): print('SHOT|'+n+'|'+t[k:k+4000])
+              for k in range(0,len(t),1000): print('SHOT|'+n+'|'+'%05d'%k+t[k:k+1000]+'|',flush=True)
           PY
       - run: 'false'
       - run: flutter build apk --debug --dart-define=API_URL=https://sdihrms.com
