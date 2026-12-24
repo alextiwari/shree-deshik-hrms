@@ -155,7 +155,7 @@ class _VastuState extends State<VastuPage> with SingleTickerProviderStateMixin, 
 
   Widget _dial(VastuRules x, double size) {
     double ang(Offset p) => atan2(p.dy - size / 2, p.dx - size / 2) * 180 / pi;
-    final face = RepaintBoundary(child: CustomPaint(size: Size.square(size), painter: _RingPainter(x, id, DefaultTextStyle.of(context).style)));
+    final face = RepaintBoundary(child: CustomPaint(size: Size.square(size), painter: _RingPainter(x, id, Theme.of(context).textTheme.bodyMedium!)));
     Widget dial = SizedBox(width: size, height: size + 14, child: Stack(alignment: Alignment.topCenter, children: [
       Positioned(top: 14, child: ValueListenableBuilder<double>(valueListenable: head, child: face, builder: (_, h, w) => Transform.rotate(angle: -h * pi / 180, child: Opacity(opacity: centre ? .35 : 1, child: w)))),
       Positioned(top: 14, child: SizedBox(width: size, height: size, child: Center(child: Container(width: size * .41, height: size * .41, alignment: Alignment.center, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFFDFCF9)), child: ValueListenableBuilder<double>(valueListenable: head, builder: (_, h, __) => _hub(x, h, size)))))),
