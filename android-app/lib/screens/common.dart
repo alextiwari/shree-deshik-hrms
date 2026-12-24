@@ -23,6 +23,8 @@ class RolePreview {
   static final active = ValueNotifier<String?>(null);
   static List<String> perms = [], _real = [];
   static void start(String role, List<String> p) { if (active.value == null) _real = List.of(myPerms); perms = p; myPerms = List.of(p); active.value = role; }
+  /// Fresh rights from the server; while previewing a role only the stored own rights change.
+  static void refresh(List<String> p) { if (active.value == null) { myPerms = p; } else { _real = p; } }
   static void stop() { if (active.value == null) return; myPerms = List.of(_real); active.value = null; }
 }
 String hhmm(dynamic d) => d == null ? '—' : DateFormat('hh:mm a').format(DateTime.parse(d.toString()).toLocal());

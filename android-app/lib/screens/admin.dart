@@ -13,6 +13,7 @@ import 'common.dart';
 import 'tasks.dart';
 import 'owner.dart';
 import 'sitework.dart';
+import 'vastu.dart';
 import '../core/lang.dart';
 
 /// (66) Admin section in the mobile app – shown to Super Admin, Admin/Manager, Founder, Director, Accountant, Supervisors.
@@ -37,6 +38,7 @@ class _S extends State<AdminScreen> {
       if (can('crm.campaigns') || can('crm.leads.all')) (Icons.campaign_outlined, L.t('Marketing campaigns'), Brand.orange, const CampaignsPage(), '/crm/campaigns/'),
       if (can('employees.read')) (Icons.cake_outlined, L.t('Birthdays'), const Color(0xFFD9467A), const BirthdaysPage(), '/birthdays/'),
       if (can('employees.read')) (Icons.badge_outlined, L.t('Employees'), Brand.navy2, EmployeesPage(canAdd: can('employees.write'), canRights: can('roles.manage')), '/employees/'),
+      if (can('vastu.compass')) (Icons.explore_outlined, L.t('Vastu Compass'), Brand.orange, VastuPage(canGrant: can('roles.manage')), ''),
       if (can('roles.manage')) (Icons.visibility_outlined, L.t('View as a role'), Brand.navy3, const RolePreviewPage(), ''),
     ];
     final tiles = [for (final t in all) if (t.$5.isEmpty || !myHidden.contains(t.$5)) (t.$1, t.$2, t.$3, t.$4)];

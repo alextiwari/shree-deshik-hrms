@@ -1331,6 +1331,7 @@ class L {
     'Live locations': {'hi': 'लाइव लोकेशन', 'en': 'Live locations', 'gu': 'લાઇવ લોકેશન'},
     'Employees': {'hi': 'कर्मचारी', 'en': 'Employees', 'gu': 'કર્મચારીઓ'},
     'Today’s team': {'hi': 'आज की टीम', 'en': 'Today’s team', 'gu': 'આજની ટીમ'},
+    'Vastu Compass': {'hi': 'वास्तु कंपास', 'en': 'Vastu Compass', 'gu': 'વાસ્તુ કંપાસ'},
     'Ask Shree': {'hi': 'श्री से पूछें', 'en': 'Ask Shree', 'gu': 'શ્રી ને પૂછો'},
   };
 }

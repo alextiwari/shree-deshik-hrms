@@ -30,10 +30,17 @@ class ShellState extends State<Shell> with WidgetsBindingObserver {
   bool get showCrm => perms.contains('*') || ['crm.leads.own', 'crm.leads.all', 'crm.telecall', 'crm.bookings', 'crm.receipts', 'crm.inventory'].any(perms.contains);
   Timer? _urgent; void _lang() { if (mounted) setState(() {}); }
   void _preview() { if (mounted) setState(() { i = 0; }); }
-  @override void dispose() { _urgent?.cancel(); L.lang.removeListener(_lang); RolePreview.active.removeListener(_preview); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
+  @override void dispose() { _urgent?.cancel(); _rights?.cancel(); L.lang.removeListener(_lang); RolePreview.active.removeListener(_preview); WidgetsBinding.instance.removeObserver(this); super.dispose(); }
   @override void didChangeAppLifecycleState(AppLifecycleState st) { if (st == AppLifecycleState.paused) { AppLock.paused(); HelloShree.background(true); } if (st == AppLifecycleState.resumed) HelloShree.background(false);
-    if (st == AppLifecycleState.resumed && mounted) { AppLock.resumed(context); Updater.check(context); Urgent.check(context); Celebration.check(context); LeaveNews.check(context); } }
-  @override void initState() { super.initState(); L.lang.addListener(_lang); RolePreview.active.addListener(_preview); WidgetsBinding.instance.addObserver(this); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) Future.delayed(const Duration(seconds: 2), () { if (mounted) { Updater.check(context); Urgent.check(context); LeaveNews.check(context); Celebration.check(context); } }); }); _urgent = Timer.periodic(const Duration(minutes: 1), (_) { if (mounted) { Urgent.check(context); LeaveNews.check(context); } });
+    if (st == AppLifecycleState.resumed && mounted) { AppLock.resumed(context); Updater.check(context); Urgent.check(context); Celebration.check(context); LeaveNews.check(context); _refreshRights(); } }
+  /// A right the Admin just gave or removed shows up without logging out (on opening the app, and every 5 minutes).
+  Timer? _rights;
+  Future<void> _refreshRights() async {
+    try { final m = await Api.I.get('/auth/me'); if (!mounted || !meReady) return; final p = List<String>.from((m['permissions'] ?? []).map((x) => '$x')); final h = List<String>.from((m['menu_hidden'] ?? []).map((x) => '$x'));
+      final old = realPerms.map((x) => '$x').toSet();
+      if (old.length != p.length || !old.containsAll(p) || h.join() != myHidden.join()) setState(() { realPerms = p; RolePreview.refresh(List.of(p)); myHidden = h; }); } catch (_) {}
+  }
+  @override void initState() { super.initState(); _rights = Timer.periodic(const Duration(minutes: 5), (_) => _refreshRights()); L.lang.addListener(_lang); RolePreview.active.addListener(_preview); WidgetsBinding.instance.addObserver(this); WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) Future.delayed(const Duration(seconds: 2), () { if (mounted) { Updater.check(context); Urgent.check(context); LeaveNews.check(context); Celebration.check(context); } }); }); _urgent = Timer.periodic(const Duration(minutes: 1), (_) { if (mounted) { Urgent.check(context); LeaveNews.check(context); } });
     Api.I.get('/auth/me').then((m) { if (mounted) setState(() { realPerms = List.from(m['permissions'] ?? []); myPerms = List<String>.from(realPerms.map((x) => '$x')); role = '${m['role'] ?? ''}'; myRoles = ['${m['role'] ?? ''}', ...List.from(m['extra_roles'] ?? []).map((x) => '$x')]; myHidden = List<String>.from((m['menu_hidden'] ?? []).map((x) => '$x')); meReady = true; }); }).catchError((_) { if (mounted) setState(() => meReady = true); }); }
   void go(int tab, [String? s]) => setState(() { i = tab; sub = s; });
   @override Widget build(BuildContext c) {

@@ -47,6 +47,8 @@ jobs:
         working-directory: android-app
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
         working-directory: android-app
+      - run: flutter test test/vastu_test.dart
+        working-directory: android-app
       # Screens rendered with sample data – kept as an artifact to review the design (no signing key, nothing published).
       - name: App screenshots
         working-directory: android-app
