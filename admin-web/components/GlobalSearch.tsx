@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import * as I from 'lucide-react';
+import { useApp } from '@/lib/ctx';
 import { get } from '@/lib/api';
 import { BookingModal, LeadModal } from '@/components/Crm';
 
@@ -12,10 +13,10 @@ export function GlobalSearch() {
   const [lead, setLead] = useState<number | null>(null); const [bk, setBk] = useState<number | null>(null); const ref = useRef<HTMLInputElement>(null);
   useEffect(() => { const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); ref.current?.focus(); setOpen(true); } }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
   useEffect(() => { if (q.trim().length < 2) { setR(null); return; } const t = setTimeout(() => get(`/search?q=${encodeURIComponent(q.trim())}`).then(x => { setR(x); setSel(0); }).catch(() => setR({ groups: [] })), 220); return () => clearTimeout(t); }, [q]);
-  const items: any[] = (r?.groups ?? []).flatMap((g: any) => g.items.map((i: any) => ({ ...i, group: g.label })));
+  const { can } = useApp(); const items: any[] = (r?.groups ?? []).flatMap((g: any) => g.items.map((i: any) => ({ ...i, group: g.label })));
   const go = (i: any) => { setOpen(false);
     if (i.kind === 'lead') setLead(i.id); else if (i.kind === 'booking') setBk(i.id);
-    else if (i.kind === 'project' || i.kind === 'unit') router.push(`/crm/inventory/?project=${i.project_id ?? i.id}`);
+    else if (i.kind === 'project' || i.kind === 'unit') { const id = i.project_id ?? i.id; router.push(can('crm.inventory', 'crm.leads.all', 'org.manage', 'construction.view', 'crm.bookings') ? `/projects-hub/view/?id=${id}${i.kind === 'unit' ? '&tab=live' : ''}` : `/crm/inventory/?project=${id}`); }
     else if (i.kind === 'employee') router.push(`/employees/?q=${encodeURIComponent(i.title)}`); };
   return <div className="search gsearch" style={{ position: 'relative' }}>
     <I.Search size={15} />

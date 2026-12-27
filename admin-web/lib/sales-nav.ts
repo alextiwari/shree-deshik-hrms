@@ -1,6 +1,6 @@
 // Sales CRM in three departments, like a real estate sales office: Pre-sales (leads, calls, visits), Sales (inventory,
 // bookings, customers) and Post-sales (collections, dues, loans). The sidebar shows each department as its own group with
-// these pages; every Sales page also shows the same department bar on top (on small screens).
+// these pages.
 import * as I from 'lucide-react';
 export type SalesLink = { href: string; label: string; perm: string[]; icon: any };
 export type SalesModule = { key: string; label: string; icon: any; links: SalesLink[] };
@@ -17,8 +17,7 @@ export const SALES_MODULES: SalesModule[] = [
     { href: '/crm/partners/', label: 'Associates & brokers', perm: ['crm.leads.all'], icon: I.Handshake },
     { href: '/crm/associates/', label: 'Associate tree', perm: ['crm.leads.all', 'crm.bookings'], icon: I.Network },
     { href: '/crm/targets/', label: 'Targets & incentives', perm: ['sales.targets', ...LEADS], icon: I.Target }] },
-  // Projects, inventory, 3D, charges and price approvals live in the "Projects" menu group (one place per project);
-  // every Sales / Post-sales page shows that project's inventory on top (components/ProjectInventory.tsx).
+  // Inventory, 3D, charges and price lists are inside each project (Projects → project → Inventory), not in this menu.
   { key: 'sales', label: 'Sales', icon: I.Building2, links: [
     { href: '/crm/bookings/', label: 'Bookings', perm: ['crm.bookings', 'crm.receipts'], icon: I.BadgeCheck },
     { href: '/crm/clients/', label: 'Customers', perm: ['crm.bookings', 'crm.receipts', 'crm.leads.all'], icon: I.Users },

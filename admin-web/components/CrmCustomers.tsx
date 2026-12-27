@@ -1,7 +1,7 @@
 'use client';
 /** Issue #41 — bookings dashboard, customer edit (one / bulk), possession checklist, PDF maker with approval, digital handover, buyer side. */
 import { BulkDeals } from './BulkTools';
-import { useEffect, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { CallBtns, Pbar } from '@/components/CallBtns';
 import * as I from 'lucide-react';
 import { Badge, ErrorBox, Modal, PageHead, Stat, Tabs, useLoad, useToast } from '@/components/ui';
@@ -173,33 +173,37 @@ function DocApprovals({ onOpen }: { onOpen: (id: number) => void }) {
 }
 
 /** /crm/bookings — the upgraded Bookings & buyers page. */
-export function BookingsHub({ BookingModal, BookingImport }: { BookingModal: any; BookingImport: any }) {
-  const { can } = useApp(); const [pid, setPid] = useState(() => typeof window === 'undefined' ? '' : (new URLSearchParams(location.search).get('project') ?? '').replace(/\D/g, '')); const [oid, setOid] = useState(''); const [tab, setTab] = useState('bookings'); const [id, setId] = useState<number | null>(null);
-  const D = useLoad<any>(`/crm/bookings-dashboard?${new URLSearchParams({ ...(pid ? { project_id: pid } : {}), ...(oid ? { owner_user_id: oid } : {}) })}`, [pid, oid]);
+/** `picker` / `detail` / `projectId` come from the Bookings page (components/BookingDesk.tsx): the picker chooses the project, a chosen unit replaces the list. */
+export function BookingsHub({ BookingModal, BookingImport, projectId, picker, detail, version, unitLabels, closed = [], onNew, onOpen }: { BookingModal: any; BookingImport: any; projectId: string; picker?: ReactNode; detail?: ReactNode; version?: number; unitLabels?: Set<string>; closed?: any[]; onNew?: () => void; onOpen?: (id: number) => void }) {
+  const { can } = useApp(); const pid = projectId; const [oid, setOid] = useState(''); const [tab, setTab] = useState('bookings'); const [id, setId] = useState<number | null>(null);
+  const D = useLoad<any>(`/crm/bookings-dashboard?${new URLSearchParams({ ...(pid ? { project_id: pid } : {}), ...(oid ? { owner_user_id: oid } : {}) })}`, [pid, oid, version]);
+  useEffect(() => { setSel(new Set()); setTab('bookings'); }, [pid]);
   const [sel, setSel] = useState<Set<number>>(new Set()); const [bulk, setBulk] = useState(false); const [deals, setDeals] = useState(false); const [imp, setImp] = useState(false); const [q, setQ] = useState(''); const [due, setDue] = useState(false);
   const x = D.data; const t = x?.totals;
-  const rows = useMemo(() => (x?.rows ?? []).filter((r: any) => (!due || r.due_now > 0) && (!q || `${r.buyer_name} ${r.phone} ${r.unit} ${r.project}`.toLowerCase().includes(q.toLowerCase()))), [x, q, due]);
+  const rows = useMemo(() => (x?.rows ?? []).filter((r: any) => (!unitLabels || unitLabels.has(r.unit)) && (!due || r.due_now > 0) && (!q || `${r.buyer_name} ${r.phone} ${r.unit} ${r.project}`.toLowerCase().includes(q.toLowerCase()))), [x, q, due, unitLabels]);
   const allSel = rows.length > 0 && rows.every((r: any) => sel.has(r.id));
   const groupTable = (g: any[], label: string) => <div className="tbl-wrap"><table className="tbl"><thead><tr><th>{label}</th><th className="num">Bookings</th><th className="num">Sale value</th><th className="num">Received</th><th className="num">Outstanding</th><th className="num">Due now</th><th className="num">Collected</th></tr></thead><tbody>
     {g.map(r => <tr key={r.id}><td><b>{r.name}</b></td><td className="num">{r.bookings}</td><td className="num">{cr(r.sale_value)}</td><td className="num">{cr(r.received)}</td><td className="num">{cr(r.outstanding)}</td><td className="num">{r.due_now ? <b style={{ color: 'var(--c-warning)' }}>{cr(r.due_now)}</b> : '—'}</td><td className="num">{r.collected_pct}%</td></tr>)}</tbody></table></div>;
   return <>
-    <PageHead title="Bookings & buyers" sub="Sale value, collections, dues, loans and possession of every booking. Customer details can be changed one by one or in bulk.">
-      {can('crm.bookings') && <button className="btn" onClick={() => setImp(true)}><I.FileSpreadsheet size={15} />Import bookings</button>}
-      <a className="btn" href="/crm/collections/"><I.IndianRupee size={15} />Collections</a>
-      <button className="btn" onClick={() => setBulk(true)}><I.Users size={15} />Update customers{sel.size ? ` (${sel.size})` : ''}</button>
-      {can('crm.bookings', 'crm.receipts') && <button className="btn primary" onClick={() => setDeals(true)}><I.FileSpreadsheet size={15} />Bulk edit – deals & payments{sel.size ? ` (${sel.size})` : ''}</button>}</PageHead>
+    <PageHead title="Bookings" sub="Choose a project, then its building and unit. Everything about it opens below.">
+      <details className="bd-more"><summary className="btn"><I.Ellipsis size={16} />More</summary><div>
+        {can('crm.bookings') && <button onClick={() => setImp(true)}><I.FileSpreadsheet size={15} />Import bookings</button>}
+        <button onClick={() => setBulk(true)}><I.Users size={15} />Update customers{sel.size ? ` (${sel.size})` : ''}</button>
+        {can('crm.bookings', 'crm.receipts') && <button onClick={() => setDeals(true)}><I.FileSpreadsheet size={15} />Bulk edit – deals & payments{sel.size ? ` (${sel.size})` : ''}</button>}</div></details>
+      {onNew && <button className="btn primary" onClick={onNew}><I.Plus size={15} />New booking</button>}</PageHead>
     <ErrorBox e={D.error} />
-    <div className="row mb" style={{ gap: 6, flexWrap: 'wrap' }}><select value={pid} onChange={e => { setPid(e.target.value); setSel(new Set()); }}><option value="">All projects</option>{x?.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-      {x?.people.length > 0 && <select value={oid} onChange={e => setOid(e.target.value)}><option value="">All sales people</option>{x.people.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}</div>
-    {t && <div className="grid g4 mb">
+    {picker}
+    {detail}
+    {!detail && <>
+    {t && !unitLabels && <div className="grid g4 mb">
       <Stat icon={<I.BadgeCheck size={18} />} label="Active bookings" value={t.active} sub={t.loans_pending ? `${t.loans_pending} loans in process` : undefined} />
       <Stat icon={<I.IndianRupee size={18} />} label="Total sale value" value={cr(t.sale_value)} color="#E4773C" />
       <Stat icon={<I.Wallet size={18} />} label="Received" value={cr(t.received)} sub={t.sale_value ? `${Math.round(100 * t.received / t.sale_value)}% collected` : undefined} color="var(--c-success)" />
       <Stat icon={<I.Hourglass size={18} />} label="Outstanding" value={cr(t.outstanding)} sub={t.due_now ? `${cr(t.due_now)} due now · ${t.overdue_count} late` : 'nothing due now'} color="var(--c-warning)" onClick={() => { setTab('bookings'); setDue(true); }} />
     </div>}
-    <Tabs tabs={[['bookings', 'Bookings'], ['project', 'By project'], ['people', 'By sales person'], ['possession', 'Possession'], ...(can('crm.docs.approve', 'crm.leads.all', 'crm.receipts') ? [['docs', 'Document approvals'] as [string, string]] : [])]} value={tab} onChange={setTab} />
+    <Tabs tabs={[['bookings', 'Bookings'], ...(closed.length ? [['closed', `Cancelled (${closed.length})`] as [string, string]] : []), ...(pid ? [] : [['project', 'By project'] as [string, string]]), ['people', 'By sales person'], ['possession', 'Possession'], ...(can('crm.docs.approve', 'crm.leads.all', 'crm.receipts') ? [['docs', 'Document approvals'] as [string, string]] : [])]} value={tab} onChange={setTab} />
     <div className="card mt"><div className="card-b">
-      {tab === 'bookings' && <><div className="row mb" style={{ gap: 6 }}><input placeholder="Search buyer, mobile, unit" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 280 }} /><label className="row" style={{ gap: 6 }}><input type="checkbox" checked={due} onChange={e => setDue(e.target.checked)} />Only with dues now</label>
+      {tab === 'bookings' && <><div className="row mb" style={{ gap: 6, flexWrap: 'wrap' }}><input placeholder="Search buyer, mobile, unit" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 280 }} />{x?.people.length > 0 && <select value={oid} onChange={e => setOid(e.target.value)} style={{ width: 'auto' }}><option value="">All sales people</option>{x.people.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}<label className="row" style={{ gap: 6 }}><input type="checkbox" checked={due} onChange={e => setDue(e.target.checked)} />Only with dues now</label>
         <span className="right small muted">{sel.size ? `${sel.size} selected` : 'Tick rows to update many bookings together'}</span></div>
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th><input type="checkbox" checked={allSel} onChange={() => setSel(allSel ? new Set() : new Set(rows.map((r: any) => r.id)))} /></th><th>Buyer</th><th>Unit</th><th className="num">Sale value</th><th>Payment received</th><th className="num">Outstanding</th><th>Due</th><th>Loan</th><th>Handover</th><th>Sales person</th></tr></thead><tbody>
           {rows.map((r: any) => <tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => setId(r.id)}><td onClick={e => e.stopPropagation()}><input type="checkbox" checked={sel.has(r.id)} onChange={() => { const s = new Set(sel); s.has(r.id) ? s.delete(r.id) : s.add(r.id); setSel(s); }} /></td>
@@ -207,11 +211,12 @@ export function BookingsHub({ BookingModal, BookingImport }: { BookingModal: any
             <td>{r.overdue > 0 ? <Badge c="b-red">{`${cr(r.overdue)} late`}</Badge> : r.due_now > 0 ? <Badge c="b-amber">{`${cr(r.due_now)} due`}</Badge> : r.next_due ? <span className="small muted">next {fmtDate(r.next_due)}</span> : <span className="small muted">—</span>}</td>
             <td className="small">{r.loan_bank ? `${r.loan_bank} · ${String(r.loan_status ?? '').replace('_', ' ')}` : '—'}</td><td><Badge c={HS[r.handover][0]}>{HS[r.handover][1]}</Badge></td><td className="small">{r.owner_name ?? '—'}</td></tr>)}
           {x && !rows.length && <tr><td colSpan={10} className="muted">No bookings.</td></tr>}</tbody></table></div></>}
+      {tab === 'closed' && closed.map(b => <button key={b.id} type="button" className="bd-old" onClick={() => onOpen?.(b.id)}><span><b>{b.buyer_name}</b><small>{b.unit} · {fmtDate(b.booked_on)} · {b.phone}</small></span><Badge c="b-red">{b.status}</Badge><I.ChevronRight size={16} /></button>)}
       {tab === 'project' && x && groupTable(x.by_project, 'Project')}
       {tab === 'people' && x && groupTable(x.by_salesperson, 'Sales person')}
       {tab === 'possession' && <PossessionReport projectId={pid} onOpen={setId} />}
       {tab === 'docs' && <DocApprovals onOpen={setId} />}
-    </div></div>
+    </div></div></>}
     {imp && <BookingImport onClose={() => setImp(false)} onDone={() => { setImp(false); D.reload(); }} />}
     {bulk && <BulkUpdate projectId={pid} selected={(x?.rows ?? []).filter((r: any) => sel.has(r.id))} onClose={() => setBulk(false)} onDone={() => { D.reload(); setSel(new Set()); }} />}
     {deals && <BulkDeals projectId={pid} selected={(x?.rows ?? []).filter((r: any) => sel.has(r.id))} onClose={() => setDeals(false)} onDone={() => { D.reload(); setSel(new Set()); }} />}

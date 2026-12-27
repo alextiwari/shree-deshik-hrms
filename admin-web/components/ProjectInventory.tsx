@@ -26,8 +26,8 @@ export function ProjectInventory({ mode, fixedPid, onChanged }: { mode: Mode; fi
   const { can } = useApp(); const money = can('crm.bookings', 'crm.receipts'); const manage = can('crm.inventory.manage');
   const P = useLoad<any[]>('/crm/projects');
   const [pid, setPid] = useState<number | null>(fixedPid ?? null);
-  const [shut, setShut] = useState(false);
-  useEffect(() => { if (fixedPid) return; try { const v = Number(localStorage.getItem(KEY)); if (v) setPid(v); setShut(localStorage.getItem(KEY + '.' + mode) === 'shut'); } catch {} }, [mode]);
+  const [shut, setShut] = useState(mode === 'postsales');
+  useEffect(() => { if (fixedPid) return; try { const v = Number(localStorage.getItem(KEY)); if (v) setPid(v); const o = localStorage.getItem(KEY + '.' + mode); setShut(o ? o === 'shut' : mode === 'postsales'); } catch {} }, [mode]);
   const projects = (P.data ?? []).filter((p: any) => Number(p.total) > 0);
   useEffect(() => { if (fixedPid) return; if (!pid && projects.length) setPid(projects[0].id); if (pid && P.data && !projects.some((p: any) => p.id === pid) && projects.length) setPid(projects[0].id); }, [P.data]);
   const choose = (id: number) => { setPid(id); try { localStorage.setItem(KEY, String(id)); } catch {} };
