@@ -17,6 +17,7 @@ import { CrmInventory } from './Crm';
 import { UnitGenerator } from './UnitGenerator';
 import { ProjectsPlan } from './Plan';
 import { InventoryHub } from './InventoryHub';
+import { ProjectInventory } from '@/components/ProjectInventory';
 
 /* ------------------------------------------------------------------ shared bits */
 export const PTYPE: Record<string, [string, any, string]> = {
@@ -91,8 +92,10 @@ function CreateProject({ onClose }: { onClose: () => void }) {
 /* ------------------------------------------------------------------ the Command Center */
 const TABS: [string, string, any][] = [['overview', 'Overview', I.LayoutDashboard], ['details', 'Details', I.ClipboardList], ['types', 'Unit types & floor plans', I.LayoutPanelTop], ['about', 'About', I.BookOpen], ['by', 'Project by', I.Landmark],
   ['amenities', 'Amenities', I.Trees], ['docs', 'Documents & media', I.FolderOpen], ['charges', 'Charges', I.IndianRupee], ['plans', 'Payment plans', I.CalendarClock], ['jv', 'JV & ownership', I.Handshake], ['construction', 'Construction', I.HardHat], ['society', 'Society formation', I.Users], ['custom', 'Custom sections', I.LayoutTemplate],
-  ['inventory', 'Inventory', I.Box], ['live', 'Live units & booking', I.Grid3x3], ['avail', 'Availability & clients', I.PieChart], ['plan3d', '3D & 2D plans', I.Rotate3d], ['sales', 'Sales', I.TrendingUp]];
-const INV_TABS = ['inventory', 'live', 'avail', 'plan3d', 'sales'];
+  ['inventory', 'Add & edit units', I.Box], ['live', 'Live units & booking', I.Grid3x3], ['avail', 'Availability & clients', I.PieChart], ['plan3d', '3D & 2D plans', I.Rotate3d], ['sales', 'Sales', I.TrendingUp]];
+/** Five plain steps instead of 18 tabs in a row; every page is still there, under its step (same ?tab= links). */
+const STEPS: [string, string, any, string[]][] = [['overview', 'Overview', I.LayoutDashboard, ['overview']], ['units', 'Units & booking', I.Building2, ['live', 'avail', 'inventory', 'plan3d', 'sales']],
+  ['price', 'Price & payment plans', I.IndianRupee, ['types', 'charges', 'plans', 'jv']], ['info', 'Project details', I.ClipboardList, ['details', 'about', 'by', 'amenities', 'custom']], ['site', 'Site & documents', I.FolderOpen, ['construction', 'docs', 'society']]];
 export function ProjectCommandCenter() {
   const [id, setId] = useState<number | null>(null); const [tab, setTab] = useState('overview'); const appCan = useApp().can; const [smart, setSmart] = useState(false); const [px, setPx] = useState(false);
   useEffect(() => { const q = new URLSearchParams(location.search); setId(Number(q.get('id')) || null); const t = q.get('tab'); if (t) setTab(t); }, []);
@@ -110,15 +113,17 @@ export function ProjectCommandCenter() {
       <div className="pcc-id"><div className="row" style={{ gap: 10, flexWrap: 'wrap' }}><h1>{p.name}</h1><span className={`badge ${st[1]}`}>{st[0]}</span>{p.is_jv && <span className="badge b-orange">JV</span>}</div>
         <div className="pcc-meta"><span>{p.code}</span><span><TypeIcon t={p.crm_type} size={12} /> {PTYPE[p.crm_type]?.[0] ?? 'Type not set'}{p.profile?.details?.subtype ? ` · ${p.profile.details.subtype}` : ''}</span>{p.location && <span><I.MapPin size={13} /> {p.location}</span>}<ProjectLocation p={p} canEdit={can} onSaved={D.reload} compact /></div>
         <div className="pcc-meta">{p.profile?.dates?.launch && <span><I.Calendar size={13} /> Launch {fmtDate(p.profile.dates.launch)}</span>}{p.profile?.dates?.possession_expected && <span><I.KeyRound size={13} /> Possession {fmtDate(p.profile.dates.possession_expected)}</span>}{p.rera_no && <span className="pcc-rera"><I.ShieldCheck size={13} /> RERA {p.rera_no}</span>}{p.profile?.developer?.name && <span><I.Landmark size={13} /> By {p.profile.developer.name}</span>}</div></div>
-      <div className="pcc-kpis">{[['Total units', k.total, I.Home, '#2563EB'], ['Available', k.available, I.CircleCheck, '#16A34A'], ['Booked', k.booked, I.CalendarCheck, '#E8611A'], ['Sold', k.sold, I.Handshake, '#DC2626']].map(([l, n, Ic, c]: any) =>
-        <div key={l} className="pcc-kpi" style={{ ['--pc' as any]: c }}><span><Ic size={20} /></span><div><b>{n}</b><small>{l}</small></div></div>)}</div>
+      {(tab !== 'overview' || !k.total || !useAppCan('crm.inventory', 'crm.inventory.manage', 'crm.leads.own', 'crm.leads.all', 'crm.bookings')) && <div className="pcc-kpis">{[['Total units', k.total, I.Home, '#2563EB'], ['Available', k.available, I.CircleCheck, '#16A34A'], ['Booked', k.booked, I.CalendarCheck, '#E8611A'], ['Sold', k.sold, I.Handshake, '#DC2626']].map(([l, n, Ic, c]: any) =>
+        <div key={l} className="pcc-kpi" style={{ ['--pc' as any]: c }}><span><Ic size={20} /></span><div><b>{n}</b><small>{l}</small></div></div>)}</div>}
     </div>
     {can && <div className="row mb" style={{ gap: 8, flexWrap: 'wrap' }}><button className="btn primary" onClick={() => setSmart(true)}><I.UploadCloud size={16} />Smart upload – any file</button><button className="btn" onClick={() => setPx(true)}><I.Sheet size={16} />Project Excel – all details</button><span className="small muted">Smart upload reads brochures & files by itself · Project Excel = all details in one sheet</span></div>}
-    {([['Project', TABS.filter(([t]) => !INV_TABS.includes(t))], ['Inventory', TABS.filter(([t]) => INV_TABS.includes(t))]] as [string, any[]][]).map(([g, list]) => <div key={g} className="pcc-tabs"><span className="pcc-tabs-g">{g}</span>{tabs.filter(x => list.includes(x)).map(([t, l, Ic]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => go(t)}><Ic size={16} />{l}</button>)}</div>)}
+    {(() => { const has = (t: string) => tabs.some(x => x[0] === t); const cur = STEPS.find(x => x[3].includes(tab)) ?? STEPS[0]; const subs = cur[3].filter(has).map(t => tabs.find(x => x[0] === t)!);
+      return <><div className="pcc-tabs" role="tablist" aria-label="Project">{STEPS.filter(x => x[3].some(has)).map(([k, l, Ic, list]) => <button key={k} role="tab" aria-selected={cur[0] === k} className={cur[0] === k ? 'on' : ''} onClick={() => go(list.includes(tab) ? tab : list.find(has)!)}><Ic size={17} />{l}</button>)}</div>
+        {subs.length > 1 && <div className="pcc-sub">{subs.map(([t, l]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => go(t)}>{l}</button>)}</div>}</>; })()}
     {smart && <SmartProjectUpload d={d} onClose={() => setSmart(false)} onDone={D.reload} />}
     {px && <ProjectExcel project={{ id: p.id, name: p.name }} onClose={() => setPx(false)} onDone={() => D.reload()} />}
     <div className="pcc-body">
-      {tab === 'overview' && <Overview d={d} go={go} reload={D.reload} />}
+      {tab === 'overview' && <>{useAppCan('crm.inventory', 'crm.inventory.manage', 'crm.leads.own', 'crm.leads.all', 'crm.bookings') && <ProjectInventory mode="booking" fixedPid={p.id} onChanged={D.reload} />}<Overview d={d} go={go} reload={D.reload} /></>}
       {tab === 'details' && <Details d={d} reload={D.reload} />}
       {tab === 'types' && <UnitTypes d={d} reload={D.reload} />}
       {tab === 'about' && <About d={d} reload={D.reload} />}
