@@ -1020,3 +1020,33 @@ button.pe-pill { cursor: pointer; } .pe-pill.dim { opacity: .4; }
 .sec-tabs a .count { background: var(--c-danger); color: #fff; border-radius: 10px; font-size: 11px; padding: 0 6px; }
 .menu-btn { width: 40px; height: 40px; }
 .pe-sheet td { white-space: nowrap; font-size: 13px; } .pe-sheet th { white-space: nowrap; }
+
+/* Project inventory on top of Sales pages (components/ProjectInventory.tsx) */
+.pjv { overflow: hidden; }
+.pjv-h { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--c-border); }
+.pjv-toggle { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; cursor: pointer; color: var(--c-text); font-size: 14px; padding: 6px 4px; min-height: 36px; }
+.pjv-projects { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; min-width: 0; }
+.pjv-projects button { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; min-height: 36px; border-radius: 20px; border: 1px solid var(--c-border); background: var(--c-surface); cursor: pointer; font-weight: 600; font-size: 13px; color: var(--c-text); }
+.pjv-projects button span { font-weight: 500; font-size: 11.5px; color: var(--c-text-muted); }
+.pjv-projects button.on { background: #14264B; border-color: #14264B; color: #fff; } .pjv-projects button.on span { color: rgba(255,255,255,.75); }
+.pjv-b { padding: 12px 16px 14px; }
+.pjv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; margin-top: 10px; max-height: 360px; overflow: auto; padding: 2px; }
+.pjv-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-height: 70px; padding: 8px 10px; border-radius: 10px; text-align: left; cursor: pointer; color: var(--c-text);
+  border: 1.5px solid var(--c); background: color-mix(in srgb, var(--c) 12%, var(--c-surface)); min-width: 0; }
+.pjv-tile b { font-size: 15px; } .pjv-tile:hover { box-shadow: 0 4px 12px rgba(0,0,0,.12); }
+.pjv-who { font-size: 11.5px; color: var(--c-text-muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pjv-st { font-size: 11.5px; font-weight: 650; color: color-mix(in srgb, var(--c) 75%, var(--c-text)); }
+.pjv-due { font-size: 13px; margin-left: auto; } .pjv-due b { color: #ef4444; }
+.pjv-empty { display: flex; gap: 8px; align-items: center; }
+
+/* Society formation (components/Society.tsx) */
+.soc-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.soc-n { display: block; font-size: 22px; margin: 4px 0 8px; }
+.soc-steps { list-style: none; margin: 0; padding: 6px 16px 14px; }
+.soc-steps li { border-bottom: 1px solid var(--c-border); } .soc-steps li:last-child { border-bottom: 0; }
+.soc-check { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; cursor: pointer; }
+.soc-check input { width: 20px; height: 20px; margin-top: 2px; flex: none; accent-color: #E8611A; }
+.soc-num { flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--c-surface-alt); }
+.soc-steps li.done .soc-num { background: #16a34a; color: #fff; } .soc-when { color: #16a34a; }
+.soc .tbl td.c, .soc .tbl th.c { text-align: center; } .soc .tbl input[type=checkbox] { width: 18px; height: 18px; accent-color: #E8611A; }
+.soc-remark { width: 100%; min-width: 140px; }

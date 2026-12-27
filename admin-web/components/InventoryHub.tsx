@@ -11,7 +11,7 @@ import { BookModal, BookingModal } from '@/components/Crm';
 import { download, fmtDate, fmtDT, get, inr, patch } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
 
-const ST: Record<string, { l: string; c: string }> = {
+export const ST: Record<string, { l: string; c: string }> = {
   available: { l: 'Available', c: '#16a34a' }, hold: { l: 'On Hold', c: '#f59e0b' }, booked: { l: 'Booked', c: '#3b82f6' }, sold: { l: 'Sold', c: '#ef4444' }, blocked: { l: 'Blocked', c: '#64748b' },
 };
 const MAIN = ['available', 'hold', 'booked', 'sold'] as const;
@@ -21,8 +21,8 @@ const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 const ini = (s: string) => (s || '?').split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 const DEFAULT_PLAN = [['Booking', 10], ['Agreement', 20], ['Construction', 40], ['Possession', 30]] as const;
 
-type Unit = { id: number; project_id: number; project: string; label: string; category?: string; config?: string; area_sqft?: number; saleable_sqft?: number; rate?: number; facing?: string; status: string; hold_until?: string; hold_by_name?: string; booking_id?: number; buyer_name?: string; floor?: number; block?: string };
-type Booking = { id: number; project_id: number; project: string; unit: string; config?: string; unit_id: number; buyer_name: string; phone: string; booked_on: string; net: number; received: number; plan?: string; owner_name?: string };
+export type Unit = { id: number; project_id: number; project: string; label: string; category?: string; config?: string; area_sqft?: number; saleable_sqft?: number; rate?: number; facing?: string; status: string; hold_until?: string; hold_by_name?: string; booking_id?: number; buyer_name?: string; floor?: number; block?: string };
+export type Booking = { id: number; project_id: number; project: string; unit: string; config?: string; unit_id: number; buyer_name: string; phone: string; booked_on: string; net: number; received: number; plan?: string; owner_name?: string };
 
 const Pill = ({ s }: { s: string }) => <span className="inv-pill" style={{ ['--c' as any]: ST[s]?.c ?? '#64748b' }}>{ST[s]?.l ?? s}</span>;
 function StackBar({ c, total }: { c: Record<string, number>; total: number }) {
@@ -189,7 +189,7 @@ function Group({ title, list, statusOf, onOpen }: { title: string; list: Booking
       <td><div className="inv-prog"><div style={{ width: `${Math.min(100, p)}%` }} /></div><span className="small muted">{p}%</span></td><td><Pill s={s} /></td></tr>; })}</>;
 }
 
-function UnitDrawer({ u, project, b, money, manage, canBook, onClose, onBook, onBooking, onChanged }: { u: Unit; project?: any; b?: Booking; money: boolean; manage: boolean; canBook: boolean; onClose: () => void; onBook: () => void; onBooking: (id: number) => void; onChanged: () => void }) {
+export function UnitDrawer({ u, project, b, money, manage, canBook, onClose, onBook, onBooking, onChanged }: { u: Unit; project?: any; b?: Booking; money: boolean; manage: boolean; canBook: boolean; onClose: () => void; onBook: () => void; onBooking: (id: number) => void; onChanged: () => void }) {
   const [sched, setSched] = useState<any[] | null>(null); const toast = useToast();
   const hold = async () => { try { await patch(`/crm/units/${u.id}`, { status: 'hold', hold_hours: 48 }); toast(`Unit ${u.label} is on hold for 48 hours`); onChanged(); } catch (e: any) { toast(e.message, true); } };
   useEffect(() => { const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [onClose]);
