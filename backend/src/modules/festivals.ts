@@ -1,6 +1,7 @@
-import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Param, Post, Put, Query } from '@nestjs/common';
 import { Db } from '../core/db';
 import { Audit } from '../core/audit';
+import { Notify } from '../core/notify';
 import { AuthUser, Perm, User } from '../core/auth';
 import { idParam, pick } from '../core/validate';
 
@@ -28,6 +29,16 @@ export const SEASONS: Record<string, { emoji: string; hi: string; en: string; gu
   national: { emoji: '🇮🇳', hi: 'जय हिंद! 🇮🇳', en: 'Jai Hind! 🇮🇳', gu: 'જય હિંદ! 🇮🇳' },
 };
 
+/** Days of remembrance: shown in the calendar, but never with a "Happy …" greeting. */
+const SOLEMN = /good friday|muharram|ashura|martyr|shaheed|punyatithi|mahaparinirvan/i;
+const MAIN_DAY = /^(New Year's Day|Christmas$|Diwali|Holi$|Sharad Navratri begins|Makar Sankranti|Raksha Bandhan|Janmashtami|Ganesh Chaturthi|Eid|Bakrid|Republic Day|Independence Day)/;
+/** The staff message for one festival day (null = send nothing). Eves, solemn days and unconfirmed (tentative) moon dates are skipped. */
+export function festivalMessage(rows: any[], lang: 'hi' | 'en' | 'gu') {
+  const f = rows.find(r => !r.tentative && !SOLEMN.test(r.name) && !/ Eve$/.test(r.name)); if (!f) return null; const e = f.emoji ?? '🎉';
+  const body = f.theme && SEASONS[f.theme] && MAIN_DAY.test(f.name) ? SEASONS[f.theme][lang] : lang === 'hi' ? `${f.name_hi ?? f.name} की शुभकामनाएँ! ${e}` : lang === 'gu' ? `${f.name} ની શુભેચ્છાઓ! ${e}` : `Happy ${f.name}! ${e}`;
+  return { title: `${e} ${lang === 'hi' ? f.name_hi ?? f.name : f.name}`, body };
+}
+
 /** Today's festivals, the next ones, and the festive season (decides the look and Shree's greeting). */
 export async function festivalNow(db: Db, at?: string) {
   const d = at && /^\d{4}-\d{2}-\d{2}$/.test(at) ? at : istToday();
@@ -37,16 +48,40 @@ export async function festivalNow(db: Db, at?: string) {
   const on = (theme: string, from: number, to: number) => rows.some((r: any) => r.theme === theme && d >= add(ds(r.fest_date), from) && d <= add(ds(r.fest_date), to));
   const md = d.slice(5);
   let theme: string | null = null;
-  if (md >= '12-15' && md <= '12-26') theme = 'christmas';   // Christmas look from mid-December
-  else if (md >= '12-27' || md <= '01-01') theme = 'newyear';
+  // Short windows only, so each look goes away by itself once its day is over (owner, Dec 2026):
+  // Christmas Eve + Christmas, New Year's Eve + 1 January. Every other festival shows only on its own date(s).
+  if (md >= '12-24' && md <= '12-25') theme = 'christmas';
+  else if (md === '12-31' || md === '01-01') theme = 'newyear';
   else if (rows.some((r: any) => r.name === 'Dhanteras' && d >= add(ds(r.fest_date), -1) && d <= add(ds(r.fest_date), 5))) theme = 'diwali';
   else if (on('holi', 0, 0) || rows.some((r: any) => r.name === 'Holi' && d === ds(r.fest_date))) theme = 'holi';
   else if (rows.some((r: any) => r.name === 'Sharad Navratri begins' && d >= ds(r.fest_date) && d <= add(ds(r.fest_date), 9))) theme = 'navratri';
   else if (md >= '01-13' && md <= '01-15') theme = 'uttarayan';
   else { const t = today.find((r: any) => r.theme && SEASONS[r.theme]); if (t) theme = t.theme; }
-  const season = theme ? { theme, ...SEASONS[theme] } : today.length ? { theme: 'festival', emoji: today[0].emoji ?? '🎉', hi: `${today[0].name_hi ?? today[0].name} की शुभकामनाएँ! ${today[0].emoji ?? ''}`, en: `Happy ${today[0].name}! ${today[0].emoji ?? ''}`, gu: `${today[0].name} ની શુભેચ્છાઓ! ${today[0].emoji ?? ''}` } : null;
+  const g = today.find((r: any) => !SOLEMN.test(r.name));
+  const season = theme ? { theme, ...SEASONS[theme] } : g ? { theme: 'festival', emoji: g.emoji ?? '🎉', hi: `${g.name_hi ?? g.name} की शुभकामनाएँ! ${g.emoji ?? ''}`, en: `Happy ${g.name}! ${g.emoji ?? ''}`, gu: `${g.name} ની શુભેચ્છાઓ! ${g.emoji ?? ''}` } : null;
   const fix = (r: any) => ({ ...r, fest_date: ds(r.fest_date) });
   return { date: d, today: today.map(fix), upcoming: upcoming.map(fix), season };
+}
+
+/** Festival morning (8:00–20:00 IST): one greeting to every active staff member in their language. The next day it is removed by itself. */
+@Injectable()
+export class FestivalDaily implements OnModuleInit, OnModuleDestroy {
+  private timer: any; private log = new Logger('FestivalDaily');
+  constructor(private db: Db, private notify: Notify) {}
+  onModuleInit() { if (process.env.NODE_ENV !== 'test') this.timer = setInterval(() => this.tick().catch(e => this.log.warn(String(e))), 15 * 60_000); }
+  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+  async tick(at = new Date()) {
+    const now = new Date(at.getTime() + 330 * 60000); const day = now.toISOString().slice(0, 10);
+    await this.db.q(`DELETE FROM notifications WHERE category='festival' AND (created_at AT TIME ZONE 'Asia/Kolkata')::date < $1::date`, [day]);
+    if (now.getUTCHours() < 8 || now.getUTCHours() >= 20) return 0;
+    if ((await this.db.one(`SELECT value->>'day' d FROM system_settings WHERE key='job_festival_daily'`))?.d === day) return 0;
+    await this.db.q(`INSERT INTO system_settings(key, value) VALUES ('job_festival_daily', $1::jsonb) ON CONFLICT (key) DO UPDATE SET value=$1::jsonb`, [JSON.stringify({ day })]);
+    const rows = await this.db.q('SELECT name, name_hi, emoji, theme, tentative FROM festivals WHERE is_active AND fest_date=$1::date ORDER BY (theme IS NULL), id', [day]);
+    if (!festivalMessage(rows, 'en')) return 0; let n = 0;
+    const users = await this.db.q(`SELECT u.id, u.language FROM users u JOIN roles r ON r.id=u.role_id WHERE u.is_active AND r.key NOT IN ('channel_partner','customer','loan_agent','vendor')`);
+    for (const lang of ['hi', 'en', 'gu'] as const) { const ids = users.filter((x: any) => (['hi', 'gu'].includes(x.language) ? x.language : 'en') === lang).map((x: any) => x.id); const m = festivalMessage(rows, lang)!; if (ids.length) { await this.notify.send(ids, m.title, m.body, 'festival'); n += ids.length; } }
+    return n;
+  }
 }
 
 @Controller()

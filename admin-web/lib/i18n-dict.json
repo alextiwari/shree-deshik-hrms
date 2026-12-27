@@ -3739,7 +3739,15 @@
 "Chief promoter": "मुख्य प्रमोटर",
 "Registration no.": "रजिस्ट्रेशन नंबर",
 "Registration date": "रजिस्ट्रेशन तारीख",
-"Society name": "सोसायटी का नाम"
+"Society name": "सोसायटी का नाम",
+"Department agents": "विभाग एजेंट",
+"Check now": "अभी जाँचें",
+"Who is asked": "किससे पूछना है",
+"Missing detail": "बाकी जानकारी",
+"Your answer": "आपका जवाब",
+"All filled": "सब भरा हुआ है",
+"Agent is on": "एजेंट चालू है",
+"Nothing is missing here.": "यहाँ कुछ बाकी नहीं है।"
 },
 "hi_en": {
 "आज (Owner)": "Today (Owner)",
