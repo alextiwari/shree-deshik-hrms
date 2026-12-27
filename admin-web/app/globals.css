@@ -1050,3 +1050,35 @@ button.pe-pill { cursor: pointer; } .pe-pill.dim { opacity: .4; }
 .soc-steps li.done .soc-num { background: #16a34a; color: #fff; } .soc-when { color: #16a34a; }
 .soc .tbl td.c, .soc .tbl th.c { text-align: center; } .soc .tbl input[type=checkbox] { width: 18px; height: 18px; accent-color: #E8611A; }
 .soc-remark { width: 100%; min-width: 140px; }
+
+/* Department agents (components/DataAgents.tsx) */
+.agent-ask { position: fixed; left: 272px; bottom: 20px; z-index: 60; width: min(360px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 14px; background: var(--c-surface); color: var(--c-text); border: 1px solid var(--c-border); box-shadow: var(--shadow-lg); }
+.shell.collapsed .agent-ask { left: 92px; }
+.agent-ask-h { display: flex; align-items: center; gap: 8px; } .agent-ask-h b { flex: 1; }
+.agent-ask label { font-weight: 650; } .agent-ask input, .agent-ask select { width: 100%; min-height: 40px; font-size: 16px; }
+.agent-ic { flex: none; width: 34px; height: 34px; border-radius: 10px; display: inline-grid; place-items: center; background: color-mix(in srgb, #E8611A 14%, transparent); color: #E8611A; }
+.agent-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.agent-card { display: flex; gap: 12px; align-items: center; padding: 14px 16px; text-align: left; cursor: pointer; color: var(--c-text); font: inherit; } .agent-card.on { border-color: #E8611A; box-shadow: 0 0 0 1px #E8611A; }
+.agent-card b, .agent-card .small { display: block; }
+.agent-row { gap: 8px; } .agent-row input, .agent-row select { min-width: 180px; min-height: 36px; }
+.agent-roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin: 12px 0; } .agent-roles label { display: flex; gap: 8px; align-items: center; min-height: 32px; }
+@media (max-width: 900px) { .agent-ask, .shell.collapsed .agent-ask { left: 12px; right: 84px; width: auto; bottom: 12px; } }
+
+/* Pre-sales → AI calling & messages */
+.ps-state { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ps-list { display: flex; flex-direction: column; } .ps-item { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-top: 1px solid var(--c-border); } .ps-item:first-child { border-top: 0; }
+.ps-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .ps-lead { flex: 1; min-width: 180px; display: flex; flex-direction: column; align-items: flex-start; } .ps-top > b { flex: 1; }
+.ps-body { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--c-surface-alt); max-width: 78ch; overflow-wrap: anywhere; line-height: 1.5; }
+.ps-lead .link-btn { margin: 0; align-self: flex-start; text-align: left; font-size: 15px; }
+.ps-item select, .ps-msg textarea, .ps-msg input { min-height: 40px; max-width: 100%; padding: 8px 12px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-surface); color: var(--c-text); font: inherit; }
+.ps-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; } .ps-facts span, .ps-facts b { display: block; overflow-wrap: anywhere; }
+.ps-talk { white-space: pre-wrap; font: inherit; line-height: 1.55; margin: 8px 0 0; }
+.ps-set { display: flex; flex-direction: column; gap: 22px; align-items: flex-start; } .ps-set section { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 900px; } .ps-set h3, .ps-set p { margin: 0; }
+.ps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; align-items: start; } .ps-set .fld { display: flex; flex-direction: column; gap: 4px; } .ps-set textarea { width: 100%; }
+.ps-src { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; } .ps-src label, .ps-tick { display: flex; gap: 8px; align-items: center; min-height: 36px; } .ps-src input, .ps-tick input { width: auto; flex: none; }
+.ps-msg { display: flex; flex-direction: column; gap: 6px; }
+/* phone: the header wraps (search on its own line) instead of running off the screen */
+@media (max-width: 620px) {
+  .topbar { height: auto; flex-wrap: wrap; gap: 6px; padding: 8px 10px; } .topbar .spacer, .topbar .userchip > div:last-child { display: none; }
+  .topbar > :nth-child(2) { order: 9; flex: 1 0 100%; max-width: none; }
+}

@@ -55,6 +55,8 @@ export function LeadModal({ id, onClose, onChanged }: { id: number; onClose: () 
       <button className="btn sm wa-btn" onClick={() => setWaOpen(true)}><WaIcon size={14} />WhatsApp · brochure</button>
       <button className="btn sm" onClick={() => { setMode('fu'); setF({ status: l.status === 'new' ? 'in_followup' : l.status, next: localDT() }); }}><I.RotateCw size={14} />Follow-up done</button>
       <button className="btn sm" onClick={() => { setMode('visit'); setF({ status: 'scheduled', at: localDT(), project_id: l.project_id }); }}><I.MapPin size={14} />Site visit</button>
+      {!l.do_not_call && !['booked', 'lost'].includes(l.status) && <button className="btn sm" onClick={() => run(() => post(`/crm/leads/${id}/ai-call`), 'AI will call this customer')}><I.Bot size={14} />AI call</button>}
+      <button className="btn sm" aria-pressed={!!l.do_not_call} onClick={() => run(() => put(`/crm/leads/${id}/do-not-call`, { on: !l.do_not_call }), 'Saved')}><I.PhoneOff size={14} />{l.do_not_call ? 'Allow automatic calls' : 'Stop automatic calls'}</button>
       {l.status !== 'booked' && <button className="btn sm" onClick={() => setQuote(true)}><I.FileSignature size={14} />Quotation</button>}
       {m.me.bookings && l.status !== 'booked' && <button className="btn sm primary" onClick={() => setMode('book')}><I.BadgeCheck size={14} />Book unit</button>}
     </div>

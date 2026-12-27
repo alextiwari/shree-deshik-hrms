@@ -15,6 +15,7 @@ import { matchAgentTool, runAgentTool } from './shree-agents';
 import { festivalAsked, festivalAnswer, festivalNow } from './festivals';
 import { ShreeApprovals, ShreeChats } from './shree-core';
 import { ShreeAi } from './shree-ai';
+import { agentChat } from './data-agents';
 
 /**
  * (90) Voice assistant "Shree" — understands short Hindi / Hinglish / English questions and commands.
@@ -106,6 +107,8 @@ export class AssistantController {
   }
   private async answer(text: string, u: AuthUser, en = false, depth = 0, cx: any = {}): Promise<Ans> {
     const t = text.toLowerCase(); const today = istDate(); const T = (h: string, e: string) => en ? e : h; const NO = en ? NO_EN : NO_HI; const NOPROF = T('आपका employee profile नहीं जुड़ा है।', 'Your employee profile is not linked.');
+    // ---------- department agents: "agent ke sawal", "jawab …" (fills one empty detail), "sawal chhodo"
+    const ag = await agentChat(this.db, this.audit, u, text, en); if (ag) return ag;
     // ---------- work commands with a confirm step (leave, WFH, permission, approvals, expense, advance, material, language, screens)
     // "show / tell / how many" questions about company data go to the read tools first (so "pending leave requests dikhao" is not taken as a leave application)
     const asks = /(dikhao|dikha|batao|bata|show|list|kitne|kitni|kaun|कितने|कितनी|दिखाओ|बताओ|कौन|report|रिपोर्ट|summary)/i.test(t) && !/(mujhe|muje|meri|mera|मुझे|मेरी|मेरा|\bmy\b|\bi\b)/i.test(t);

@@ -19,7 +19,9 @@ test('festivals: calendar 2026–2029, festive season, Shree answers, only admin
   const xmas = ok(await api('ravi', 'GET', '/festivals/today?date=2026-12-24')); assert.equal(xmas.season.theme, 'christmas'); assert.ok(xmas.upcoming.some(f => f.name === 'Christmas'));
   assert.equal(ok(await api('ravi', 'GET', '/festivals/today?date=2026-11-08')).season.theme, 'diwali');
   assert.equal(ok(await api('ravi', 'GET', '/festivals/today?date=2027-01-14')).season.theme, 'uttarayan');
-  assert.equal(ok(await api('ravi', 'GET', '/festivals/today?date=2026-12-29')).season.theme, 'newyear');
+  assert.equal(ok(await api('ravi', 'GET', '/festivals/today?date=2026-12-31')).season.theme, 'newyear');
+  assert.equal(ok(await api('ravi', 'GET', '/festivals/today?date=2027-01-01')).season.theme, 'newyear');
+  for (const d of ['2026-12-20', '2026-12-26', '2026-12-29', '2027-01-02']) assert.equal(ok(await api('ravi', 'GET', `/festivals/today?date=${d}`)).season, null, `no festive look on ${d}`);
   // Shree
   let r = ok(await api('ravi', 'POST', '/assistant/ask', { text: 'Diwali kab hai', lang: 'hi' })); assert.equal(r.intent, 'festival'); assert.match(r.reply, /दीवाली/);
   r = ok(await api('ravi', 'POST', '/assistant/ask', { text: 'aane wale tyohar batao', lang: 'hi' })); assert.equal(r.intent, 'festival'); assert.match(r.reply, /आने वाले त्योहार/);
@@ -31,4 +33,12 @@ test('festivals: calendar 2026–2029, festive season, Shree answers, only admin
   ok(await api('admin', 'PUT', `/festivals/${f.id}`, { name_hi: 'स्थापना दिवस' }));
   ok(await api('admin', 'DELETE', `/festivals/${f.id}`));
   assert.ok(!ok(await api('ravi', 'GET', '/festivals?year=2027')).some(x => x.id === f.id), 'hidden');
+});
+
+test('festival message: right words, nothing on eves, solemn or unconfirmed days', async () => {
+  const { festivalMessage: m } = (await import('../../backend/dist/modules/festivals.js')).default;
+  const f = (name, x = {}) => [{ name, name_hi: null, emoji: '🎉', theme: null, tentative: false, ...x }];
+  assert.match(m(f("New Year's Day", { theme: 'newyear' }), 'en').body, /Happy New Year!/); assert.match(m(f('Dhanteras', { theme: 'diwali' }), 'en').body, /Happy Dhanteras/);
+  for (const x of [f('Good Friday'), f("New Year's Eve", { theme: 'newyear' }), f('Muharram (Ashura)'), f('Eid ul-Fitr', { theme: 'eid', tentative: true }), []]) assert.equal(m(x, 'en'), null);
+  assert.equal(ok(await api('ravi', 'GET', '/festivals/today?date=2027-03-26')).season, null, 'no "Happy" on Good Friday');
 });
