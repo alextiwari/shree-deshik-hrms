@@ -17,19 +17,9 @@ export const SALES_MODULES: SalesModule[] = [
     { href: '/crm/partners/', label: 'Associates & brokers', perm: ['crm.leads.all'], icon: I.Handshake },
     { href: '/crm/associates/', label: 'Associate tree', perm: ['crm.leads.all', 'crm.bookings'], icon: I.Network },
     { href: '/crm/targets/', label: 'Targets & incentives', perm: ['sales.targets', ...LEADS], icon: I.Target }] },
+  // Projects, inventory, 3D, charges and price approvals live in the "Projects" menu group (one place per project);
+  // every Sales / Post-sales page shows that project's inventory on top (components/ProjectInventory.tsx).
   { key: 'sales', label: 'Sales', icon: I.Building2, links: [
-    { href: '/projects-hub/', label: 'Projects (master)', perm: ['crm.inventory', 'crm.inventory.manage', 'crm.bookings', 'crm.leads.all'], icon: I.Building2 },
-    { href: '/projects-hub/stacking/', label: 'Stacking plan', perm: ['crm.inventory', 'crm.leads.own', 'crm.leads.all'], icon: I.LayoutGrid },
-    { href: '/projects-hub/pricing/', label: 'Pricing & rate plan', perm: ['crm.inventory', 'crm.inventory.manage'], icon: I.IndianRupee },
-    { href: '/projects-hub/unit-data/', label: 'Unit details sheet', perm: ['crm.inventory', 'crm.inventory.manage', 'crm.bookings'], icon: I.Sheet },
-    { href: '/projects-hub/categories/', label: 'Categories & fields', perm: ['project.categories', 'crm.inventory.manage'], icon: I.Shapes },
-    { href: '/crm/overview/', label: 'Inventory overview', perm: ['crm.inventory', 'crm.bookings'], icon: I.LayoutGrid },
-    { href: '/crm/inventory/', label: 'Inventory (units)', perm: ['crm.inventory', 'crm.leads.own'], icon: I.Building },
-    { href: '/crm/plans/', label: '3D & 2D plans', perm: ['crm.inventory', ...LEADS], icon: I.Box },
-    { href: '/crm/units/', label: 'Bulk edit units', perm: ['crm.inventory', 'crm.inventory.manage'], icon: I.Table2 },
-    { href: '/crm/charges/', label: 'Project charges', perm: ['crm.inventory', 'crm.bookings', 'crm.inventory.manage'], icon: I.ReceiptIndianRupee },
-    { href: '/crm/letter-formats/', label: 'Letter formats', perm: ['settings.manage', 'crm.inventory.manage', 'crm.bookings'], icon: I.FileSignature },
-    { href: '/crm/prices/', label: 'Price approvals', perm: ['crm.price.approve', 'crm.inventory.manage'], icon: I.BadgePercent },
     { href: '/crm/bookings/', label: 'Bookings', perm: ['crm.bookings', 'crm.receipts'], icon: I.BadgeCheck },
     { href: '/crm/clients/', label: 'Customers', perm: ['crm.bookings', 'crm.receipts', 'crm.leads.all'], icon: I.Users },
     { href: '/crm/reports/', label: 'Sales reports', perm: [...LEADS, 'crm.bookings', 'crm.receipts', 'crm.inventory'], icon: I.BarChart3 },
@@ -41,10 +31,12 @@ export const SALES_MODULES: SalesModule[] = [
     { href: '/crm/dues/', label: 'Dues & demands', perm: ['crm.receipts', 'crm.leads.all'], icon: I.CalendarClock },
     { href: '/crm/reports/?r=collection', label: 'Collection list', perm: ['crm.receipts', 'crm.leads.all'], icon: I.ListChecks },
     { href: '/crm/requests/', label: 'Buyer requests', perm: ['crm.bookings', 'crm.receipts', 'crm.leads.all'], icon: I.MessageSquare },
+    { href: '/society/', label: 'Society formation', perm: ['crm.bookings', 'crm.inventory.manage', 'crm.possession'], icon: I.Landmark },
     { href: '/loan/', label: 'Home loans', perm: ['loan.manage', 'loan.work', 'loan.view'], icon: I.Landmark }] },
   { key: 'setup', label: 'Sales setup', icon: I.Settings2, links: [
     { href: '/crm/masters/', label: 'Masters', perm: ['crm.leads.all', 'crm.inventory.manage', 'settings.manage'], icon: I.Database },
     { href: '/crm/sources/', label: 'Lead sources', perm: ['crm.leads.all', 'settings.manage'], icon: I.Radio },
+    { href: '/crm/letter-formats/', label: 'Letter formats', perm: ['settings.manage', 'crm.inventory.manage', 'crm.bookings'], icon: I.FileSignature },
     { href: '/crm/whatsapp/', label: 'WhatsApp kit', perm: ['crm.inventory.manage', 'settings.manage', 'crm.leads.all'], icon: I.MessageCircle },
     { href: '/settings/?tab=bookingform', label: 'Booking form', perm: ['settings.manage'], icon: I.FileCog }] },
 ];

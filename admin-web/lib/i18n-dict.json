@@ -3726,7 +3726,20 @@
 "Download with data": "डेटा के साथ डाउनलोड करें",
 "Choose Excel": "एक्सेल चुनें",
 "Attach this file": "यह फ़ाइल जोड़ें",
-"File attached": "फ़ाइल जुड़ी"
+"File attached": "फ़ाइल जुड़ी",
+"Society formation": "सोसायटी गठन",
+"Formation checklist": "गठन चेकलिस्ट",
+"Society details": "सोसायटी विवरण",
+"Project setup": "प्रोजेक्ट सेटअप",
+"Booked units – money due": "बुक यूनिट – बाकी पैसा",
+"Inventory – book or open a unit": "इन्वेंटरी – यूनिट बुक करें या खोलें",
+"Money due": "पैसा बाकी",
+"More than half due": "आधे से ज़्यादा बाकी",
+"Save details": "विवरण सेव करें",
+"Chief promoter": "मुख्य प्रमोटर",
+"Registration no.": "रजिस्ट्रेशन नंबर",
+"Registration date": "रजिस्ट्रेशन तारीख",
+"Society name": "सोसायटी का नाम"
 },
 "hi_en": {
 "आज (Owner)": "Today (Owner)",

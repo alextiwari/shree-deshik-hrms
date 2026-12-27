@@ -1,4 +1,5 @@
 'use client';
+import { SocietyPanel } from '@/components/Society';
 // Project Command Center: one project, one place. Everything here saves to the database and is used by the rest of the
 // system (inventory, bookings, WhatsApp kit, letters, collections …) through the same project and unit records.
 import { SmartProjectUpload, UnitTypes } from './ProjectSmart';
@@ -89,7 +90,7 @@ function CreateProject({ onClose }: { onClose: () => void }) {
 
 /* ------------------------------------------------------------------ the Command Center */
 const TABS: [string, string, any][] = [['overview', 'Overview', I.LayoutDashboard], ['details', 'Details', I.ClipboardList], ['types', 'Unit types & floor plans', I.LayoutPanelTop], ['about', 'About', I.BookOpen], ['by', 'Project by', I.Landmark],
-  ['amenities', 'Amenities', I.Trees], ['docs', 'Documents & media', I.FolderOpen], ['charges', 'Charges', I.IndianRupee], ['plans', 'Payment plans', I.CalendarClock], ['jv', 'JV & ownership', I.Handshake], ['construction', 'Construction', I.HardHat], ['custom', 'Custom sections', I.LayoutTemplate],
+  ['amenities', 'Amenities', I.Trees], ['docs', 'Documents & media', I.FolderOpen], ['charges', 'Charges', I.IndianRupee], ['plans', 'Payment plans', I.CalendarClock], ['jv', 'JV & ownership', I.Handshake], ['construction', 'Construction', I.HardHat], ['society', 'Society formation', I.Users], ['custom', 'Custom sections', I.LayoutTemplate],
   ['inventory', 'Inventory', I.Box], ['live', 'Live units & booking', I.Grid3x3], ['avail', 'Availability & clients', I.PieChart], ['plan3d', '3D & 2D plans', I.Rotate3d], ['sales', 'Sales', I.TrendingUp]];
 const INV_TABS = ['inventory', 'live', 'avail', 'plan3d', 'sales'];
 export function ProjectCommandCenter() {
@@ -101,7 +102,7 @@ export function ProjectCommandCenter() {
   if (D.error) return <ErrorBox e={D.error} />;
   const d = D.data; if (!d) return <div className="empty">Loading…</div>;
   const p = d.project; const k = d.kpis; const can = d.edit_allowed; const useAppCan = appCan; const st = STATUS[p.status] ?? [p.status, ''];
-  const tabs = TABS.filter(([t]) => (t !== 'jv' || d.jv_allowed) && (t !== 'avail' || useAppCan('crm.inventory', 'crm.inventory.manage')) && (!['live', 'plan3d'].includes(t) || useAppCan('crm.inventory', 'crm.inventory.manage', 'crm.leads.own', 'crm.leads.all', 'crm.bookings')));
+  const tabs = TABS.filter(([t]) => (t !== 'jv' || d.jv_allowed) && (t !== 'society' || useAppCan('crm.bookings', 'crm.inventory.manage', 'crm.possession', 'crm.receipts')) && (t !== 'avail' || useAppCan('crm.inventory', 'crm.inventory.manage')) && (!['live', 'plan3d'].includes(t) || useAppCan('crm.inventory', 'crm.inventory.manage', 'crm.leads.own', 'crm.leads.all', 'crm.bookings')));
   return <div className="pcc">
     <div className="pcc-crumb small muted"><a href="/projects-hub/">Projects</a> <I.ChevronRight size={12} /> {p.name} <I.ChevronRight size={12} /> <b>{TABS.find(t => t[0] === tab)?.[1]}</b></div>
     <div className="pcc-head card">
@@ -133,6 +134,7 @@ export function ProjectCommandCenter() {
       {tab === 'docs' && <Docs d={d} reload={D.reload} />}
       {tab === 'construction' && <Construction d={d} reload={D.reload} />}
       {tab === 'sales' && <Sales d={d} />}
+      {tab === 'society' && <SocietyPanel pid={p.id} />}
       {tab === 'custom' && <Custom d={d} reload={D.reload} />}
     </div>
   </div>;
