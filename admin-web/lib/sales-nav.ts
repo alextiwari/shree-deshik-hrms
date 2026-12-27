@@ -11,6 +11,7 @@ export const SALES_MODULES: SalesModule[] = [
     { href: '/crm/leads/', label: 'Leads & follow-ups', perm: LEADS, icon: I.Contact },
     { href: '/crm/pipeline/', label: 'Pipeline board', perm: LEADS, icon: I.Columns3 },
     { href: '/crm/telecall/', label: 'Telecalling', perm: ['crm.telecall'], icon: I.PhoneCall },
+    { href: '/crm/presales-ai/', label: 'AI calling & messages', perm: [...LEADS, 'crm.telecall'], icon: I.Bot },
     { href: '/crm/visits/', label: 'Site visits', perm: LEADS, icon: I.MapPin },
     { href: '/crm/quotations/', label: 'Quotations', perm: LEADS, icon: I.FileText },
     { href: '/crm/campaigns/', label: 'Marketing campaigns', perm: ['crm.campaigns', 'crm.leads.all', 'payments.record'], icon: I.Megaphone },

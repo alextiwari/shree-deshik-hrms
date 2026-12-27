@@ -1,5 +1,6 @@
 import { diff, unitHist } from './inventory';
 import { waItems, waShare } from './crm-plan';
+import { customerWrote } from './presales';
 import { applyCharges, costSheet } from './crm-charges';
 import { priceChange } from './crm-lib';
 import { cleanPayments, cleanStages, writeCustomSchedule } from './booking-edit';
@@ -88,6 +89,7 @@ export class CrmCore implements OnModuleInit, OnModuleDestroy {
         await c.query('UPDATE crm_leads SET last_activity_at=now() WHERE id=$1', [ex.id]);
         await c.query('INSERT INTO crm_lead_touches(lead_id, source, campaign_id, placement_id, ref) VALUES ($1,$2,$3,$4,$5)', [ex.id, d.source, d.campaign_id ?? null, d.placement_id ?? null, d.external_ref ?? null]);
         if (ex.owner_user_id && !d.quiet_duplicate) await this.notify.send([ex.owner_user_id], 'Lead enquired again', `${ex.name} (${ex.phone}) contacted again via ${d.source}`, 'crm', { type: 'crm_lead', id: ex.id }, c);
+        if (!d.created_by) await customerWrote(c, this.notify, ex, d.source, d.note);
         return { lead: ex, duplicate: true };
       }
       let project = d.project_id ?? null;
@@ -102,6 +104,7 @@ export class CrmCore implements OnModuleInit, OnModuleDestroy {
       await c.query(`INSERT INTO crm_activities(lead_id, kind, text, by_user) VALUES ($1,'created',$2,$3)`, [lead.id, `Lead from ${d.source}${d.note ? ' – ' + d.note.slice(0, 400) : ''}`, d.created_by ?? null]);
       const to = [owner, ...(await this.managers(c))].filter(Boolean) as number[];
       if (!d.created_by || d.created_by !== owner) await this.notify.send(to, `New lead – ${d.source}`, `${lead.name} · ${p10}${d.note ? ' · ' + d.note.slice(0, 80) : ''}. Call within 15 minutes.`, 'crm', { type: 'crm_lead', id: lead.id }, c);
+      if (!d.created_by) await customerWrote(c, this.notify, lead, d.source, d.note);
       return { lead, duplicate: false };
     });
   }
