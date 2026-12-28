@@ -25,6 +25,12 @@ grep -q 'mlkit.vision.text' android/app/proguard-rules.pro || cat >> android/app
 -dontwarn com.google.mlkit.vision.text.korean.**
 PRO
 
+# Camera photos taken from a file box on the website pages (office_web.dart)
+mkdir -p android/app/src/main/res/xml && cat > android/app/src/main/res/xml/sdi_web_paths.xml <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<paths><external-path name="external_files" path="." /><external-files-path name="app_files" path="." /><cache-path name="cache" path="." /></paths>
+XML
+
 M=android/app/src/main/AndroidManifest.xml
 python3 - "$M" <<'PY'
 import sys
@@ -52,6 +58,11 @@ if 'ScheduledNotificationReceiver' not in s:
         </receiver>
 '''
     s = s.replace("    </application>", rec + "    </application>", 1)
+if 'InAppWebViewFileProvider' not in s:
+    s = s.replace("    </application>", '''        <provider android:name="com.pichillilorenzo.flutter_inappwebview_android.InAppWebViewFileProvider" android:authorities="${applicationId}.flutter_inappwebview_android.fileprovider" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/sdi_web_paths" />
+        </provider>
+    </application>''', 1)
 # url_launcher: phone calls, maps, WhatsApp (Android 11+ package visibility)
 if '<queries>' not in s:
     q = '''    <queries>

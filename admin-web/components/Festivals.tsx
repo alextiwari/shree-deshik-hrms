@@ -31,7 +31,7 @@ export function FestiveBanner() {
   const hi = getLang() !== 'en'; const next = f.upcoming.slice(0, 4);
   const day = (d: string) => new Date(d + 'T00:00:00Z').toLocaleDateString(hi ? 'hi-IN' : 'en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   return <div className={`fest-banner ${f.season ? 'on t-' + f.season.theme : ''}`}>
-    {f.season && ['christmas', 'newyear'].includes(f.season.theme) && <div className="fest-snow" aria-hidden="true">{Array.from({ length: 28 }, (_, i) => <i key={i} style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i * 0.43) % 6}s`, animationDuration: `${6 + (i % 5)}s` }} />)}</div>}
+    {f.season && f.season.theme === 'christmas' && <div className="fest-snow" aria-hidden="true">{Array.from({ length: 28 }, (_, i) => <i key={i} style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i * 0.43) % 6}s`, animationDuration: `${6 + (i % 5)}s` }} />)}</div>}
     {f.season && <div className="fest-greet"><span className="fest-emoji">{f.season.emoji}</span><b>{seasonText(f.season)}</b></div>}
     {next.length > 0 && <div className="fest-next"><span className="muted small">{hi ? 'आने वाले त्योहार' : 'Coming festivals'}:</span>{next.map(x => <span key={x.id} className="fest-chip">{x.emoji} {hi ? (x.name_hi ?? x.name) : x.name} · {day(x.fest_date)}{x.tentative ? '*' : ''}</span>)}
       <a className="small" href="/festivals/">{hi ? 'पूरा कैलेंडर' : 'Full calendar'} →</a></div>}

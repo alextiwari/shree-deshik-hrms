@@ -1,4 +1,5 @@
 'use client';
+import { tell } from './app-bridge';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { get, token, setToken } from './api';
 
@@ -30,7 +31,7 @@ export function AppProvider({ children, audience = 'admin' }: { children: React.
     if (branding?.favicon_url) { const l: any = document.querySelector('link[rel=icon]') || document.head.appendChild(Object.assign(document.createElement('link'), { rel: 'icon' })); l.href = branding.favicon_url; }
     document.title = `${branding.company_name ?? 'HRMS'} – ${audience === 'employee' ? 'Employee' : 'Admin'}`;
   }, [branding, mode, audience]);
-  const setMode = (m: 'light' | 'dark') => { localStorage.setItem('sdi.mode', m); mem.mode = m; setModeS(m); };
+  const setMode = (m: 'light' | 'dark') => { localStorage.setItem('sdi.mode', m); tell('sdiMode', m); mem.mode = m; setModeS(m); };
   const can = (...p: string[]) => !!me && (me.permissions.includes('*') || p.some(x => me.permissions.includes(x)));
   const logout = () => { setToken(null); location.href = audience === 'employee' ? '/m/' : '/login/'; };
   return <C.Provider value={{ me, branding, mode, setMode, reload, can, logout, loading }}>{children}</C.Provider>;

@@ -55,7 +55,7 @@ export class UpdatesController {
 
   /** "Update now" (Super Admin): the host script picks this up within ~5 minutes. */
   @Post('updates/request') async request(@User() u: AuthUser) {
-    if (u.role !== 'super_admin') throw new ForbiddenException('Only the Super Admin can update the server');
+    if (!['super_admin', 'admin'].includes(u.role)) throw new ForbiddenException('Only the Super Admin or Admin can update the server');
     fs.writeFileSync(path.join(config.storageDir, '.update-now'), JSON.stringify({ by: u.email, at: new Date().toISOString() }));
     await this.audit.log(u, 'server.update_requested', 'system', null); return { ok: true, message: 'Update will start within 5 minutes. The app keeps working; it restarts for a few seconds.' };
   }

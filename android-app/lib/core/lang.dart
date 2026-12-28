@@ -18,6 +18,21 @@ class L {
   }
   /// English text used across the screens → Hindi / Gujarati.
   static const Map<String, Map<String, String>> _e = {
+    // ---- full version in the app (office_web.dart)
+    "Overview": {'hi': "मुख्य", 'gu': "મુખ્ય"},
+    "Pre-sales": {'hi': "प्री-सेल्स", 'gu': "પ્રી-સેલ્સ"},
+    "Post-sales": {'hi': "पोस्ट-सेल्स", 'gu': "પોસ્ટ-સેલ્સ"},
+    "Accounts": {'hi': "हिसाब-किताब", 'gu': "હિસાબ-કિતાબ"},
+    "Administration": {'hi': "प्रशासन", 'gu': "વહીવટ"},
+    "Phone tools": {'hi': "फ़ोन टूल", 'gu': "ફોન ટૂલ"},
+    "Compass, live location, calling from this phone": {'hi': "कम्पास, लाइव लोकेशन, इसी फ़ोन से कॉल", 'gu': "કમ્પાસ, લાઇવ લોકેશન, આ જ ફોનથી કૉલ"},
+    "Sales app (calls & follow-ups)": {'hi': "सेल्स ऐप (कॉल और फॉलो-अप)", 'gu': "સેલ્સ એપ (કૉલ અને ફોલો-અપ)"},
+    "Opening file…": {'hi': "फ़ाइल खुल रही है…", 'gu': "ફાઇલ ખુલી રહી છે…"},
+    "File could not be opened": {'hi': "फ़ाइल नहीं खुली", 'gu': "ફાઇલ ખુલી નહીં"},
+    "No app on this phone can open this file": {'hi': "इस फ़ोन में यह फ़ाइल खोलने वाला ऐप नहीं है", 'gu': "આ ફોનમાં આ ફાઇલ ખોલે એવી એપ નથી"},
+    "Could not open this link": {'hi': "यह लिंक नहीं खुला", 'gu': "આ લિંક ખુલી નહીં"},
+    "No internet connection": {'hi': "इंटरनेट नहीं है", 'gu': "ઇન્ટરનેટ નથી"},
+    "Try again": {'hi': "फिर कोशिश करें", 'gu': "ફરી પ્રયાસ કરો"},
     // ---- project map
     "Location": {'hi': "लोकेशन", 'gu': "લોકેશન"},
     // ---- project command center (phone)

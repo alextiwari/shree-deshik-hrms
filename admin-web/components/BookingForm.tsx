@@ -1,4 +1,5 @@
 'use client';
+import { inApp } from '@/lib/app-bridge';
 /** Booking form – two templates (Original = company's own 12-page form, Premium = redesign). Preview, print, download, save to booking. */
 import { useEffect, useState } from 'react';
 import * as I from 'lucide-react';
@@ -24,7 +25,7 @@ export function BookingFormPanel({ id }: { id: number }) {
   const toast = useToast(); const l = useLoad<any>(`/crm/bookings/${id}/booking-forms`, [id]);
   const [t, setT] = useState<string | null>(null); const [url, setUrl] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [err, setErr] = useState<any>(null); const [edit, setEdit] = useState(false);
   const tpl = t ?? l.data?.template ?? 'original';
-  const show = async () => { setBusy(true); setErr(null); try { setUrl(await pdfBlob(`/crm/bookings/${id}/booking-form.pdf?template=${tpl}`)); } catch (e) { setErr(e); } finally { setBusy(false); } };
+  const show = async () => { setBusy(true); setErr(null); try { const u = await pdfBlob(`/crm/bookings/${id}/booking-form.pdf?template=${tpl}`); if (inApp()) { const a = document.createElement('a'); a.href = u; a.download = `Booking-form-${tpl}-${id}.pdf`; a.click(); } else setUrl(u); } catch (e) { setErr(e); } finally { setBusy(false); } };
   const print = () => { const f = document.getElementById('bf-frame') as HTMLIFrameElement | null; try { f?.contentWindow?.focus(); f?.contentWindow?.print(); } catch { if (url) window.open(url, '_blank'); } };
   const dl = () => { if (!url) return; const a = document.createElement('a'); a.href = url; a.download = `Booking-form-${tpl}-${id}.pdf`; a.click(); };
   const save = async () => { setBusy(true); try { const r = await post(`/crm/bookings/${id}/booking-form`, { template: tpl }); toast(`Saved to booking documents (version ${r.version})`); l.reload(); } catch (e: any) { toast(e.message, true); } finally { setBusy(false); } };
