@@ -509,6 +509,18 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - Society formation: `backend/src/modules/society.ts`, tables `project_society` (details + steps jsonb) and `project_society_members` (form, ID copies, share money, deposit, bye-laws per booked / sold unit – never ID numbers). API `GET/PUT projects/:id/society`, `PUT projects/:id/society/members/:unitId`. Web: Post-sales → Society formation (`/society/`) and project page tab "Society formation" (`components/Society.tsx`). Test `tests/e2e/zzzzz-society.test.mjs`.
 - Ayodhya Villa customer data stays out of this repo: import it with Bookings → Import bookings (Excel with UNIT NO. / CUSTOMER / CONTACT NO. / AGREEMENT VALUE / TOTAL PENDING).
 
+## Easier projects and bookings (28 Dec 2026)
+- `components/EasyView.tsx`: `NumCards` (number cards, also used as filters), `UnitMap` (wing → floor rows, top floor first; plain grid when a project has no floors), `BookingStages` (Booked → Agreement → Registered → Possession from booked_on / agreement_date / registry_date / handover), `openItems` (what is still pending for one booking). Display only, no new API.
+- Booking window (`BookingModal`): stages + 4 number cards on top, then tabs Summary, Payments, Cost sheet / owners / KYC, Customer & loan, Documents & letters, Possession. All earlier functions are kept, only moved. `PostSales` takes `part` ('pay' | 'docs').
+- Project page: 5 steps (Overview, Units & booking, Price & payment plans, Project details, Site & documents) with the old pages under them; `?tab=` links unchanged. The Overview starts with the unit map (`ProjectInventory fixedPid`).
+- Customer portal opens on "My home" (4 cards, schedule, updates, documents). The phone app is not changed.
+
+## Menu, booking steps, leads (28 Dec 2026, second part)
+- Menu (`Shell.tsx`): one group open at a time; the arrow closes every group, also the one with the current page (that was not possible before). `ctx.tsx` and `Shell.tsx` keep user, theme, counts, open group and scroll place between pages, so the menu does not blink or restart. Order is fixed in `ORDER`; Administration (with Sales setup inside) is always last. More pages that do one job are one entry with tabs (`lib/menu-merge.ts`).
+- Inventory is only inside a project (Projects → project → Inventory). `/crm/inventory/`, `/crm/overview/`, `/crm/units/`, `/crm/plans/`, `/crm/charges/`, stacking, pricing and unit-data pages keep their address, show a way back to the project, and are not in the menu. People who only have `crm.leads.own` cannot open projects, so they get "Available units" instead (`unless`).
+- Bookings (`BookingDesk.tsx`): project → building (only with more than one block) → unit (only with units) → full booking on the page (`BookingModal inline`) with earlier bookings of the unit; without a unit: totals, bookings and the "Cancelled" history of the project. `?project=` and `?unit=` work as links.
+- Leads: number cards, source cards, Hot / Warm / Cold; phones show cards with call and WhatsApp buttons. Telecalling: same filters, tap a name to call that person next.
+
 ## Department agents + festivals that hide themselves (migration 067, 28 Dec 2026)
 - `backend/src/modules/data-agents.ts`: agents hr, projects, sales, postsales, accounts, society. `RULES` = which empty field each agent asks for (find SQL + guarded UPDATE that writes only while the field is still empty). Add a field = add a rule. Never add Aadhaar / PAN / bank fields; answers that look like those numbers are refused.
 - Questions in `agent_questions` (open / skipped 7 days / answered / filled elsewhere). Scan every morning after 9:30 IST (`DataAgentsDaily`, one notification per person), at most every 6 hours on use, or "Check now".
@@ -523,3 +535,12 @@ Audit result: HRMS, attendance/GPS, leave, payroll, CRM/leads/sales, inventory, 
 - Messages: `crm_outbox`, one row per message (`dedupe`). Brochure starts as `needs_ok` – never remove this step (owner). Visit fixed / day before / 2 hours before / thank you are made from `crm_visits`; a moved or cancelled visit skips the old ones. Automatic sending uses the WhatsApp Business connection of the attendance report plus one approved template per message (body variables {{1}}…); otherwise status `manual` = one tap on wa.me.
 - Outside production the voice and WhatsApp addresses point to 127.0.0.1:54398 (fake server in `tests/e2e/zzzzz-presales-ai.test.mjs`), so a test copy can never call a customer.
 - Not done: Android app page (notifications arrive there), two-way WhatsApp chat.
+
+## Full version in the Android app, phone menu bar (28 Dec 2026)
+- Website on phones (≤ 860px): bottom bar `.mbar` with every menu group (slide left / right); a group opens its pages in a sheet (`.gsheet`), both in `Shell.tsx`. Every menu page must fit 390px (check `documentElement.scrollWidth`).
+- Android: `lib/screens/office_web.dart` (`flutter_inappwebview`) shows the website itself inside the app, logged in with the app's token (set only for our own server, before the page starts). Anything added to the website is in the app at once – no second copy of office screens. Everyone whose rights open the website gets it (`Office.allowed`, same list as `Shell.tsx`); Admin and Super Admin start there.
+- One frame: the website reports its groups (`admin-web/lib/app-bridge.ts` → `sdiMenu`) and the app draws them in its own bar together with Home, Attendance, Leave, Money, Me (`shell.dart` `_BottomBar`). In the app the website hides its own bar and Shree button (`html.in-app`, user agent `SDIApp/<build>`). "Phone tools" keeps what needs the phone: compass, live location, site work, role preview, the call app.
+- Handed to the phone: files and Excel (`sdiSave`, `/api/...` links), printing (Android print), calls / WhatsApp / maps, camera, microphone, location, language, dark mode, log out, Back key (`sdiBack`).
+- Without internet, or with an older server, the app's own screens stay as before.
+- Admin may now also see Backups and press "Update now" (was Super Admin only). Still only Super Admin: reset sales data, change a Super Admin account, approve high-risk rights.
+

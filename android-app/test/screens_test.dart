@@ -15,6 +15,7 @@ import 'package:sdi_employee/screens/onboarding.dart';
 import 'package:sdi_employee/screens/common.dart';
 import 'package:sdi_employee/screens/shell.dart';
 import 'package:sdi_employee/screens/admin.dart';
+import 'package:sdi_employee/screens/office_web.dart';
 import 'package:sdi_employee/screens/crm.dart';
 import 'package:sdi_employee/screens/vastu.dart';
 
@@ -23,7 +24,7 @@ class PeopleListHost extends StatelessWidget { PeopleListHost({super.key}); @ove
 class DashboardCardsHost extends StatelessWidget { const DashboardCardsHost({super.key}); @override Widget build(BuildContext c) => Scaffold(body: Loader<List>(load: () async => List.from(await Api.I.get('/attendance/daily')), builder: (c, d, _) => PeopleList(title: 'Present today', rows: d.cast<Map>().where((r) => r['punch_in_at'] != null).toList()))); }
 
 String iso(DateTime d) => d.toUtc().toIso8601String();
-List mePerms = [];
+List mePerms = []; String meRole = 'employee';
 
 Future<void> loadFonts() async {
   final root = Platform.environment['FLUTTER_ROOT'] ?? '';
@@ -90,7 +91,7 @@ http.Client mockServer() {
     'status': const ['available', 'booked', 'hold', 'available', 'sold'][(f + u) % 5]}];
   routes['/crm/projects/2/charges/preview'] = {'total': 3912000, 'charges': [{'name': 'GST', 'amount': 180000}, {'name': 'Stamp duty', 'amount': 132000}]};
   return MockClient((req) async {
-    if (req.url.path.endsWith('/auth/me')) { final m = Map<String, dynamic>.from(routes['/auth/me']); m['permissions'] = mePerms; return http.Response(jsonEncode(m), 200, headers: {'content-type': 'application/json; charset=utf-8'}); }
+    if (req.url.path.endsWith('/auth/me')) { final m = Map<String, dynamic>.from(routes['/auth/me']); m['permissions'] = mePerms; m['role'] = meRole; return http.Response(jsonEncode(m), 200, headers: {'content-type': 'application/json; charset=utf-8'}); }
     final key = req.url.path.replaceFirst('/api', '') + (req.url.query.isEmpty ? '' : '?${req.url.query}');
     final body = routes[key] ?? routes[req.url.path.replaceFirst('/api', '')];
     return http.Response(jsonEncode(body ?? {}), body == null ? 404 : 200, headers: {'content-type': 'application/json; charset=utf-8'});
@@ -130,7 +131,7 @@ void main() {
   testWidgets('admin section', (t) async {
     t.view.physicalSize = const Size(390, 844) * 3; t.view.devicePixelRatio = 3; addTearDown(t.view.reset);
     mePerms = ['*'];
-    for (final (i, n) in [(5, '11_admin')]) { await shot(t, const Shell(), n, then: () async { await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); await t.pump(); await t.tap(find.byKey(ValueKey('nav_$i'))); await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); }); }
+    for (final (i, n) in [(5, '11_admin')]) { await shot(t, const Shell(), n, then: () async { await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); await t.pump(); await t.drag(find.byKey(const ValueKey('nav_0')), const Offset(-600, 0)); await t.pump(const Duration(milliseconds: 400)); await t.tap(find.byKey(ValueKey('nav_$i'))); await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); }); }
     await shot(t, Builder(builder: (_) => const MaterialsPageHost()), '12_material_stock');
     await shot(t, Builder(builder: (_) => const ApprovalsPage()), '13_approvals');
     await shot(t, Builder(builder: (_) => PeopleListHost()), '14_present_list');
@@ -153,7 +154,7 @@ void main() {
     t.view.physicalSize = const Size(390, 844) * 3; t.view.devicePixelRatio = 3; addTearDown(t.view.reset);
     mePerms = ['*'];
     for (final (i, n) in [(-1, '15_sales_home'), (1, '16_sales_leads'), (3, '17_sales_projects'), (4, '18_sales_reports'), (5, '19_sales_more')]) {
-      await shot(t, const Shell(), n, then: () async { await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); await t.pump(); await t.tap(find.byKey(const ValueKey('nav_6')));
+      await shot(t, const Shell(), n, then: () async { await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); await t.pump(); await t.drag(find.byKey(const ValueKey('nav_0')), const Offset(-600, 0)); await t.pump(const Duration(milliseconds: 400)); await t.tap(find.byKey(const ValueKey('nav_6')));
         await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 400)); }); await t.pump();
         if (i >= 0) { await t.tap(find.byKey(ValueKey('sales_nav_$i'))); await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 400)); }); await t.pump(); } });
     }
@@ -170,9 +171,21 @@ void main() {
   testWidgets('sales app – sales executive', (t) async {
     t.view.physicalSize = const Size(390, 844) * 3; t.view.devicePixelRatio = 3; addTearDown(t.view.reset);
     mePerms = ['crm.leads.own'];
-    await shot(t, const Shell(), '22_sales_more_executive', then: () async { await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); await t.pump(); await t.tap(find.byKey(const ValueKey('nav_5')));
+    await shot(t, const Shell(), '22_sales_more_executive', then: () async { await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); await t.pump(); await t.drag(find.byKey(const ValueKey('nav_0')), const Offset(-600, 0)); await t.pump(const Duration(milliseconds: 400)); await t.tap(find.byKey(const ValueKey('nav_5')));
       await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 400)); }); await t.pump(); await t.tap(find.byKey(const ValueKey('sales_nav_5'))); await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 400)); }); await t.pump(); });
     mePerms = [];
+  });
+  testWidgets('full version for Admin: one bar with the website groups', (t) async {
+    t.view.physicalSize = const Size(390, 844) * 3; t.view.devicePixelRatio = 3; addTearDown(t.view.reset);
+    mePerms = ['*']; meRole = 'admin'; Office.supported = true; Office.testPage = const Center(child: Text('OFFICE PAGE'));
+    void menu() { // the website reports this; it is cleared when the page closes
+      Office.groups.value = ['Overview', 'Projects', 'Pre-sales', 'Sales', 'Post-sales', 'Construction', 'HR', 'Accounts', 'Administration']; Office.active.value = 'Sales'; Office.badge.value = 3; }
+    menu();
+    Future<void> wait() async { await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); await t.pump(); await t.pump(const Duration(milliseconds: 400)); }
+    await shot(t, const Shell(), '27_admin_full', then: () async { await wait(); expect(find.text('OFFICE PAGE'), findsOneWidget); expect(find.text('Projects'), findsOneWidget); });
+    menu();
+    await shot(t, const Shell(), '28_admin_bar_end', then: () async { await wait(); await t.drag(find.byKey(const ValueKey('nav_3')), const Offset(-1200, 0)); await wait(); expect(find.text('Phone tools'), findsOneWidget); await t.tap(find.text('Phone tools')); await wait(); expect(find.text('Vastu Compass'), findsOneWidget); });
+    Office.supported = false; Office.testPage = null; Office.groups.value = const []; mePerms = []; meRole = 'employee';
   });
   testWidgets('tablet', (t) async {
     t.view.physicalSize = const Size(800, 1280) * 2; t.view.devicePixelRatio = 2; addTearDown(t.view.reset);

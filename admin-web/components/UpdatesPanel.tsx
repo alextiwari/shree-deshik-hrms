@@ -10,7 +10,7 @@ import { PhoneVersions } from '@/components/SecurityPanel';
 export function UpdatesPanel() {
   const toast = useToast(); const { me } = useApp(); const st = useLoad<any>('/updates/status'); const pol = useLoad<any>('/public/app-version');
   const [notes, setNotes] = useState('');
-  const s = st.data; const superAdmin = me?.role === 'super_admin';
+  const s = st.data; const superAdmin = ['super_admin', 'admin'].includes(me?.role ?? '');
   return <><div className="grid g2">
     <div className="card"><div className="card-h"><h3><I.Server size={15} style={{ verticalAlign: -2 }} /> Server</h3></div><div className="card-b">
       <div className="kv"><span className="muted">Website version</span><b style={{ fontSize: 18 }}>{s?.server?.version ? `v${s.server.version}` : '—'} <span className="small muted mono">({s?.server?.commit ?? '—'})</span></b></div>

@@ -150,7 +150,7 @@ export class ExtrasController {
 
   // ---------------------------------------------------------------- backups (nightly dumps written by the backup container)
   private dir() { return process.env.BACKUP_DIR || '/backups'; }
-  private async superAdmin(u: AuthUser) { const r = await this.db.one('SELECT r.key FROM users us JOIN roles r ON r.id=us.role_id WHERE us.id=$1', [u.userId]); if (r?.key !== 'super_admin') throw new ForbiddenException('Only the Super Admin can see backups'); }
+  private async superAdmin(u: AuthUser) { const r = await this.db.one('SELECT r.key FROM users us JOIN roles r ON r.id=us.role_id WHERE us.id=$1', [u.userId]); if (!['super_admin', 'admin'].includes(r?.key)) throw new ForbiddenException('Only the Super Admin or Admin can see backups'); }
   @Get('admin/backups') async backups(@User() u: AuthUser) {
     await this.superAdmin(u); const dir = this.dir(); if (!fs.existsSync(dir)) return { available: false, files: [], status: null };
     const files = fs.readdirSync(dir).filter(f => /^(hrms|storage)-\d{8}-\d{6}\.(dump|tar\.gz)$/.test(f)).map(f => { const st = fs.statSync(path.join(dir, f)); return { name: f, size: st.size, at: st.mtime }; }).sort((a, b) => +b.at - +a.at);

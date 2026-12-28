@@ -17,8 +17,9 @@ import 'vastu.dart';
 import '../core/lang.dart';
 
 /// (66) Admin section in the mobile app – shown to Super Admin, Admin/Manager, Founder, Director, Accountant, Supervisors.
+/// [phoneOnly]: the full version already has every office page, so only what needs the phone itself stays here.
 /// Everyone sees only what their rights allow (the server checks every call).
-class AdminScreen extends StatefulWidget { final List perms; const AdminScreen({super.key, required this.perms}); @override State<AdminScreen> createState() => _S(); }
+class AdminScreen extends StatefulWidget { final List perms; final bool phoneOnly; final VoidCallback? onSales; const AdminScreen({super.key, required this.perms, this.phoneOnly = false, this.onSales}); @override State<AdminScreen> createState() => _S(); }
 class _S extends State<AdminScreen> {
   bool can(String p) => widget.perms.contains('*') || widget.perms.contains(p);
   @override Widget build(BuildContext c) {
@@ -41,12 +42,13 @@ class _S extends State<AdminScreen> {
       if (can('vastu.compass')) (Icons.explore_outlined, L.t('Vastu Compass'), Brand.orange, VastuPage(canGrant: can('roles.manage')), ''),
       if (can('roles.manage')) (Icons.visibility_outlined, L.t('View as a role'), Brand.navy3, const RolePreviewPage(), ''),
     ];
-    final tiles = [for (final t in all) if (t.$5.isEmpty || !myHidden.contains(t.$5)) (t.$1, t.$2, t.$3, t.$4)];
+    final tiles = [for (final t in all) if (widget.phoneOnly ? (t.$5.isEmpty || t.$5 == '/gps/' || t.$5 == '/sites/') : (t.$5.isEmpty || !myHidden.contains(t.$5))) (t.$1, t.$2, t.$3, t.$4)];
     return Scaffold(body: Column(children: [
-      PageTitle(L.t('Admin'), sub: L.t('Dashboard, approvals, material, team')),
+      PageTitle(L.t(widget.phoneOnly ? 'Phone tools' : 'Admin'), sub: L.t(widget.phoneOnly ? 'Compass, live location, calling from this phone' : 'Dashboard, approvals, material, team')),
       Expanded(child: ListView(padding: const EdgeInsets.all(14), children: [Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (can('attendance.read')) const DashboardCards(),
-        const SizedBox(height: 14), Section(L.t('Manage')),
+        if (!widget.phoneOnly && can('attendance.read')) const DashboardCards(),
+        if (widget.onSales != null) Card(child: ListTile(leading: const IconBox(Icons.phone_in_talk_outlined, Brand.orange, size: 42), title: Text(L.t('Sales app (calls & follow-ups)'), style: const TextStyle(fontWeight: FontWeight.w700)), trailing: const Icon(Icons.chevron_right), onTap: widget.onSales)),
+        const SizedBox(height: 14), if (!widget.phoneOnly) Section(L.t('Manage')),
         Card(child: Padding(padding: const EdgeInsets.fromLTRB(8, 14, 8, 10), child: AdaptiveGrid(children: [for (final t in tiles) InkWell(borderRadius: BorderRadius.circular(16), onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => t.$4)),
           child: Column(mainAxisSize: MainAxisSize.min, children: [IconBox(t.$1, t.$3, size: 50), const SizedBox(height: 7), Text(t.$2, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600))]))]))),
       ]))]))]));

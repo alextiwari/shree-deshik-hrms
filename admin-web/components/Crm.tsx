@@ -8,7 +8,7 @@ import { InventoryShareModal } from '@/components/InventoryShare';
 import { api, get, post, patch, put, upload, inr, fmtDate, fmtDT, apiBase, fileUrl } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
 import { SourceManager } from '@/components/Campaigns';
-import { BookingsHub, CustomerEdit, PossessionPanel } from '@/components/CrmCustomers';
+import { CustomerEdit, PossessionPanel } from '@/components/CrmCustomers';
 import { SampleBtn } from '@/components/Sample';
 import { QuotationModal, shareOnWhatsApp } from '@/components/Quotes';
 import { BookingFormPanel, TemplatePick } from '@/components/BookingForm';
@@ -18,6 +18,7 @@ import { ProjectLocation } from '@/components/ProjectLocation';
 import { BookingEditor, fromPlan, PaymentsEditor, StagesEditor, toApi, type Pay, type Stage } from '@/components/BookingEdit';
 import { AddCheque, ChequeList, PayDetails, useAccounts } from '@/components/Payments';
 import { BookingExtras } from '@/components/BookingExtras';
+import { BookingStages, NumCards, OpenItems, openItems } from '@/components/EasyView';
 
 /* ============================================================ helpers */
 export const ST_LABEL: Record<string, string> = { new: 'New', very_interested: 'Very interested', warm: 'Warm', cold: 'Cold', in_followup: 'In follow-up', ready_to_visit: 'Ready to visit', visit_done: 'Visit done', negotiation: 'Negotiation', booked: 'Booked', lost: 'Lost',
@@ -257,29 +258,46 @@ export function CostSheet({ b, onChanged }: { b: any; onChanged?: () => void }) 
     <a className="btn sm mt" href={`/crm/costsheet/?id=${b.id}`} target="_blank" rel="noreferrer"><I.Printer size={13} />Print / PDF</a></>;
 }
 
-export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged?: () => void }) {
+/** A booking as a window, or `inline` as a part of the Bookings page. */
+function BookingFrame({ inline, title, onClose, children }: { inline?: boolean; title: string; onClose: () => void; children: ReactNode }) {
+  return inline ? <section className="card card-b"><h2 style={{ margin: '0 0 12px' }}>{title}</h2>{children}</section> : <Modal size="xl" title={title} onClose={onClose}>{children}</Modal>;
+}
+export function BookingModal({ id, onClose, onChanged, inline }: { id: number; onClose: () => void; onChanged?: () => void; inline?: boolean }) {
   const B = useLoad<any>(`/crm/bookings/${id}`); const meta = useMeta(); const toast = useToast(); const [r, setR] = useState<any>(null); const [edit, setEdit] = useState(false); const accs = useAccounts(); const [chq, setChq] = useState(false); const [mv, setMv] = useState<any>(null); const [err, setErr] = useState<any>(null); const b = B.data; const m = meta.data;
-  if (!b) return <Modal title="Booking" onClose={onClose}><div className="empty">Loading…</div></Modal>;
-  const bal = b.net - (b.received ?? 0); const ph = !!b.payments_hidden;
-  return <Modal size="lg" title={`Booking #${b.id} – ${b.buyer_name}`} onClose={onClose}>
+  const PS = useLoad<any>(`/crm/bookings/${id}/post-sales`); const PO = useLoad<any>(`/crm/bookings/${id}/possession`);
+  const [tab, setTab] = useState('sum'); const [seen, setSeen] = useState<string[]>(['sum']); const go = (t: string) => { setTab(t); setSeen(x => x.includes(t) ? x : [...x, t]); };
+  useEffect(() => { if (b) { PS.reload(); PO.reload(); } }, [b]);
+  if (!b) return <BookingFrame inline={inline} title="Booking" onClose={onClose}><div className="empty">{B.error ? <ErrorBox e={B.error} /> : 'Loading…'}</div></BookingFrame>;
+  const bal = b.net - (b.received ?? 0); const ph = !!b.payments_hidden; const next = (PS.data?.schedule ?? []).find((s: any) => s.state !== 'paid');
+  const TABS: [string, string, any][] = [['sum', 'Summary', I.LayoutDashboard], ['pay', 'Payments', I.IndianRupee], ['cost', 'Cost sheet, owners & KYC', I.ReceiptText], ['cust', 'Customer & loan', I.UserRound], ['docs', 'Documents & letters', I.FolderOpen], ['poss', 'Possession', I.KeyRound]];
+  return <BookingFrame inline={inline} title={`${b.buyer_name} · ${b.project} ${b.unit} (booking #${b.id})`} onClose={onClose}>
     <div className="row mb" style={{ justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}>
       <a className="btn" href={`/crm/client/?phone=${encodeURIComponent(b.phone)}`}><I.Contact size={15} />Client page</a>
       <a className="btn" href={`/crm/soa/?id=${b.id}`} target="_blank" rel="noreferrer"><I.FileText size={15} />Statement of account</a>
       {b.status === 'active' && m?.me.bookings && <button className="btn primary" onClick={() => setEdit(true)}><I.PencilLine size={15} />Edit booking (plan, payments, price, unit)</button>}</div>
     {edit && <BookingEditor id={id} onClose={() => setEdit(false)} onChanged={() => { B.reload(); onChanged?.(); }} />}
-    <div className="grid g3 mb"><Stat icon={<I.IndianRupee size={18} />} label="Net price" value={cr(b.net)} /><Stat icon={<I.Wallet size={18} />} label="Received" value={cr(b.received)} color="var(--c-success)" /><Stat icon={<I.Hourglass size={18} />} label="Balance" value={cr(bal)} color={bal > 0 ? 'var(--c-warning)' : 'var(--c-success)'} /></div>
-    <div className="progress mb"><div style={{ width: `${Math.min(100, b.received / b.net * 100)}%`, background: 'var(--c-success)' }} /></div>
-    {[['Unit', `${b.project} · ${b.unit} · ${b.config ?? ''} ${b.area_sqft ? b.area_sqft + ' sq ft' : ''}`], ['Booked on', fmtDate(b.booked_on)], ['Price / discount', `${inr(b.price)} − ${inr(b.discount)}`], ...(b.agreement_value ? [['Agreement value', inr(b.agreement_value)]] : []), ['Plan', `${b.plan}${b.custom_plan ? ' (own plan)' : ''}`], ['Sales person', b.owner_name], ['Channel partner', b.partner ? `${b.partner} (${b.commission_pct}%)` : 'Direct'], ['Mobile', b.phone], ['Construction', `${b.progress_pct ?? 0}%`]].map(([k, v]) => <div key={k} className="kv"><span className="muted">{k}</span><b>{v}</b></div>)}
-    <div className="kv"><span className="muted">Home loan</span><span className="row">{b.loan_bank ? <>{b.loan_bank} · {cr(b.loan_amount)}<select value={b.loan_status ?? 'docs_pending'} onChange={async e => { await patch(`/crm/bookings/${id}`, { loan_status: e.target.value }); B.reload(); }}>{['docs_pending', 'in_process', 'sanctioned', 'disbursed'].map(x => <option key={x} value={x}>{x.replace('_', ' ')}</option>)}</select></> : 'Self funded'}</span></div>
-    {!ph && <CostSheet b={b} onChanged={() => B.reload()} />}
-    <h3>Receipts</h3><ErrorBox e={err} />
+    <ErrorBox e={err} />
+    <BookingStages b={b} handover={PO.data?.handover} />
+    <NumCards cards={[
+      { k: 'net', label: 'Deal value', value: ph ? '—' : cr(b.net), sub: ph ? 'Hidden for your login' : b.agreement_value ? `Agreement ${cr(b.agreement_value)}` : `${b.project} · ${b.unit}`, color: '#14264B', icon: I.IndianRupee },
+      { k: 'got', label: 'Received', value: ph ? '—' : cr(b.received), sub: ph || !b.net ? undefined : `${Math.round(b.received / b.net * 100)}% of the deal`, color: '#16a34a', icon: I.Wallet, pct: ph || !b.net ? undefined : b.received / b.net * 100 },
+      { k: 'bal', label: 'Balance', value: ph ? '—' : cr(bal), sub: ph ? undefined : bal > 0 ? 'Still to come' : 'Fully paid', color: '#F2A33A', icon: I.Hourglass },
+      { k: 'next', label: PS.data?.due_now > 0 ? 'Due now' : 'Next payment', value: ph ? '—' : PS.data?.due_now > 0 ? cr(PS.data.due_now) : next ? cr(next.balance ?? next.amount) : bal > 0 ? '—' : 'None', sub: ph || !next ? undefined : `${next.stage}${next.due_date ? ` · ${fmtDate(next.due_date)}` : ''}`, tone: PS.data?.due_now > 0 ? 'bad' : undefined, color: '#E06A37', icon: I.CalendarClock, onClick: () => go('pay') }]} />
+    <div className="bk-tabs" role="tablist" aria-label="Booking">{TABS.map(([k, l, Ic]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => go(k)}><Ic size={16} />{l}</button>)}</div>
+    {seen.includes('sum') && <div className="bk-pane" role="tabpanel" hidden={tab !== 'sum'}>
+      <div className="ev-two"><section className="ev-card"><h3>Customer & unit</h3>
+    {([['Unit', `${b.project} · ${b.unit} · ${b.config ?? ''} ${b.area_sqft ? b.area_sqft + ' sq ft' : ''}`], ['Booked on', fmtDate(b.booked_on)], ['Price / discount', `${inr(b.price)} − ${inr(b.discount)}`], ...(b.agreement_value ? [['Agreement value', inr(b.agreement_value)]] : []), ['Plan', `${b.plan}${b.custom_plan ? ' (own plan)' : ''}`], ['Sales person', b.owner_name], ['Channel partner', b.partner ? `${b.partner} (${b.commission_pct}%)` : 'Direct'], ['Mobile', b.phone], ['Construction', `${b.progress_pct ?? 0}%`]] as [string, any][]).map(([k, v]) => <div key={k} className="kv"><span className="muted">{k}</span><b>{v}</b></div>)}
+      </section><OpenItems items={openItems(b, PS.data, ph)} go={go} /></div>
+    </div>}
+    {seen.includes('pay') && <div className="bk-pane" role="tabpanel" hidden={tab !== 'pay'}>
+      <PostSales booking={b} part="pay" onChanged={B.reload} />
+    <h3>Receipts</h3>
     {ph && <div className="note">Payment details are hidden for your login.</div>}{(b.receipts ?? []).map((x: any) => <div key={x.id} className="kv"><span>{x.receipt_no} · {fmtDate(x.paid_on)} · {x.mode}{x.instrument_no ? ' · ' + x.instrument_no : x.reference ? ' · ' + x.reference : ''}{x.payer_bank ? ` · ${x.payer_bank}${x.payer_acc_last4 ? ' ··' + x.payer_acc_last4 : ''}` : ''}{x.payer_name ? ` · by ${x.payer_name}` : ''}{!x.verified_at && <span className="badge b-amber" style={{ marginLeft: 4 }}>being checked</span>} <a className="small" href={`/crm/letter/?kind=receipt&id=${id}&receipt=${x.id}`} target="_blank" rel="noreferrer">receipt PDF</a></span><b>{inr(x.amount)}</b></div>)}{!b.receipts.length && <div className="muted">No payment yet</div>}
     {m?.me.receipts && b.status === 'active' && (r ? <div className="card card-in mt"><div className="form"><Fld label="Date" req><input type="date" value={r.paid_on} onChange={e => setR({ ...r, paid_on: e.target.value })} /></Fld><Fld label="Amount (₹)" req><input type="number" value={r.amount} onChange={e => setR({ ...r, amount: e.target.value })} /></Fld>
       <Fld label="Mode" req><select value={r.mode} onChange={e => setR({ ...r, mode: e.target.value })}>{m.pay_modes.map((x: string) => <option key={x}>{x}</option>)}</select></Fld><Fld label="UTR / cheque no."><input value={r.reference ?? ''} onChange={e => setR({ ...r, reference: e.target.value })} /></Fld></div>
       <PayDetails v={r} set={ch => setR({ ...r, ...ch })} mode={r.mode} accounts={accs.data ?? []} />
       <div className="row mt"><button className="btn primary" onClick={async () => { try { await post(`/crm/bookings/${id}/receipts`, { ...r, amount: Number(r.amount) }); toast('Payment recorded'); setR(null); setErr(null); B.reload(); onChanged?.(); } catch (e) { setErr(e); } }}>Save receipt</button><button className="btn" onClick={() => setR(null)}>Cancel</button></div></div>
       : <button className="btn primary mt" onClick={() => setR({ paid_on: new Date().toISOString().slice(0, 10), amount: bal > 0 ? bal : '', mode: 'RTGS' })}><I.Plus size={14} />Record payment</button>)}
-    {!ph && <BookingExtras id={id} active={b.status === 'active'} canEdit={!!m?.me.bookings} canMoney={!!m?.me.receipts} onChanged={() => { B.reload(); onChanged?.(); }} />}
     {!ph && <><h3 className="row">Cheques & attempts {b.status === 'active' && (m?.me.receipts || m?.me.bookings) && <button className="btn sm right" onClick={() => setChq(true)}><I.Plus size={13} />Cheque / DD / failed attempt</button>}</h3>
       <ChequeList bookingId={id} canAct={!!m?.me.receipts} onChanged={() => { B.reload(); onChanged?.(); }} /></>}
     {chq && <AddCheque bookingId={id} onClose={() => setChq(false)} onDone={() => { setChq(false); toast('Saved in the cheque register'); B.reload(); }} />}
@@ -289,13 +307,26 @@ export function BookingModal({ id, onClose, onChanged }: { id: number; onClose: 
         <div className="row"><button className="btn primary" onClick={async () => { try { await api(`/crm/bookings/${id}/transfer-money`, { method: 'POST', body: { ...mv, to_booking_id: Number(mv.to_booking_id), amount: Number(mv.amount) } }); toast('Money moved to the new booking'); setMv(null); B.reload(); onChanged?.(); } catch (e) { setErr(e); } }}>Move money</button><button className="btn" onClick={() => setMv(null)}>Cancel</button></div></div>
         : <button className="btn" onClick={() => setMv({ to_booking_id: '', amount: b.received, reason: '' })}><I.ArrowLeftRight size={14} />Move money to another booking</button>}</div></div>}
     {b.status === 'cancelled' && m?.me.receipts && <Refunds id={id} received={b.received} />}
-    <PostSales booking={b} onChanged={B.reload} />
+    </div>}
+    {seen.includes('cost') && <div className="bk-pane" role="tabpanel" hidden={tab !== 'cost'}>
+    {!ph && <CostSheet b={b} onChanged={() => B.reload()} />}
+      {ph && <div className="note">Price details are hidden for your login.</div>}
+    {!ph && <BookingExtras id={id} active={b.status === 'active'} canEdit={!!m?.me.bookings} canMoney={!!m?.me.receipts} onChanged={() => { B.reload(); onChanged?.(); }} />}
+    </div>}
+    {seen.includes('cust') && <div className="bk-pane" role="tabpanel" hidden={tab !== 'cust'}>
+    <div className="kv"><span className="muted">Home loan</span><span className="row">{b.loan_bank ? <>{b.loan_bank} · {cr(b.loan_amount)}<select value={b.loan_status ?? 'docs_pending'} onChange={async e => { await patch(`/crm/bookings/${id}`, { loan_status: e.target.value }); B.reload(); }}>{['docs_pending', 'in_process', 'sanctioned', 'disbursed'].map(x => <option key={x} value={x}>{x.replace('_', ' ')}</option>)}</select></> : 'Self funded'}</span></div>
     <CustomerEdit id={id} onSaved={() => { B.reload(); onChanged?.(); }} />
-    <PossessionPanel id={id} onChanged={B.reload} />
+    </div>}
+    {seen.includes('docs') && <div className="bk-pane" role="tabpanel" hidden={tab !== 'docs'}>
+      <PostSales booking={b} part="docs" onChanged={B.reload} />
     <BookingFormPanel id={id} />
     <div className="row wrap mt" style={{ gap: 6 }}><span className="small muted">Letters (PDF):</span>{[['receipt', 'Last receipt'], ['allotment', 'Allotment letter'], ['demand', 'Demand letter'], ['noc', 'NOC for bank'], ['possession', 'Possession letter'], ['welcome', 'Welcome letter'], ['cancellation', 'Cancellation letter'], ['custom', 'Other letter']].map(([k, l]) => <a key={k} className="btn sm" href={`/crm/letter/?kind=${k}&id=${id}`} target="_blank" rel="noreferrer"><I.FileText size={13} />{l}</a>)}<button className="btn sm" style={{ background: '#25D366', color: '#fff', borderColor: '#25D366' }} onClick={() => shareOnWhatsApp(`/crm/bookings/${id}/demand-share`, toast)}><WaIcon size={13} />Demand on WhatsApp</button></div>
+    </div>}
+    {seen.includes('poss') && <div className="bk-pane" role="tabpanel" hidden={tab !== 'poss'}>
+    <PossessionPanel id={id} onChanged={B.reload} />
+    </div>}
     <div className="row mt"><button className="btn" onClick={() => window.print()}><I.Printer size={14} />Print</button>{m?.me.all && b.status === 'active' && <button className="btn right" style={{ color: 'var(--c-danger)' }} onClick={async () => { const why = prompt('Reason for cancelling this booking?'); if (!why) return; try { await post(`/crm/bookings/${id}/cancel`, { reason: why }); toast('Booking cancelled – unit is free again'); onChanged?.(); onClose(); } catch (e) { setErr(e); } }}>Cancel booking</button>}</div>
-  </Modal>;
+  </BookingFrame>;
 }
 
 /* ============================================================ pages */
@@ -313,7 +344,7 @@ function SalesOverview({ d }: { d: any }) {
     {x?.star && <div className="sx-star"><I.Trophy size={18} color="#F2A33A" /><div className="mq">Star of the week – <b>{x.star.name}</b> · {x.star.bookings} booking(s) · {x.star.visits} site visit(s) in the last 7 days</div></div>}
     <div className="sx-grid">
       <div className="sx-tiles">
-        {tile('Associates', t?.associates, '/crm/partners/', '#0ea5b7', I.Handshake)}{tile('Customers', t?.customers, '/crm/clients/', '#0ea5b7', I.Briefcase)}{tile('Projects', t?.projects, '/crm/overview/', '#0ea5b7', I.Building2)}
+        {tile('Associates', t?.associates, '/crm/partners/', '#0ea5b7', I.Handshake)}{tile('Customers', t?.customers, '/crm/clients/', '#0ea5b7', I.Briefcase)}{tile('Projects', t?.projects, '/projects-hub/', '#0ea5b7', I.Building2)}
         {tile('Open leads', t?.leads, '/crm/leads/', '#F2A33A', I.Contact)}{tile('Site visits', t?.visits, '/crm/visits/', '#F2A33A', I.MapPinned)}{tile('Bookings', t?.bookings, '/crm/bookings/', '#F2A33A', I.CalendarCheck)}
       </div>
       <div className="sx-side">
@@ -341,34 +372,44 @@ export function CrmDashboard() {
         <div className="card"><div className="card-h"><h3>Lead sources</h3></div><div className="card-b">{d.sources.map((s: any) => <div key={s.source} className="crm-bar"><span>{s.source}</span><div><i style={{ width: `${s.n / Math.max(1, d.sources[0].n) * 100}%` }} /></div><b>{s.n}<small className="muted"> / {s.booked}✓</small></b></div>)}{!d.sources.length && <div className="muted">No leads yet – connect Facebook / website in Lead sources</div>}</div></div>
         <div className="card"><div className="card-h"><h3>Funnel</h3></div><div className="card-b crm-funnel">{['new', 'in_followup', 'ready_to_visit', 'visit_done', 'negotiation', 'booked'].map((s, i) => { const n = d.funnel.find((f: any) => f.status === s)?.n ?? 0; return <div key={s} style={{ width: `${100 - i * 11}%` }}><span>{ST_LABEL[s]}</span><b>{n}</b></div>; })}</div></div>
       </div>
-      {d.units.length > 0 && <div className="card mt"><div className="card-h"><h3>Inventory</h3><a className="btn sm right" href="/crm/inventory/">Open</a></div><div className="card-b">{d.units.map((p: any) => <div key={p.id} className="crm-bar wide"><span>{p.name}</span><div className="stack"><i className="sold" style={{ width: `${p.sold / p.total * 100}%` }} /><i className="booked" style={{ width: `${p.booked / p.total * 100}%` }} /><i className="hold" style={{ width: `${p.hold / p.total * 100}%` }} /><i className="avail" style={{ width: `${p.available / p.total * 100}%` }} /></div><b>{p.available} free</b></div>)}</div></div>}
       {d.team.length > 0 && <div className="card mt"><div className="card-h"><h3>Team – last 30 days</h3></div><DataTable rows={d.team} search={false} cols={[{ key: 'name', label: 'Name', render: r => <b>{r.name}</b> }, { key: 'open', label: 'Open leads', num: true }, { key: 'calls', label: 'Calls', num: true }, { key: 'visits', label: 'Visits', num: true }, { key: 'bookings', label: 'Bookings', num: true }]} /></div>}
     </>}
     {lead && <LeadModal id={lead} onClose={() => setLead(null)} onChanged={D.reload} />}{visit && <VisitForm onClose={() => setVisit(false)} onDone={() => { setVisit(false); D.reload(); }} />}{nl && <NewLead onClose={() => setNl(false)} onDone={l => { if (!l._more) setNl(false); D.reload(); }} />}
   </>;
 }
 
+const SRC_IC: Record<string, any> = { Facebook: I.ThumbsUp, Instagram: I.Camera, Website: I.Globe, 'Google Ads': I.Search, 'Walk-in': I.DoorOpen, Reference: I.Users, 'Channel partner': I.Handshake, Telecalling: I.PhoneCall, Hoarding: I.Signpost, Newspaper: I.Newspaper, Email: I.Mail, SMS: I.MessageSquare, YouTube: I.Play, '99acres': I.Building, MagicBricks: I.Building2, 'Housing.com': I.House };
+const HEAT: [string, string, string][] = [['hot', 'Hot', '#dc2626'], ['warm', 'Warm', '#f59e0b'], ['cold', 'Cold', '#3b82f6']];
+const HEAT_ST: Record<string, string[]> = { hot: ['very_interested', 'ready_to_visit', 'negotiation'], warm: ['warm'], cold: ['cold'] };
+const hello = (r: any) => `Namaste ${String(r.name ?? '').split(' ')[0]} ji, Shree Deshik Infra se${r.project ? ' – ' + r.project : ''}.`;
 export function CrmLeads() {
+  const DB = useLoad<any>('/crm/dashboard'); const d = DB.data; const pick = (tab: string) => setF({ ...f, tab, status: '' });
   const meta = useMeta(); const m = meta.data; const toast = useToast();
   const [f, setF] = useState<any>(() => { if (typeof window === 'undefined') return { tab: 'open' }; const p = new URLSearchParams(location.search); return { tab: p.get('tab') ?? (p.get('status') ? '' : 'open'), status: p.get('status') ?? '' }; });
   const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v).map(([k, v]) => [k, String(v)])).toString();
   const L = useLoad<any[]>(`/crm/leads?${qs}`, [qs]); const [lead, setLead] = useState<number | null>(null); const [nl, setNl] = useState(false); const [imp, setImp] = useState(false);
   return <>
-    <PageHead title="Leads" sub="Highest score first – call those first. Click a lead for history, call, follow-up, site visit and booking.">
-      {m?.me.all && <button className="btn" onClick={() => setImp(true)}><I.Upload size={15} />Import Excel</button>}<button className="btn primary" onClick={() => setNl(true)}><I.UserPlus size={15} />New lead</button></PageHead>
-    <Tabs tabs={[['open', 'Open'], ['today', 'Today follow-ups'], ['pending', 'Pending follow-ups'], ['today_visit', 'Today visit'], ['pending_visit', 'Pending visit'], ['', 'All']]} value={f.tab ?? ''} onChange={t => setF({ ...f, tab: t })} />
-    <div className="card"><DataTable rows={L.data} loading={L.loading} exportName="leads" onRow={r => setLead(r.id)}
+    <PageHead title="Leads" sub="Highest score first. Tap a card to see only those leads.">
+      {m?.me.all && <button className="btn" onClick={() => setImp(true)}><I.Upload size={15} />Import Excel</button>}{m?.me.telecall && <a className="btn" href="/crm/telecall/"><I.Headphones size={15} />Start calling</a>}<button className="btn primary" onClick={() => setNl(true)}><I.UserPlus size={15} />New lead</button></PageHead>
+    {d && <NumCards cards={([['open', 'Open leads', d.leads.open, `${d.leads.new_7d} new this week`, '#14264B', I.Contact], ['today', 'Follow-up today', d.leads.followups_today, 'Call these today', '#E06A37', I.PhoneCall], ['pending', 'Late follow-up', d.leads.followups_pending, 'Date has passed', '#C0362C', I.AlarmClock],
+      ['today_visit', 'Visits today', d.visits.today, 'Site visits', '#16a34a', I.MapPin], ['pending_visit', 'Visits to update', d.visits.pending, 'Result not entered', '#F2A33A', I.Clock3]] as [string, string, number, string, string, any][]).map(([k, label, value, sub, color, icon]) => ({ k, label, value, sub, color, icon, on: f.tab === k, onClick: () => pick(f.tab === k ? '' : k) }))} />}
+    {d && d.sources.length > 0 && <div className="ld-src" role="group" aria-label="Lead sources">{d.sources.map((x: any) => { const Ic = SRC_IC[x.source] ?? I.Globe; return <button key={x.source} type="button" className={f.source === x.source ? 'on' : ''} aria-pressed={f.source === x.source} onClick={() => setF({ ...f, source: f.source === x.source ? '' : x.source })}><i>{x.source === 'WhatsApp' ? <WaIcon size={16} /> : <Ic size={16} />}</i><span>{x.source}<small>{x.booked ? `${x.booked} booked` : 'none booked'}</small></span><b>{x.n}</b></button>; })}</div>}
+    <div className="ld-heat">{HEAT.map(([k, l, c]) => { const on = k === 'hot' ? f.tab === 'hot' : f.status === k; return <button key={k} type="button" className={`bd-chip${on ? ' on' : ''}`} style={{ ['--c' as any]: c }} aria-pressed={on} onClick={() => setF({ ...f, tab: on ? 'open' : k === 'hot' ? 'hot' : 'open', status: on || k === 'hot' ? '' : k })}><i />{l}<b>{(d?.funnel ?? []).filter((x: any) => HEAT_ST[k].includes(x.status)).reduce((a: number, x: any) => a + x.n, 0)}</b></button>; })}
+      {(f.tab !== 'open' || f.status || f.source || f.project_id || f.owner) && <button type="button" className="btn sm ghost" onClick={() => setF({ tab: 'open', status: '' })}><I.X size={13} />Clear</button>}</div>
+    <div className="ld-mob"><input type="search" placeholder="Name or mobile" aria-label="Search leads" value={f.q ?? ''} onChange={e => setF({ ...f, q: e.target.value })} />{m && <select aria-label="Project" value={f.project_id ?? ''} onChange={e => setF({ ...f, project_id: e.target.value })}><option value="">All projects</option>{m.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}{m?.me.all && <select aria-label="Assigned to" value={f.owner ?? ''} onChange={e => setF({ ...f, owner: e.target.value })}><option value="">Everyone</option><option value="none">Not assigned</option>{m.staff.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}</div>
+    <div className="ld-cards">{(L.data ?? []).slice(0, 60).map(r => <div key={r.id} className="ld-card" role="button" tabIndex={0} onClick={() => setLead(r.id)} onKeyDown={ev => ev.key === 'Enter' && setLead(r.id)}><Score v={r.score} /><div><b>{r.name}</b><small>{[r.project, r.source].filter(Boolean).join(' · ')}</small><span><St s={r.status} />{r.next_followup_at && !['booked', 'lost'].includes(r.status) && <em className={new Date(r.next_followup_at) < new Date() ? 'late' : ''}>{fmtDT(r.next_followup_at)}</em>}</span></div><CallBtns phone={r.phone} text={hello(r)} /></div>)}
+      {L.data && !L.data.length && <div className="card empty">No leads here.</div>}</div>
+    <div className="card ld-table"><DataTable rows={L.data} loading={L.loading} exportName="leads" onRow={r => setLead(r.id)}
       filters={m && <><select value={f.status ?? ''} onChange={e => setF({ ...f, status: e.target.value })}><option value="">All status</option>{m.statuses.map((s: string) => <option key={s} value={s}>{ST_LABEL[s]}</option>)}</select>
-        <select value={f.source ?? ''} onChange={e => setF({ ...f, source: e.target.value })}><option value="">All sources</option>{m.sources.map((s: string) => <option key={s}>{s}</option>)}</select>
         <select value={f.project_id ?? ''} onChange={e => setF({ ...f, project_id: e.target.value })}><option value="">All projects</option>{m.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
         {m.me.all && <select value={f.owner ?? ''} onChange={e => setF({ ...f, owner: e.target.value })}><option value="">Everyone</option><option value="none">Not assigned</option>{m.staff.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}</>}
       cols={[{ key: 'score', label: 'Score', num: true, render: r => <Score v={r.score} /> }, { key: 'name', label: 'Lead', render: r => <div><b>{r.name}</b><div className="small muted">#{r.id} · {r.phone}</div></div> },
         { key: 'project', label: 'Project' }, { key: 'source', label: 'Source', render: r => <>{r.source}{r.partner ? <div className="small muted">{r.partner}</div> : null}</> }, { key: 'budget', label: 'Budget', num: true, render: r => r.budget ? cr(r.budget) : '—' },
         { key: 'status', label: 'Status', render: r => <St s={r.status} /> }, { key: 'owner_name', label: 'Assigned to' },
         { key: 'next_followup_at', label: 'Next follow-up', render: r => r.next_followup_at && !['booked', 'lost'].includes(r.status) ? <span style={{ color: new Date(r.next_followup_at) < new Date() ? 'var(--c-danger)' : undefined, fontWeight: 600 }}>{fmtDT(r.next_followup_at)}</span> : '—' },
-        { key: 'a', label: 'Call / WhatsApp', sort: false, render: r => <CallBtns phone={r.phone} text={`Namaste ${String(r.name ?? '').split(' ')[0]} ji, Shree Deshik Infra se${r.project ? ' – ' + r.project : ''}.`} /> }]} /></div>
-    {lead && <LeadModal id={lead} onClose={() => setLead(null)} onChanged={L.reload} />}{nl && <NewLead onClose={() => setNl(false)} onDone={l => { if (!l._more) setNl(false); toast(`Lead #${l.id} added${l._more ? ' – add the next one' : ''}`); L.reload(); }} />}
-    {imp && <ImportLeads onClose={() => setImp(false)} onDone={() => L.reload()} />}
+        { key: 'a', label: 'Call / WhatsApp', sort: false, render: r => <CallBtns phone={r.phone} text={hello(r)} /> }]} /></div>
+    {lead && <LeadModal id={lead} onClose={() => setLead(null)} onChanged={() => { L.reload(); DB.reload(); }} />}{nl && <NewLead onClose={() => setNl(false)} onDone={l => { if (!l._more) setNl(false); toast(`Lead #${l.id} added${l._more ? ' – add the next one' : ''}`); L.reload(); DB.reload(); }} />}
+    {imp && <ImportLeads onClose={() => setImp(false)} onDone={() => { L.reload(); DB.reload(); }} />}
   </>;
 }
 function ImportLeads({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
@@ -383,12 +424,14 @@ function ImportLeads({ onClose, onDone }: { onClose: () => void; onDone: () => v
 export function CrmTelecall() {
   const Q = useLoad<any[]>('/crm/telecall/queue'); const S = useLoad<any>('/crm/telecall/stats'); const toast = useToast(); const [state, setState] = useState<'idle' | 'calling' | 'dispo'>('idle'); const [t0, setT0] = useState(0); const [sec, setSec] = useState(0); const [visitAt, setVisitAt] = useState(localDT(new Date(Date.now() + 2 * 864e5))); const [err, setErr] = useState<any>(null); const [lead, setLead] = useState<number | null>(null);
   useEffect(() => { if (state !== 'calling') return; const i = setInterval(() => setSec(Math.floor((Date.now() - t0) / 1000)), 500); return () => clearInterval(i); }, [state, t0]);
-  const l = Q.data?.[0]; const s = S.data;
-  const dispo = async (outcome: string) => { try { await post(`/crm/leads/${l.id}/call`, { outcome, duration_sec: outcome === 'not_reachable' ? 0 : Math.max(sec, 15), visit_at: outcome === 'interested' ? iso(visitAt) : undefined }); toast({ interested: 'Site visit fixed – sales person informed', callback: 'Call-back set for tomorrow', not_reachable: 'Will come back in 4 hours', not_interested: 'Marked not interested', connected: 'Saved', wrong_number: 'Marked wrong number' }[outcome] as string); setState('idle'); setSec(0); setErr(null); Q.reload(); S.reload(); } catch (e) { setErr(e); } };
+  const [heat, setHeat] = useState(''); const [want, setWant] = useState<number | null>(null);
+  const queue = (Q.data ?? []).filter(x => !heat || (heat === 'new' ? x.status === 'new' : HEAT_ST[heat].includes(x.status))); const l = queue.find(x => x.id === want) ?? queue[0]; const s = S.data;
+  const dispo = async (outcome: string) => { try { await post(`/crm/leads/${l.id}/call`, { outcome, duration_sec: outcome === 'not_reachable' ? 0 : Math.max(sec, 15), visit_at: outcome === 'interested' ? iso(visitAt) : undefined }); toast({ interested: 'Site visit fixed – sales person informed', callback: 'Call-back set for tomorrow', not_reachable: 'Will come back in 4 hours', not_interested: 'Marked not interested', connected: 'Saved', wrong_number: 'Marked wrong number' }[outcome] as string); setState('idle'); setSec(0); setErr(null); setWant(null); Q.reload(); S.reload(); } catch (e) { setErr(e); } };
   return <>
     <PageHead title="Telecalling" sub="New leads and due follow-ups, best first. Call → choose what happened → next lead comes automatically." />
     <ErrorBox e={err} />
-    {!Q.data ? <div className="empty">Loading…</div> : !l ? <div className="card empty" style={{ padding: 50 }}><div style={{ fontSize: 44 }}>🎉</div><b>Queue finished</b><p className="muted">No more leads to call right now.</p></div> :
+    {Q.data && <div className="ld-heat">{([['', 'All', '#14264B'], ['new', 'New', '#2563eb'], ...HEAT] as [string, string, string][]).map(([k, t, c]) => <button key={k} type="button" className={`bd-chip${heat === k ? ' on' : ''}`} style={{ ['--c' as any]: c }} disabled={state !== 'idle'} aria-pressed={heat === k} onClick={() => { setHeat(k); setWant(null); }}><i />{t}<b>{Q.data!.filter(x => !k || (k === 'new' ? x.status === 'new' : HEAT_ST[k].includes(x.status))).length}</b></button>)}</div>}
+    {!Q.data ? <div className="empty">Loading…</div> : !l ? <div className="card empty" style={{ padding: 50 }}><b>Queue finished</b><p className="muted">No more leads to call right now.</p></div> :
       <div className="crm-tele">
         <div className="card card-in rise" key={l.id}><div className="row"><div className="avatar lg">{l.name.split(' ').map((x: string) => x[0]).slice(0, 2).join('')}</div><div><h2 style={{ margin: 0 }}>{l.name}</h2><span className="muted">#{l.id} · {l.source} · <St s={l.status} /></span></div><span className="right"><Score v={l.score} /></span></div>
           <div className="grid g2 mt">{[['Project', l.project], ['Interested in', l.interest], ['Budget', l.budget ? cr(l.budget) : null], ['Assigned to', l.owner_name]].map(([k, v]) => <div key={k}><div className="small muted">{k}</div><b>{v || '—'}</b></div>)}</div>
@@ -400,7 +443,7 @@ export function CrmTelecall() {
           {state === 'dispo' && <div className="crm-dispo">{[['interested', '✅ Interested – fix site visit'], ['callback', '⏰ Call back tomorrow'], ['connected', '💬 Talked – keep following'], ['not_reachable', '📵 Not reachable'], ['not_interested', '✖ Not interested'], ['wrong_number', '☒ Wrong number']].map(([k, t]) => <button key={k} onClick={() => dispo(k)}>{t}</button>)}
             <label className="small muted">Site visit on <input type="datetime-local" value={visitAt} onChange={e => setVisitAt(e.target.value)} /></label></div>}</div>
         <div className="card card-in"><h3 style={{ marginTop: 0 }}>Today</h3>{s && <div className="grid g2">{[['Calls', s.calls], ['Connected', s.connected], ['Interested', s.interested], ['Talk time', `${Math.round(s.talk_sec / 60)} min`]].map(([k, v]) => <div key={k as string} className="crm-mini"><b>{v}</b><span>{k}</span></div>)}</div>}
-          <h3>Next in queue <Badge c="b-orange">{Q.data.length}</Badge></h3>{Q.data.slice(1, 8).map(x => <div key={x.id} className="kv"><span><b>{x.name}</b><br /><span className="small muted">{x.project ?? '—'} · {ST_LABEL[x.status]}</span></span><Score v={x.score} /></div>)}</div>
+          <h3>Next in queue <Badge c="b-orange">{queue.length}</Badge></h3>{queue.filter(x => x.id !== l.id).slice(0, 8).map(x => <button key={x.id} type="button" className="bd-old" disabled={state !== 'idle'} title="Call this person next" onClick={() => setWant(x.id)}><span><b>{x.name}</b><small>{x.project ?? '—'} · {ST_LABEL[x.status]}</small></span><Score v={x.score} /></button>)}</div>
       </div>}
     {lead && <LeadModal id={lead} onClose={() => setLead(null)} onChanged={Q.reload} />}
   </>;
@@ -500,7 +543,7 @@ function InventorySetup({ onClose }: { onClose: () => void }) {
   </Modal>;
 }
 
-function BookingImport({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+export function BookingImport({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const P = useLoad<any[]>('/crm/all-projects'); const toast = useToast(); const [pid, setPid] = useState(''); const [file, setFile] = useState<File | null>(null); const [pv, setPv] = useState<any>(null); const [err, setErr] = useState<any>(null); const [busy, setBusy] = useState(false);
   const run = async (dry: boolean) => { if (!pid || !file) return; setErr(null); setBusy(true); try { const r = await upload('/crm/bookings/import', file, { project_id: pid, dry_run: String(dry) }); if (dry) setPv(r); else { toast(`${r.booked} bookings added to ${r.project}`); onDone(); } } catch (e) { setErr(e); } finally { setBusy(false); } };
   const ACT: Record<string, string> = { book: 'b-green', 'new unit + book': 'b-green', skip: 'b-red', available: 'b-navy', 'new unit (available)': 'b-navy' };
@@ -515,7 +558,6 @@ function BookingImport({ onClose, onDone }: { onClose: () => void; onDone: () =>
   </Modal>;
 }
 
-export function CrmBookings() { return <BookingsHub BookingModal={BookingModal} BookingImport={BookingImport} />; }
 
 export function CrmPartners() {
   const P = useLoad<any[]>('/crm/partners'); const { can } = useApp(); const toast = useToast(); const [n, setN] = useState<any>(null); const [err, setErr] = useState<any>(null); const [sel, setSel] = useState<any>(null);

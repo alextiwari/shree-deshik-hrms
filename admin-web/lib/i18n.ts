@@ -1,6 +1,7 @@
 'use client';
 import dict from './i18n-dict.json';
 import gu from './i18n-gu.json';
+import { tell } from './app-bridge';
 
 /**
  * Website language: English (default) / हिंदी / ગુજરાતી. Texts written in either language are switched on screen using one dictionary
@@ -13,7 +14,7 @@ const EN_HI: Record<string, string> = (dict as any).en_hi; const HI_EN: Record<s
 const HI_FIX: Record<string, string> = (dict as any).hi_fix ?? {};
 const HI_TO_EN_BACK: Record<string, string> = Object.fromEntries(Object.entries(EN_HI).map(([e, h]) => [h, e]));
 export function getLang(): Lang { try { return (localStorage.getItem('sdi.lang') as Lang) || 'en'; } catch { return 'en'; } }
-export function setLang(l: Lang) { try { localStorage.setItem('sdi.lang', l); } catch {} location.reload(); }
+export function setLang(l: Lang) { try { localStorage.setItem('sdi.lang', l); } catch {} tell('sdiLang', l); location.reload(); }
 
 const NUM = /₹?-?\d[\d,]*(?:\.\d+)?%?/g;
 /** Gujarati: the English (or Hindi → English) text is looked up in the Gujarati word list; anything not listed stays as it is. */

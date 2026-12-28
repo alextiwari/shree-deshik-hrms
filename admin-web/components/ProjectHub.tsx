@@ -44,14 +44,14 @@ function SectionForm({ title, icon, pid, section, fields, value, onSaved, can, e
 
 /* ------------------------------------------------------------------ project list + create */
 export function ProjectsHubList() {
-  const L = useLoad<any[]>('/projects-hub'); const { can } = useApp(); const [q, setQ] = useState(''); const [t, setT] = useState(''); const [nw, setNw] = useState(false); const [xl, setXl] = useState(false); const [px, setPx] = useState(false);
+  const L = useLoad<any[]>('/projects-hub'); const { can } = useApp(); const [q, setQ] = useState(''); const [t, setT] = useState(''); const [nw, setNw] = useState(false); const [px, setPx] = useState(false);
   useEffect(() => { if (new URLSearchParams(location.search).get('new')) setNw(true); }, []);
   const rows = (L.data ?? []).filter(p => (!t || p.crm_type === t) && (!q || `${p.name} ${p.code} ${p.location}`.toLowerCase().includes(q.toLowerCase())));
   return <>
-    <PageHead title="Projects" sub="Every project in one place – open a project to manage its details, inventory, JV, charges, plans, documents and more.">{can('crm.inventory.manage', 'org.manage') && <button className="btn" onClick={() => setPx(true)}><I.Sheet size={15} />Project Excel (details)</button>}<button className="btn" onClick={() => setXl(true)}><I.FileSpreadsheet size={15} />Upload inventory Excel</button><a className="btn" href="/projects-hub/templates/"><I.LayoutTemplate size={15} />Templates</a><button className="btn primary" onClick={() => setNw(true)}><I.Plus size={15} />Create project</button></PageHead>
+    <PageHead title="Projects" sub="Every project in one place – open a project for its details, inventory, prices, documents and sales.">{can('crm.inventory.manage', 'org.manage') && <button className="btn" onClick={() => setPx(true)}><I.Sheet size={15} />Project Excel (details)</button>}<a className="btn" href="/projects-hub/templates/"><I.LayoutTemplate size={15} />Templates</a><button className="btn primary" onClick={() => setNw(true)}><I.Plus size={15} />Create project</button></PageHead>
     <ErrorBox e={L.error} />
     {px && <ProjectExcel onClose={() => setPx(false)} onDone={id => { location.href = `/projects-hub/view/?id=${id}`; }} />}
-    <div className="ptype-row mb">{[['', 'All', I.LayoutGrid, '#0F1B2D'] as any, ...Object.entries(PTYPE).map(([k, v]) => [k, v[0], v[1], v[2]])].map(([k, l, Ic, c]) => { const n = (L.data ?? []).filter(p => !k || p.crm_type === k).length;
+    <div className="ptype-row mb">{[['', 'All', I.LayoutGrid, '#0F1B2D'] as any, ...Object.entries(PTYPE).map(([k, v]) => [k, v[0], v[1], v[2]])].map(([k, l, Ic, c]) => { const n = (L.data ?? []).filter(p => !k || p.crm_type === k).length; if (k && !n && t !== k) return null;
       return <button key={k} className={`ptype-chip${t === k ? ' on' : ''}`} style={{ ['--pc' as any]: c }} onClick={() => setT(k)}><Ic size={16} />{l}<b>{n}</b></button>; })}
       <input className="right" placeholder="Search project" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 240 }} /></div>
     <div className="proj-grid">{rows.map(p => { const st = STATUS[p.status] ?? [p.status, ''];
@@ -61,10 +61,7 @@ export function ProjectsHubList() {
           <div className="proj-stats"><span><b>{p.total}</b>units</span><span style={{ color: '#16a34a' }}><b>{p.available}</b>free</span><span style={{ color: '#dc2626' }}><b>{p.booked + p.sold}</b>sold</span><span><b>{cr(p.received)}</b>received</span></div>
           {p.total > 0 && <div className="pbar"><i className="g" style={{ width: `${(p.booked + p.sold) / p.total * 100}%` }} /><i className="a" style={{ width: `${p.hold / p.total * 100}%` }} /></div>}</div></a>; })}
       {L.data && !rows.length && <div className="card empty" style={{ gridColumn: '1/-1' }}>No project here yet. <button className="btn sm primary" onClick={() => setNw(true)}>Create project</button></div>}</div>
-    {can('crm.inventory', 'crm.inventory.manage') && <><div className="row mt mb" style={{ gap: 8 }}><h2 style={{ margin: 0, fontSize: 18 }}>Inventory, bookings & clients – all projects</h2><span className="small muted">Click a project card or row to see only that project · double-click a row to open its Command Center</span></div>
-    <InventoryHub embed /></>}
     {nw && <CreateProject onClose={() => setNw(false)} />}
-    {xl && <SmartExcelUpload projects={L.data ?? []} onClose={() => setXl(false)} onDone={() => { setXl(false); L.reload(); }} />}
   </>;
 }
 function CreateProject({ onClose }: { onClose: () => void }) {
@@ -91,8 +88,10 @@ function CreateProject({ onClose }: { onClose: () => void }) {
 /* ------------------------------------------------------------------ the Command Center */
 const TABS: [string, string, any][] = [['overview', 'Overview', I.LayoutDashboard], ['details', 'Details', I.ClipboardList], ['types', 'Unit types & floor plans', I.LayoutPanelTop], ['about', 'About', I.BookOpen], ['by', 'Project by', I.Landmark],
   ['amenities', 'Amenities', I.Trees], ['docs', 'Documents & media', I.FolderOpen], ['charges', 'Charges', I.IndianRupee], ['plans', 'Payment plans', I.CalendarClock], ['jv', 'JV & ownership', I.Handshake], ['construction', 'Construction', I.HardHat], ['society', 'Society formation', I.Users], ['custom', 'Custom sections', I.LayoutTemplate],
-  ['inventory', 'Inventory', I.Box], ['live', 'Live units & booking', I.Grid3x3], ['avail', 'Availability & clients', I.PieChart], ['plan3d', '3D & 2D plans', I.Rotate3d], ['sales', 'Sales', I.TrendingUp]];
-const INV_TABS = ['inventory', 'live', 'avail', 'plan3d', 'sales'];
+  ['inventory', 'Add & edit units', I.Box], ['live', 'Unit status', I.Grid3x3], ['avail', 'Availability & clients', I.PieChart], ['plan3d', '3D & 2D plans', I.Rotate3d], ['sales', 'Sales', I.TrendingUp]];
+/** Six plain steps instead of 18 tabs in a row; every page is still there, under its step (same ?tab= links). */
+const STEPS: [string, string, any, string[]][] = [['overview', 'Overview', I.LayoutDashboard, ['overview']], ['units', 'Inventory', I.Building2, ['inventory', 'live', 'plan3d']],
+  ['price', 'Price & payment plans', I.IndianRupee, ['types', 'charges', 'plans', 'jv']], ['info', 'Project details', I.ClipboardList, ['details', 'about', 'by', 'amenities', 'custom']], ['site', 'Site & documents', I.FolderOpen, ['construction', 'docs', 'society']], ['sales', 'Sales & clients', I.TrendingUp, ['sales', 'avail']]];
 export function ProjectCommandCenter() {
   const [id, setId] = useState<number | null>(null); const [tab, setTab] = useState('overview'); const appCan = useApp().can; const [smart, setSmart] = useState(false); const [px, setPx] = useState(false);
   useEffect(() => { const q = new URLSearchParams(location.search); setId(Number(q.get('id')) || null); const t = q.get('tab'); if (t) setTab(t); }, []);
@@ -110,11 +109,13 @@ export function ProjectCommandCenter() {
       <div className="pcc-id"><div className="row" style={{ gap: 10, flexWrap: 'wrap' }}><h1>{p.name}</h1><span className={`badge ${st[1]}`}>{st[0]}</span>{p.is_jv && <span className="badge b-orange">JV</span>}</div>
         <div className="pcc-meta"><span>{p.code}</span><span><TypeIcon t={p.crm_type} size={12} /> {PTYPE[p.crm_type]?.[0] ?? 'Type not set'}{p.profile?.details?.subtype ? ` · ${p.profile.details.subtype}` : ''}</span>{p.location && <span><I.MapPin size={13} /> {p.location}</span>}<ProjectLocation p={p} canEdit={can} onSaved={D.reload} compact /></div>
         <div className="pcc-meta">{p.profile?.dates?.launch && <span><I.Calendar size={13} /> Launch {fmtDate(p.profile.dates.launch)}</span>}{p.profile?.dates?.possession_expected && <span><I.KeyRound size={13} /> Possession {fmtDate(p.profile.dates.possession_expected)}</span>}{p.rera_no && <span className="pcc-rera"><I.ShieldCheck size={13} /> RERA {p.rera_no}</span>}{p.profile?.developer?.name && <span><I.Landmark size={13} /> By {p.profile.developer.name}</span>}</div></div>
-      <div className="pcc-kpis">{[['Total units', k.total, I.Home, '#2563EB'], ['Available', k.available, I.CircleCheck, '#16A34A'], ['Booked', k.booked, I.CalendarCheck, '#E8611A'], ['Sold', k.sold, I.Handshake, '#DC2626']].map(([l, n, Ic, c]: any) =>
-        <div key={l} className="pcc-kpi" style={{ ['--pc' as any]: c }}><span><Ic size={20} /></span><div><b>{n}</b><small>{l}</small></div></div>)}</div>
+      {<div className="pcc-kpis">{[['Total units', k.total, I.Home, '#2563EB'], ['Available', k.available, I.CircleCheck, '#16A34A'], ['Booked', k.booked, I.CalendarCheck, '#E8611A'], ['Sold', k.sold, I.Handshake, '#DC2626']].map(([l, n, Ic, c]: any) =>
+        <div key={l} className="pcc-kpi" style={{ ['--pc' as any]: c }}><span><Ic size={20} /></span><div><b>{n}</b><small>{l}</small></div></div>)}</div>}
     </div>
     {can && <div className="row mb" style={{ gap: 8, flexWrap: 'wrap' }}><button className="btn primary" onClick={() => setSmart(true)}><I.UploadCloud size={16} />Smart upload – any file</button><button className="btn" onClick={() => setPx(true)}><I.Sheet size={16} />Project Excel – all details</button><span className="small muted">Smart upload reads brochures & files by itself · Project Excel = all details in one sheet</span></div>}
-    {([['Project', TABS.filter(([t]) => !INV_TABS.includes(t))], ['Inventory', TABS.filter(([t]) => INV_TABS.includes(t))]] as [string, any[]][]).map(([g, list]) => <div key={g} className="pcc-tabs"><span className="pcc-tabs-g">{g}</span>{tabs.filter(x => list.includes(x)).map(([t, l, Ic]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => go(t)}><Ic size={16} />{l}</button>)}</div>)}
+    {(() => { const has = (t: string) => tabs.some(x => x[0] === t); const cur = STEPS.find(x => x[3].includes(tab)) ?? STEPS[0]; const subs = cur[3].filter(has).map(t => tabs.find(x => x[0] === t)!);
+      return <><div className="pcc-tabs" role="tablist" aria-label="Project">{STEPS.filter(x => x[3].some(has)).map(([k, l, Ic, list]) => <button key={k} role="tab" aria-selected={cur[0] === k} className={cur[0] === k ? 'on' : ''} onClick={() => go(list.includes(tab) ? tab : list.find(has)!)}><Ic size={17} />{l}</button>)}</div>
+        {subs.length > 1 && <div className="pcc-sub">{subs.map(([t, l]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => go(t)}>{l}</button>)}</div>}</>; })()}
     {smart && <SmartProjectUpload d={d} onClose={() => setSmart(false)} onDone={D.reload} />}
     {px && <ProjectExcel project={{ id: p.id, name: p.name }} onClose={() => setPx(false)} onDone={() => D.reload()} />}
     <div className="pcc-body">
@@ -143,9 +144,9 @@ export function ProjectCommandCenter() {
 function Overview({ d, go, reload }: { d: any; go: (t: string) => void; reload: () => void }) {
   const p = d.project, k = d.kpis; const toast = useToast();
   const slot = async (kind: string, f?: File | null) => { if (!f) return; try { await upload(`/crm/projects/${p.id}/files`, f, { kind }); toast('Saved'); reload(); } catch (e: any) { toast(e.message, true); } };
-  const QA: [string, any, () => void][] = [['Add units', I.PlusSquare, () => go('inventory')], ['Bulk upload inventory', I.FileSpreadsheet, () => { location.href = `/crm/inventory/?project=${p.id}`; }], ['Create JV deal', I.Handshake, () => go('jv')], ['Create charge', I.IndianRupee, () => go('charges')],
+  const QA: [string, any, () => void][] = [['Add units', I.PlusSquare, () => go('inventory')], ['Bookings', I.BadgeCheck, () => { location.href = `/crm/bookings/?project=${p.id}`; }], ['Create JV deal', I.Handshake, () => go('jv')], ['Create charge', I.IndianRupee, () => go('charges')],
     ['Create payment plan', I.CalendarPlus, () => go('plans')], ['Add amenity', I.Trees, () => go('amenities')], ['Upload brochure / plans', I.Upload, () => go('docs')], ['Photos & videos', I.Images, () => go('docs')], ['Construction update', I.HardHat, () => go('construction')],
-    ['3D & site plan', I.Box, () => { location.href = `/crm/plans/?project=${p.id}`; }], ['Add custom section', I.LayoutTemplate, () => go('custom')], ['Project details', I.ClipboardList, () => go('details')]];
+    ['3D & site plan', I.Box, () => go('plan3d')], ['Add custom section', I.LayoutTemplate, () => go('custom')], ['Project details', I.ClipboardList, () => go('details')]];
   return <div className="grid g2" style={{ alignItems: 'start' }}>
     <div className="grid" style={{ gap: 16 }}>
       <div className="pcc-money">{[['Agreement value (Jantri)', cr(k.agreement_value), `${k.priced_units} of ${k.total} units priced`], ['Booking value', cr(k.booking_value), `${k.bookings} bookings`], ['Collection', cr(k.received), k.booking_value ? `${Math.round(k.received / k.booking_value * 100)}% of booked` : ''], ['Outstanding', cr(k.outstanding), ''], ['Construction', `${k.progress}%`, ''], ['Hold', k.hold, `${k.blocked} blocked`]].map(([l, v, s]) =>
@@ -255,7 +256,7 @@ function Inventory({ d, reload }: { d: any; reload: () => void }) {
           <p className="small muted" style={{ marginBottom: 0 }}>Agreement value = area × Jantri rate. A unit's own Jantri rate (bulk edit) wins over the project rate. Example: 1,170 sq ft × ₹2,200 = ₹25,74,000.</p></div></div>
       <div className="card"><div className="card-b"><div className="pcc-money small-money">{[['Units', rows.length], ['Available', rows.filter(x => x.status === 'available').length], ['Booked / sold', rows.filter(x => ['booked', 'sold'].includes(x.status)).length], ['Agreement value', cr(tv)]].map(([l, v]) => <div key={l as string}><small>{l}</small><b>{v}</b></div>)}</div>
         <div className="row mt" style={{ gap: 6, flexWrap: 'wrap' }}>{can && <button className="btn sm primary" onClick={() => setGen(true)}><I.Wand2 size={14} />Unit generator</button>}{can && <><button className="btn sm" onClick={() => setXl(true)}><I.FileSpreadsheet size={14} />Smart Excel upload</button><button className="btn sm" onClick={() => setOcr(true)}><I.ScanText size={14} />Units from plan photo</button></>}<a className="btn sm" href={`/crm/units/?project=${p.id}`}><I.Table2 size={14} />Bulk edit sheet</a><button className="btn sm" onClick={() => download(`/crm/projects/${p.id}/units/template`, `${p.name} units template.xlsx`).catch(e => toast(e.message, true))}><I.FileDown size={14} />Excel template</button>
-          <button className="btn sm" title="Change prices / status / areas in Excel and upload the same file again" onClick={() => download(`/crm/projects/${p.id}/units/template?with_units=1`, `${p.name} units (current).xlsx`).catch(e => toast(e.message, true))}><I.FileDown size={14} />Current units → Excel</button><a className="btn sm" href={`/crm/plans/?project=${p.id}`}><I.Box size={14} />2D / 3D plan</a></div></div></div>
+          <button className="btn sm" title="Change prices / status / areas in Excel and upload the same file again" onClick={() => download(`/crm/projects/${p.id}/units/template?with_units=1`, `${p.name} units (current).xlsx`).catch(e => toast(e.message, true))}><I.FileDown size={14} />Current units → Excel</button>{([['Unit details sheet', I.Sheet, 'unit-data'], ['Stacking plan', I.LayoutGrid, 'stacking'], ['Pricing & rate plan', I.IndianRupee, 'pricing']] as [string, any, string][]).map(([l, Ic, h]) => <a key={h} className="btn sm" href={`/projects-hub/${h}/?project=${p.id}`}><Ic size={14} />{l}</a>)}</div></div></div>
     </div>
     <div className="card"><div className="card-b">
       <div className="row mb" style={{ gap: 6, flexWrap: 'wrap' }}><select value={fs} onChange={e => setFs(e.target.value)} style={{ width: 'auto' }}><option value="">All status</option>{Object.keys(ST).map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}</select>
@@ -439,7 +440,7 @@ function Sales({ d }: { d: any }) {
   const p = d.project, k = d.kpis;
   return <div className="grid" style={{ gap: 16 }}>
     <div className="pcc-money">{[['Leads', k.leads], ['Open leads', k.open_leads], ['Site visits', k.visits], ['Bookings', k.bookings], ['Booking value', cr(k.booking_value)], ['Collected', cr(k.received)]].map(([l, v]) => <div key={l as string}><small>{l}</small><b>{v}</b></div>)}</div>
-    <div className="card"><div className="card-b pcc-qa">{[['Leads of this project', I.Contact, `/crm/leads/?project_id=${p.id}`], ['Bookings', I.BadgeCheck, `/crm/bookings/?project=${p.id}`], ['Collections', I.IndianRupee, '/crm/collections/'], ['Inventory & booking', I.LayoutGrid, `/crm/inventory/?project=${p.id}`], ['WhatsApp kit', I.MessageCircle, '/crm/whatsapp/'], ['Targets & incentives', I.Target, '/crm/targets/'], ['Brokers', I.Handshake, '/crm/partners/'], ['Sales reports', I.BarChart3, '/crm/reports/']].map(([l, Ic, h]: any) => <a key={l} href={h}><Ic size={18} />{l}</a>)}</div></div>
+    <div className="card"><div className="card-b pcc-qa">{[['Leads of this project', I.Contact, `/crm/leads/?project_id=${p.id}`], ['Bookings', I.BadgeCheck, `/crm/bookings/?project=${p.id}`], ['Collections', I.IndianRupee, '/crm/collections/'], ['WhatsApp kit', I.MessageCircle, '/crm/whatsapp/'], ['Targets & incentives', I.Target, '/crm/targets/'], ['Brokers', I.Handshake, '/crm/partners/'], ['Sales reports', I.BarChart3, '/crm/reports/']].map(([l, Ic, h]: any) => <a key={l} href={h}><Ic size={18} />{l}</a>)}</div></div>
   </div>;
 }
 function Custom({ d, reload }: { d: any; reload: () => void }) {
