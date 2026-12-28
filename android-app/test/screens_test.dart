@@ -178,9 +178,12 @@ void main() {
   testWidgets('full version for Admin: one bar with the website groups', (t) async {
     t.view.physicalSize = const Size(390, 844) * 3; t.view.devicePixelRatio = 3; addTearDown(t.view.reset);
     mePerms = ['*']; meRole = 'admin'; Office.supported = true; Office.testPage = const Center(child: Text('OFFICE PAGE'));
-    Office.groups.value = ['Overview', 'Projects', 'Pre-sales', 'Sales', 'Post-sales', 'Construction', 'HR', 'Accounts', 'Administration']; Office.active.value = 'Sales'; Office.badge.value = 3;
+    void menu() { // the website reports this; it is cleared when the page closes
+      Office.groups.value = ['Overview', 'Projects', 'Pre-sales', 'Sales', 'Post-sales', 'Construction', 'HR', 'Accounts', 'Administration']; Office.active.value = 'Sales'; Office.badge.value = 3; }
+    menu();
     Future<void> wait() async { await t.runAsync(() async { await Future<void>.delayed(const Duration(milliseconds: 300)); }); await t.pump(); await t.pump(const Duration(milliseconds: 400)); }
     await shot(t, const Shell(), '27_admin_full', then: () async { await wait(); expect(find.text('OFFICE PAGE'), findsOneWidget); expect(find.text('Projects'), findsOneWidget); });
+    menu();
     await shot(t, const Shell(), '28_admin_bar_end', then: () async { await wait(); await t.drag(find.byKey(const ValueKey('nav_3')), const Offset(-1200, 0)); await wait(); expect(find.text('Phone tools'), findsOneWidget); await t.tap(find.text('Phone tools')); await wait(); expect(find.text('Vastu Compass'), findsOneWidget); });
     Office.supported = false; Office.testPage = null; Office.groups.value = const []; mePerms = []; meRole = 'employee';
   });
