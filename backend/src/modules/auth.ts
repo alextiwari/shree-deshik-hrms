@@ -89,7 +89,7 @@ export class AuthController {
         await this.audit.log({ userId: u.id } as any, 'auth.login', 'users', u.id);
         await this.loginLog(u.id, ident, 'password', true, h, ip);
         // older passwords were stored with a slower hash (cost 12) → re-save with cost 10: same safety level used widely, ~4× faster login
-        if (/^\$2[aby]\$1[2-9]\$/.test(u.password_hash)) await this.db.q('UPDATE users SET password_hash=$2 WHERE id=$1', [u.id, await bcrypt.hash(pw, 10)]);
+        if (/^\$2[aby]\$1[2-9]\$/.test(u.password_hash)) await this.db.q('UPDATE users SET password_hash=$2 WHERE id=$1 AND password_hash=$3', [u.id, await bcrypt.hash(pw, 10), u.password_hash]); // $3: never over a password changed meanwhile
       } catch { /* ignore */ }
     })();
     return { token: signToken(u.id), must_change_password: u.must_change_password };
