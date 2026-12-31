@@ -6,10 +6,11 @@ import { post, fmtDT } from '@/lib/api';
 import { useApp } from '@/lib/ctx';
 import { PhoneVersions } from '@/components/SecurityPanel';
 
-/** Server & app updates: status, "Update now" (Super Admin), make the newest app mandatory. */
+/** Server & app updates: status, "Update now" (Super Admin), choose which divisions must take the newest app. */
 export function UpdatesPanel() {
   const toast = useToast(); const { me } = useApp(); const st = useLoad<any>('/updates/status'); const pol = useLoad<any>('/public/app-version');
-  const [notes, setNotes] = useState('');
+  const [notes, setNotes] = useState(''); const [pick, setPick] = useState<string[]>([]);
+  const run = async (path: string, body: any, ok: string) => { try { await post(path, body); toast(ok); setPick([]); pol.reload(); st.reload(); } catch (e: any) { toast(e.message, true); } };
   const s = st.data; const superAdmin = me?.role === 'super_admin';
   return <><div className="grid g2">
     <div className="card"><div className="card-h"><h3><I.Server size={15} style={{ verticalAlign: -2 }} /> Server</h3></div><div className="card-b">
@@ -24,12 +25,15 @@ export function UpdatesPanel() {
     <div className="card"><div className="card-h"><h3><I.Smartphone size={15} style={{ verticalAlign: -2 }} /> Mobile app</h3></div><div className="card-b">
       <div className="kv"><span className="muted">Newest app on server</span><b>{s?.app?.version ? `v${s.app.version}` : '—'}</b></div>
       <div className="kv"><span className="muted">Published</span><span>{fmtDT(s?.app?.published_at)}</span></div>
-      <div className="kv"><span className="muted">Update for phones</span><span>{pol.data?.min_build && s?.app?.build && pol.data.min_build >= s.app.build ? <Badge c="b-red">mandatory</Badge> : <Badge c="b-green">optional (popup with "Later")</Badge>}</span></div>
-      <p className="small muted mt">When employees open the app they see “New update available → Update”. Mandatory = they must update before using the app.</p>
+      <p className="small muted mt">Only the people of a division that changed get the update popup, and they must update. Nobody else is asked: attendance and everything else keeps working on the app they have.</p>
+      <div style={{ overflowX: 'auto' }}><table className="tbl mt"><thead><tr><th></th><th>Division</th><th>Needs version</th><th>Phones</th><th>Not updated yet</th></tr></thead><tbody>
+        {(s?.divisions ?? []).map((d: any) => <tr key={d.key}><td><input type="checkbox" aria-label={d.name} checked={pick.includes(d.key)} onChange={e => setPick(e.target.checked ? [...pick, d.key] : pick.filter(x => x !== d.key))} /></td>
+          <td>{d.name}</td><td>{d.version ? `v${d.version}` : <span className="muted">any</span>}</td><td>{d.phones}</td><td>{d.older ? <Badge c="b-amber">{d.older}</Badge> : <span className="muted">0</span>}</td></tr>)}
+      </tbody></table></div>
       <div className="fld mt"><label>“What’s new” text shown in the popup (optional)</label><textarea value={notes} onChange={e => setNotes(e.target.value)} placeholder="e.g. नया material stock section, fingerprint login" /></div>
-      <div className="row mt" style={{ gap: 8 }}>
-        <button className="btn" onClick={async () => { try { await post('/updates/app-policy', { force_latest: false, min_build: 0, notes }); toast('Saved: update is optional'); pol.reload(); } catch (e: any) { toast(e.message, true); } }}>Optional update</button>
-        <button className="btn danger" onClick={async () => { try { await post('/updates/app-policy', { force_latest: true, notes }); toast('Saved: everyone must update to the newest app'); pol.reload(); } catch (e: any) { toast(e.message, true); } }}>Make newest version mandatory</button></div>
+      <div className="row mt" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <button className="btn primary" disabled={!pick.length} onClick={() => run('/updates/send', { divisions: pick, ...(notes && { notes }) }, 'Sent: these divisions must update')}>Send newest version to ticked divisions</button>
+        <button className="btn" onClick={async () => { try { await post('/updates/app-policy', { force_latest: false, min_build: 0 }); await run('/updates/send', { divisions: [] }, 'Taken back'); } catch (e: any) { toast(e.message, true); } }}>Take back what was sent by hand</button></div>
     </div></div>
   </div>
   {superAdmin || me?.role === 'admin' ? <PhoneVersions latest={pol.data?.build} /> : null}</>;

@@ -6,11 +6,15 @@ import { Audit } from '../core/audit';
 import { AuthUser, User } from '../core/auth';
 import { pick } from '../core/validate';
 import { encrypt, decrypt } from '../core/crypto';
+import { config } from '../core/config';
 import { PtksRow, ptksMonths, ptksPdf } from '../core/ptks-pdf';
 
 const KEY = 'ptks';
 const LINK = /^https:\/\/script\.google\.com\/(?:a\/macros\/[\w.-]+|macros)\/s\/[\w-]{20,200}\/exec$/;
-type Book = { bill_photos: boolean; rows: PtksRow[]; zeros: string[]; names_in: string[]; names_out: string[]; types: string[] };
+/** A sheet whose script has no BILL column keeps the bills as a short link at the end of the remarks (first 8 letters of each file id). */
+const BILL_LINK = /\s*https?:\/\/\S*\/ptks-bill\/?\?f=([0-9a-f]{8}(?:,[0-9a-f]{8})*)(?![0-9a-f-])/;
+type Row = PtksRow & { bills?: string[] };
+type Book = { bill_column: boolean; rows: Row[]; zeros: string[]; names_in: string[]; names_out: string[]; types: string[] };
 
 const adminOnly = (u: AuthUser) => { if (![u.role, ...(u.extraRoles ?? [])].some(r => r === 'admin' || r === 'super_admin')) throw new ForbiddenException('PTKS is only for Admin and Super Admin'); };
 /**
@@ -41,8 +45,16 @@ export class PtksController {
     if (!fresh && this.cache && Date.now() - this.cache.at < 30000) return this.cache.book;
     const r = await this.call({ action: 'list' });
     if (!r?.ok || !Array.isArray(r.rows)) throw new BadGatewayException(r?.message || 'The Google Sheet could not be read');
-    this.cache = { at: Date.now(), book: { bill_photos: r.bill_photos === true, rows: r.rows, zeros: r.zeros ?? [], names_in: r.names_in ?? [], names_out: r.names_out ?? [], types: r.types ?? [] } };
+    const linked = r.rows.map((x: any) => ({ x, m: BILL_LINK.exec(String(x.remarks ?? '')) })).filter((y: any) => y.m);
+    if (linked.length) { const ids = await this.billIds(linked.flatMap((y: any) => y.m[1].split(',')));
+      for (const { x, m } of linked) { x.remarks = String(x.remarks).replace(m[0], '').trim(); if (!x.bills?.length) x.bills = m[1].split(',').map((s: string) => ids.get(s)).filter(Boolean); } }
+    this.cache = { at: Date.now(), book: { bill_column: r.bill_photos === true, rows: r.rows, zeros: r.zeros ?? [], names_in: r.names_in ?? [], names_out: r.names_out ?? [], types: r.types ?? [] } };
     return this.cache.book;
+  }
+
+  private async billIds(short: string[]): Promise<Map<string, string>> {
+    const rows = await this.db.q(`SELECT id::text id FROM files WHERE purpose='petty' AND left(id::text, 8) = ANY($1::text[])`, [[...new Set(short)]]);
+    return new Map(rows.map((r: any) => [r.id.slice(0, 8), r.id]));
   }
 
   @Get('settings') async getSettings(@User() me: AuthUser) { adminOnly(me); const s = await this.settings(); return { connected: !!(s.url && s.key_enc), url: s.url ?? null, sheet: s.sheet ?? null }; }
@@ -67,7 +79,7 @@ export class PtksController {
     for (const r of b.rows) { if (r.side === 'IN') tin += r.amount; else tout += r.amount; }
     const rows = b.rows.map((r, i) => ({ r, i })).sort((x, y) => (x.r.date < y.r.date ? 1 : x.r.date > y.r.date ? -1 : y.i - x.i)).map(x => x.r);
     const round = (n: number) => Math.round(n * 100) / 100;
-    return { total_in: round(tin), total_out: round(tout), balance: round(tin - tout), rows, names_in: b.names_in, names_out: b.names_out, types: b.types, bill_photos: b.bill_photos,
+    return { total_in: round(tin), total_out: round(tout), balance: round(tin - tout), rows, names_in: b.names_in, names_out: b.names_out, types: b.types, bill_photos: true,
       months: ptksMonths(b.rows).reverse().map(({ rows: _, ...m }) => m) };
   }
 
@@ -80,16 +92,19 @@ export class PtksController {
     res.setHeader('Content-Type', 'application/pdf'); res.setHeader('Content-Disposition', `inline; filename="Petty-Cash-${want ? want.join('_').slice(0, 60) : 'All'}.pdf"`); res.send(pdf);
   }
 
-  /** Photo or PDF of a bill, before the entry is saved. The entry then carries its id; the sheet keeps the link in its BILL column. */
+  /** Photo or PDF of a bill, before the entry is saved. The entry then carries its id; the sheet keeps the link in its BILL column or in the remarks. */
   @Post('bill') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 << 20 } }))
   async bill(@UploadedFile() file: any, @User() me: AuthUser) { adminOnly(me); const f = await this.files.save(file, 'petty', null, me); return { id: f.id, mime_type: f.mime_type }; }
+
+  /** The page behind the short link in the sheet asks which files these are. */
+  @Get('bill/ids') async openBill(@User() me: AuthUser, @Query('f') f?: string) {
+    adminOnly(me); const short = String(f ?? '').split(',').filter(x => /^[0-9a-f]{8}$/.test(x)).slice(0, 5); const ids = await this.billIds(short); return { ids: short.map(s => ids.get(s)).filter(Boolean) };
+  }
 
   /** undefined = leave the bills as they are; [] = take them off. */
   private async bills(b: any, side: string): Promise<{ bills?: string[] }> {
     if (b?.bills === undefined || side !== 'OUT') return {};
     if (!Array.isArray(b.bills) || b.bills.length > 5 || b.bills.some((x: any) => typeof x !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x))) throw new BadRequestException('bills: up to 5 uploaded bills');
-    // an older script in the sheet would drop the bill without a word
-    if (b.bills.length && !(await this.book()).bill_photos) throw new BadRequestException('The script in the Google Sheet must be updated before bills can be added');
     const n = await this.db.one(`SELECT count(*)::int n FROM files WHERE id = ANY($1::uuid[]) AND purpose='petty'`, [b.bills]);
     if (n.n !== new Set(b.bills).size) throw new BadRequestException('A bill photo is missing. Add it again');
     return { bills: b.bills };
@@ -104,6 +119,11 @@ export class PtksController {
   }
   /** What the app showed: the sheet changes the line only when it still holds exactly this. */
   private old(b: any) { return pick(b?.old, { tab: { type: 'string', required: true, maxLen: 20 }, line: { type: 'int', required: true, min: 8 }, side: { type: 'string', required: true, enum: ['IN', 'OUT'] }, date: { type: 'date', required: true }, name: 'string', amount: { type: 'number', required: true } }); }
+  /** No BILL column in the sheet: the bills travel in the remarks. */
+  private async withBills<T extends { remarks?: string; bills?: string[] }>(d: T): Promise<T> {
+    if (!d.bills?.length || (await this.book()).bill_column) return d;
+    return { ...d, remarks: `${d.remarks ?? ''} ${(config.publicBaseUrl || 'https://sdihrms.com').replace(/\/+$/, '')}/ptks-bill/?f=${d.bills.map(x => x.slice(0, 8)).join(',')}`.trim() };
+  }
   private async send(body: any) {
     const r = await this.call(body); this.cache = null;
     if (r?.code === 'DUPLICATE') throw new ConflictException({ message: `DUPLICATE: ${r.message}`, code: 'DUPLICATE' });
@@ -112,11 +132,14 @@ export class PtksController {
   }
 
   @Post('entry') async add(@Body() b: any, @User() me: AuthUser) {
-    adminOnly(me); const f = this.fields(b); const d = { ...f, ...(await this.bills(b, f.side)) }; const r = await this.send({ action: 'add', ...d });
+    adminOnly(me); const f = this.fields(b); const d = { ...f, ...(await this.bills(b, f.side)) }; const r = await this.send({ action: 'add', ...(await this.withBills(d)) });
     await this.audit.log(me, 'create', 'ptks_entry', f.id, null, { ...d, ...r }); return r;
   }
   @Post('entry/edit') async edit(@Body() b: any, @User() me: AuthUser) {
-    adminOnly(me); const f = this.fields(b), old = this.old(b); const d = { ...f, ...(await this.bills(b, f.side)) }; const r = await this.send({ action: 'edit', ...d, old });
+    adminOnly(me); const f = this.fields(b), old = this.old(b); const d: any = { ...f, ...(await this.bills(b, f.side)) };
+    // bills not mentioned (an older app): they stay with the entry, also when its remarks are written again
+    if (d.bills === undefined && f.side === 'OUT') { const now = (await this.book(true)).rows.find(x => x.tab === old.tab && x.line === old.line && x.side === old.side); if (now?.bills?.length) d.bills = now.bills; }
+    const r = await this.send({ action: 'edit', ...(await this.withBills(d)), old });
     await this.audit.log(me, 'update', 'ptks_entry', f.id, old, { ...d, ...r }); return r;
   }
   @Post('entry/delete') async remove(@Body() b: any, @User() me: AuthUser) {

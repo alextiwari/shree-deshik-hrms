@@ -54,7 +54,7 @@ class PtksTotals extends StatelessWidget {
 class PtksEntry extends StatefulWidget { final Map book; final VoidCallback onAdded; final Map? old; const PtksEntry({super.key, required this.book, required this.onAdded, this.old}); @override State<PtksEntry> createState() => _EntryState(); }
 class _EntryState extends State<PtksEntry> with AutomaticKeepAliveClientMixin {
   @override bool get wantKeepAlive => true;
-  String side = 'OUT'; DateTime date = DateTime.now(); bool busy = false; bool typeTouched = false; String? last; String? id, idFor;
+  String side = 'OUT'; DateTime? date = DateTime.now(); bool busy = false; bool typeTouched = false; String? last; String? id, idFor;
   final bills = <PtksBill>[];
   final name = TextEditingController(), amount = TextEditingController(), type = TextEditingController(), remarks = TextEditingController();
   final nameF = FocusNode(), typeF = FocusNode();
@@ -78,6 +78,7 @@ class _EntryState extends State<PtksEntry> with AutomaticKeepAliveClientMixin {
 
   Future<void> save({bool allow = false}) async {
     final amt = num.tryParse(amount.text.replaceAll(',', '').trim());
+    final day = date; if (day == null) { toast(context, 'Enter the date, for example 09-06-2026', error: true); return; }
     if (name.text.trim().isEmpty) { toast(context, 'Enter the name', error: true); return; }
     if (amt == null || amt <= 0) { toast(context, 'Enter the amount', error: true); return; }
     if (side == 'OUT' && type.text.trim().isEmpty) { toast(context, 'Choose the expense type', error: true); return; }
@@ -86,12 +87,12 @@ class _EntryState extends State<PtksEntry> with AutomaticKeepAliveClientMixin {
     // photos go first; one that is already up is not sent again
     if (side == 'OUT') { try { for (final b in bills) { b.id ??= '${(await Api.I.upload('/ptks/bill', File(b.path!)))['id']}'; } }
       catch (e) { if (mounted) { setState(() => busy = false); toast(context, e is ApiException ? e.message : 'The bill photo did not go up. Check the internet and tap DONE again.', error: true); } return; } if (!mounted) return; }
-    final body = {'side': side, 'date': ymd(date), 'name': name.text.trim(), 'amount': amt, if (side == 'OUT') 'type': type.text.trim(), if (remarks.text.trim().isNotEmpty) 'remarks': remarks.text.trim(), if (side == 'OUT' && (bills.isNotEmpty || hadBills)) 'bills': [for (final b in bills) b.id]};
+    final body = {'side': side, 'date': ymd(day), 'name': name.text.trim(), 'amount': amt, if (side == 'OUT') 'type': type.text.trim(), if (remarks.text.trim().isNotEmpty) 'remarks': remarks.text.trim(), if (side == 'OUT' && (bills.isNotEmpty || hadBills)) 'bills': [for (final b in bills) b.id]};
     var ask = '';
     try {
       final r = await Api.I.post(widget.old == null ? '/ptks/entry' : '/ptks/entry/edit', {...body, 'id': _idFor('$body'), if (allow) 'allow_duplicate': true, if (widget.old != null) 'old': ptksOld(widget.old!)});
       if (!mounted) return; if (widget.old != null) { toast(context, 'Saved in ${r['tab']} ✓'); Navigator.pop(context, true); return; }
-      setState(() { last = '${DateFormat('dd-MM-yyyy').format(date)}, ${name.text.trim()}, ${inr(amt)} → ${r['tab']}'; idFor = null; typeTouched = false; name.clear(); amount.clear(); type.clear(); remarks.clear(); bills.clear(); });
+      setState(() { last = '${DateFormat('dd-MM-yyyy').format(day)}, ${name.text.trim()}, ${inr(amt)} → ${r['tab']}'; idFor = null; typeTouched = false; name.clear(); amount.clear(); type.clear(); remarks.clear(); bills.clear(); });
       toast(context, 'Added to ${r['tab']} ✓'); widget.onAdded();
     } on ApiException catch (e) { if (e.status == 409) { ask = e.message; } else if (mounted) { toast(context, e.message, error: true); } }
     catch (_) { if (mounted) toast(context, 'No answer from the internet. Tap DONE again: the entry is added only once.', error: true); }
@@ -118,8 +119,7 @@ class _EntryState extends State<PtksEntry> with AutomaticKeepAliveClientMixin {
       if (widget.old == null) ...[PtksTotals(tin: widget.book['total_in'] as num, tout: widget.book['total_out'] as num), gap],
       Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [half('IN', 'PAYMENT IN', Icons.south_west, Brand.ok), const SizedBox(width: 10), half('OUT', 'EXPENSE OUT', Icons.north_east, Brand.err)]), gap,
-        InkWell(key: const ValueKey('ptks_date'), borderRadius: BorderRadius.circular(14), onTap: busy ? null : () async { final p = await showDatePicker(context: c, initialDate: date, firstDate: DateTime(2025, 12), lastDate: DateTime(2027, 12, 31)); if (p != null) setState(() => date = p); },
-          child: InputDecorator(decoration: const InputDecoration(labelText: 'Date', prefixIcon: Icon(Icons.calendar_month)), child: Text(DateFormat('dd-MM-yyyy, EEEE').format(date), style: const TextStyle(fontWeight: FontWeight.w700)))), gap,
+        PtksDateField(key: const ValueKey('ptks_date'), date: date, enabled: !busy, onChanged: (d) => date = d), gap,
         _pick(out ? 'Paid to' : 'Received from', Icons.person_outline, name, nameF, (out ? widget.book['names_out'] : widget.book['names_in']) as List), gap,
         TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d.,]'))], style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800), decoration: const InputDecoration(labelText: 'Amount', prefixIcon: Icon(Icons.currency_rupee))), gap,
         if (out) ...[_pick('Expense type', Icons.category_outlined, type, typeF, widget.book['types'] as List, touched: () => typeTouched = true), gap],
@@ -135,6 +135,44 @@ class _EntryState extends State<PtksEntry> with AutomaticKeepAliveClientMixin {
       if (last != null) ...[gap, Card(color: Brand.ok.withValues(alpha: .1), child: ListTile(leading: const Icon(Icons.check_circle, color: Brand.ok), title: const Text('Last added', style: TextStyle(fontWeight: FontWeight.w800)), subtitle: Text(last!)))],
     ]))]);
   }
+}
+
+/// First and last day of the months that exist in the sheet.
+final ptksFirst = DateTime(2025, 12), ptksLast = DateTime(2027, 12, 31);
+
+/// Types a date with digits alone: 09062026 becomes 09-06-2026 (many number keyboards have no / or -). 9/6/2026 works too.
+class PtksDateFormatter extends TextInputFormatter {
+  static String format(String t) { final p = t.split(RegExp(r'[^0-9]')); var d = '';
+    for (var i = 0; i < p.length; i++) { d += i < p.length - 1 && p[i].length == 1 ? '0${p[i]}' : p[i]; }
+    if (d.length > 8) d = d.substring(0, 8);
+    return d.length <= 2 ? d : d.length <= 4 ? '${d.substring(0, 2)}-${d.substring(2)}' : '${d.substring(0, 2)}-${d.substring(2, 4)}-${d.substring(4)}'; }
+  /// The real date, or null (31-02-2026, half typed).
+  static DateTime? parse(String t) { final m = RegExp(r'^(\d{2})-(\d{2})-(\d{4})$').firstMatch(t); if (m == null) return null;
+    final d = DateTime(int.parse(m[3]!), int.parse(m[2]!), int.parse(m[1]!)); return d.day == int.parse(m[1]!) && d.month == int.parse(m[2]!) ? d : null; }
+  @override TextEditingValue formatEditUpdate(TextEditingValue a, TextEditingValue b) { final t = format(b.text); return TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length)); }
+}
+
+/// Date: type it, or tap the calendar. [onChanged] gets null while it is empty or not a date.
+class PtksDateField extends StatefulWidget {
+  final DateTime? date; final bool enabled; final String label; final bool clearable; final ValueChanged<DateTime?> onChanged;
+  const PtksDateField({super.key, required this.date, required this.onChanged, this.enabled = true, this.label = 'Date', this.clearable = false});
+  @override State<PtksDateField> createState() => _DateFieldState();
+}
+class _DateFieldState extends State<PtksDateField> {
+  static String _t(DateTime? d) => d == null ? '' : DateFormat('dd-MM-yyyy').format(d);
+  late final t = TextEditingController(text: _t(widget.date)); String? error;
+  @override void didUpdateWidget(PtksDateField o) { super.didUpdateWidget(o); if (widget.date != o.date && widget.date != PtksDateFormatter.parse(t.text)) { t.text = _t(widget.date); error = null; } }
+  @override void dispose() { t.dispose(); super.dispose(); }
+  void _typed(String s) { final d = PtksDateFormatter.parse(s); final ok = d != null && !d.isBefore(ptksFirst) && !d.isAfter(ptksLast);
+    setState(() => error = s.length < 10 || ok ? null : d == null ? 'There is no such date' : 'Dec 2025 to Dec 2027 only'); widget.onChanged(ok ? d : null); }
+  Future<void> _calendar() async { FocusScope.of(context).unfocus();
+    final p = await showDatePicker(context: context, initialEntryMode: DatePickerEntryMode.calendarOnly, initialDate: PtksDateFormatter.parse(t.text) != null && error == null ? PtksDateFormatter.parse(t.text)! : DateTime.now().isAfter(ptksLast) ? ptksLast : DateTime.now(), firstDate: ptksFirst, lastDate: ptksLast);
+    if (p != null && mounted) { setState(() { t.text = _t(p); error = null; }); widget.onChanged(p); } }
+  @override Widget build(BuildContext c) { final d = PtksDateFormatter.parse(t.text);
+    return TextField(controller: t, enabled: widget.enabled, keyboardType: TextInputType.number, inputFormatters: [PtksDateFormatter()], onChanged: _typed, style: const TextStyle(fontWeight: FontWeight.w700),
+      decoration: InputDecoration(labelText: widget.label, hintText: '09-06-2026', errorText: error, helperText: d != null && error == null ? DateFormat('EEEE').format(d) : null,
+        prefixIcon: IconButton(tooltip: 'Calendar', icon: const Icon(Icons.calendar_month, color: Brand.orange), onPressed: widget.enabled ? _calendar : null),
+        suffixIcon: widget.clearable && t.text.isNotEmpty ? IconButton(tooltip: 'Clear date', icon: const Icon(Icons.close), onPressed: () { setState(() { t.clear(); error = null; }); widget.onChanged(null); }) : null)); }
 }
 
 /// A bill on an entry: just picked on this phone ([path]), already on the server ([id]), or both.
@@ -182,7 +220,7 @@ class _PrintState extends State<PtksPrint> {
 class PtksBook extends StatefulWidget { final Map book; final Future<void> Function() onRefresh; const PtksBook({super.key, required this.book, required this.onRefresh}); @override State<PtksBook> createState() => _BookState(); }
 class _BookState extends State<PtksBook> with AutomaticKeepAliveClientMixin {
   @override bool get wantKeepAlive => true;
-  String side = '', month = ''; bool byName = false; final q = TextEditingController();
+  String side = '', month = ''; DateTime? day; bool byName = false; final q = TextEditingController();
   @override void dispose() { q.dispose(); super.dispose(); }
   /// Tap an entry → change or delete it.
   Future<void> _open(Map r) async {
@@ -201,10 +239,12 @@ class _BookState extends State<PtksBook> with AutomaticKeepAliveClientMixin {
     try { await Api.I.post('/ptks/entry/delete', {'id': ptksId(), 'old': ptksOld(r)}); if (mounted) toast(context, 'Deleted ✓'); } catch (e) { if (mounted) toast(context, '$e', error: true); }
     await widget.onRefresh();
   }
+  /// A date as people type it: 09-06-2026, 9-6-2026, 09/06/2026, 9/6/2026, 9.6.2026.
+  static String _dates(String ymd) { final p = ymd.split('-'); final d = int.parse(p[2]), m = int.parse(p[1]); return [for (final x in ['-', '/', '.']) ...['${p[2]}$x${p[1]}$x${p[0]}', '$d$x$m$x${p[0]}']].join(' '); }
   static String _m(String ym) => DateFormat('MMM yyyy').format(DateTime.parse('$ym-01'));
   @override Widget build(BuildContext c) { super.build(c); final muted = Theme.of(c).colorScheme.onSurfaceVariant;
     final all = (widget.book['rows'] as List).cast<Map>(); final months = {for (final r in all) '${r['date']}'.substring(0, 7)}.toList(); final s = q.text.trim().toLowerCase();
-    final rows = all.where((r) => (side.isEmpty || r['side'] == side) && (month.isEmpty || '${r['date']}'.startsWith(month)) && (s.isEmpty || '${r['name']} ${r['type']} ${r['remarks']} ${r['amount']}'.toLowerCase().contains(s))).toList();
+    final rows = all.where((r) => (side.isEmpty || r['side'] == side) && (day != null ? r['date'] == ymd(day!) : month.isEmpty || '${r['date']}'.startsWith(month)) && (s.isEmpty || '${r['name']} ${r['type']} ${r['remarks']} ${r['amount']} ${_dates('${r['date']}')}'.toLowerCase().contains(s))).toList();
     num sum(String k) => rows.where((r) => r['side'] == k).fold<num>(0, (a, r) => a + (r['amount'] as num));
     // one line per name: how much came from / went to this person and how many times
     final names = <String, List>{}; for (final r in rows) { final k = '${r['side']}|${'${r['name']}'.trim().toLowerCase()}'; final g = names.putIfAbsent(k, () => [r['name'], r['side'], 0, 0]); g[2] += r['amount'] as num; g[3] += 1; }
@@ -217,8 +257,9 @@ class _BookState extends State<PtksBook> with AutomaticKeepAliveClientMixin {
     return RefreshIndicator(onRefresh: widget.onRefresh, child: CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: [
       SliverPadding(padding: const EdgeInsets.fromLTRB(14, 14, 14, 6), sliver: SliverToBoxAdapter(child: Constrained(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         PtksTotals(tin: sum('IN'), tout: sum('OUT')), const SizedBox(height: 12),
-        TextField(controller: q, onChanged: (_) => setState(() {}), decoration: InputDecoration(hintText: 'Search name, type, remarks, amount', prefixIcon: const Icon(Icons.search), suffixIcon: s.isEmpty ? null : IconButton(icon: const Icon(Icons.close), onPressed: () => setState(q.clear)))), const SizedBox(height: 10),
-        DropdownButtonFormField<String>(value: month, decoration: const InputDecoration(prefixIcon: Icon(Icons.calendar_month)), items: [const DropdownMenuItem(value: '', child: Text('All months')), for (final m in months) DropdownMenuItem(value: m, child: Text(_m(m)))], onChanged: (v) => setState(() => month = v ?? '')), const SizedBox(height: 10),
+        TextField(controller: q, onChanged: (_) => setState(() {}), decoration: InputDecoration(hintText: 'Search name, date, type, remarks, amount', prefixIcon: const Icon(Icons.search), suffixIcon: s.isEmpty ? null : IconButton(icon: const Icon(Icons.close), onPressed: () => setState(q.clear)))), const SizedBox(height: 10),
+        PtksDateField(key: const ValueKey('ptks_day'), date: day, label: 'Date (any)', clearable: true, onChanged: (d) => setState(() { day = d; if (d != null) month = ''; })), const SizedBox(height: 10),
+        DropdownButtonFormField<String>(key: ValueKey('month$month'), value: month, decoration: const InputDecoration(prefixIcon: Icon(Icons.calendar_month)), items: [const DropdownMenuItem(value: '', child: Text('All months')), for (final m in months) DropdownMenuItem(value: m, child: Text(_m(m)))], onChanged: (v) => setState(() { month = v ?? ''; day = null; })), const SizedBox(height: 10),
         SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [pill('All', side.isEmpty, () => side = ''), pill('IN', side == 'IN', () => side = 'IN'), pill('OUT', side == 'OUT', () => side = 'OUT'), pill('Name wise', byName, () => byName = !byName)])),
         Padding(padding: const EdgeInsets.only(top: 8), child: Text(byName ? '${people.length} ${people.length == 1 ? 'name' : 'names'}' : '${rows.length} entries', style: TextStyle(fontSize: 12, color: muted)))])))),
       SliverPadding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 28), sliver: SliverList.builder(itemCount: byName ? people.length : rows.length, itemBuilder: (c, i) {
