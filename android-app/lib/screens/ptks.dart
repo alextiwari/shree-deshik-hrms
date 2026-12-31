@@ -1,6 +1,9 @@
+import 'dart:io';
 import 'dart:math';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:open_filex/open_filex.dart';
 import '../core/api.dart';
@@ -52,10 +55,11 @@ class PtksEntry extends StatefulWidget { final Map book; final VoidCallback onAd
 class _EntryState extends State<PtksEntry> with AutomaticKeepAliveClientMixin {
   @override bool get wantKeepAlive => true;
   String side = 'OUT'; DateTime date = DateTime.now(); bool busy = false; bool typeTouched = false; String? last; String? id, idFor;
+  final bills = <PtksBill>[];
   final name = TextEditingController(), amount = TextEditingController(), type = TextEditingController(), remarks = TextEditingController();
   final nameF = FocusNode(), typeF = FocusNode();
   @override void initState() { super.initState(); final o = widget.old;
-    if (o != null) { side = '${o['side']}'; date = DateTime.parse('${o['date']}'); name.text = '${o['name']}'; final a = o['amount'] as num; amount.text = a == a.roundToDouble() ? '${a.toInt()}' : '$a'; type.text = '${o['type'] ?? ''}'; remarks.text = '${o['remarks'] ?? ''}'; typeTouched = true; }
+    if (o != null) { side = '${o['side']}'; date = DateTime.parse('${o['date']}'); name.text = '${o['name']}'; final a = o['amount'] as num; amount.text = a == a.roundToDouble() ? '${a.toInt()}' : '$a'; type.text = '${o['type'] ?? ''}'; remarks.text = '${o['remarks'] ?? ''}'; typeTouched = true; bills.addAll([for (final b in (o['bills'] as List? ?? [])) PtksBill(id: '$b')]); }
     name.addListener(_autoType); }
   @override void dispose() { for (final x in [name, amount, type, remarks]) { x.dispose(); } nameF.dispose(); typeF.dispose(); super.dispose(); }
 
@@ -68,17 +72,26 @@ class _EntryState extends State<PtksEntry> with AutomaticKeepAliveClientMixin {
   /// The same entry sent again (slow network) keeps its id, so the sheet adds it only once.
   String _idFor(String body) { if (idFor != body) { idFor = body; id = ptksId(); } return id!; }
 
+  Future<void> _camera() async { final x = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1800); if (x != null && mounted) setState(() => bills.add(PtksBill(path: x.path))); }
+  Future<void> _gallery() async { final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png', 'webp', 'pdf'], allowMultiple: true);
+    if (r != null && mounted) setState(() => bills.addAll(r.files.where((f) => f.path != null).take(5 - bills.length).map((f) => PtksBill(path: f.path)))); }
+
   Future<void> save({bool allow = false}) async {
     final amt = num.tryParse(amount.text.replaceAll(',', '').trim());
     if (name.text.trim().isEmpty) { toast(context, 'Enter the name', error: true); return; }
     if (amt == null || amt <= 0) { toast(context, 'Enter the amount', error: true); return; }
     if (side == 'OUT' && type.text.trim().isEmpty) { toast(context, 'Choose the expense type', error: true); return; }
-    final body = {'side': side, 'date': ymd(date), 'name': name.text.trim(), 'amount': amt, if (side == 'OUT') 'type': type.text.trim(), if (remarks.text.trim().isNotEmpty) 'remarks': remarks.text.trim()};
-    FocusScope.of(context).unfocus(); setState(() => busy = true); var ask = '';
+    final hadBills = (widget.old?['bills'] as List? ?? []).isNotEmpty;
+    FocusScope.of(context).unfocus(); setState(() => busy = true);
+    // photos go first; one that is already up is not sent again
+    if (side == 'OUT') { try { for (final b in bills) { b.id ??= '${(await Api.I.upload('/ptks/bill', File(b.path!)))['id']}'; } }
+      catch (e) { if (mounted) { setState(() => busy = false); toast(context, e is ApiException ? e.message : 'The bill photo did not go up. Check the internet and tap DONE again.', error: true); } return; } if (!mounted) return; }
+    final body = {'side': side, 'date': ymd(date), 'name': name.text.trim(), 'amount': amt, if (side == 'OUT') 'type': type.text.trim(), if (remarks.text.trim().isNotEmpty) 'remarks': remarks.text.trim(), if (side == 'OUT' && (bills.isNotEmpty || hadBills)) 'bills': [for (final b in bills) b.id]};
+    var ask = '';
     try {
       final r = await Api.I.post(widget.old == null ? '/ptks/entry' : '/ptks/entry/edit', {...body, 'id': _idFor('$body'), if (allow) 'allow_duplicate': true, if (widget.old != null) 'old': ptksOld(widget.old!)});
       if (!mounted) return; if (widget.old != null) { toast(context, 'Saved in ${r['tab']} ✓'); Navigator.pop(context, true); return; }
-      setState(() { last = '${DateFormat('dd-MM-yyyy').format(date)}, ${name.text.trim()}, ${inr(amt)} → ${r['tab']}'; idFor = null; typeTouched = false; name.clear(); amount.clear(); type.clear(); remarks.clear(); });
+      setState(() { last = '${DateFormat('dd-MM-yyyy').format(date)}, ${name.text.trim()}, ${inr(amt)} → ${r['tab']}'; idFor = null; typeTouched = false; name.clear(); amount.clear(); type.clear(); remarks.clear(); bills.clear(); });
       toast(context, 'Added to ${r['tab']} ✓'); widget.onAdded();
     } on ApiException catch (e) { if (e.status == 409) { ask = e.message; } else if (mounted) { toast(context, e.message, error: true); } }
     catch (_) { if (mounted) toast(context, 'No answer from the internet. Tap DONE again: the entry is added only once.', error: true); }
@@ -110,11 +123,31 @@ class _EntryState extends State<PtksEntry> with AutomaticKeepAliveClientMixin {
         _pick(out ? 'Paid to' : 'Received from', Icons.person_outline, name, nameF, (out ? widget.book['names_out'] : widget.book['names_in']) as List), gap,
         TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d.,]'))], style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800), decoration: const InputDecoration(labelText: 'Amount', prefixIcon: Icon(Icons.currency_rupee))), gap,
         if (out) ...[_pick('Expense type', Icons.category_outlined, type, typeF, widget.book['types'] as List, touched: () => typeTouched = true), gap],
-        TextField(controller: remarks, maxLines: 2, minLines: 1, decoration: InputDecoration(labelText: 'Remarks', prefixIcon: const Icon(Icons.notes), suffixIcon: MicButton(controller: remarks))), const SizedBox(height: 16),
+        TextField(controller: remarks, maxLines: 2, minLines: 1, decoration: InputDecoration(labelText: 'Remarks', prefixIcon: const Icon(Icons.notes), suffixIcon: MicButton(controller: remarks))), gap,
+        if (out && widget.book['bill_photos'] == true) ...[
+          Row(children: [Expanded(child: OutlinedButton.icon(onPressed: busy || bills.length >= 5 ? null : _camera, icon: const Icon(Icons.photo_camera), label: const Text('Bill photo'))), const SizedBox(width: 10),
+            Expanded(child: OutlinedButton.icon(onPressed: busy || bills.length >= 5 ? null : _gallery, icon: const Icon(Icons.upload_file), label: const Text('Gallery / PDF')))]),
+          if (bills.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Wrap(spacing: 10, runSpacing: 10, children: [for (final b in bills) Stack(clipBehavior: Clip.none, children: [
+            InkWell(onTap: () => openPtksBill(c, b), child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Container(width: 76, height: 76, color: Brand.navy2.withValues(alpha: .08), child: b.path != null && !b.path!.toLowerCase().endsWith('.pdf') ? Image.file(File(b.path!), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.receipt_long)) : const Icon(Icons.receipt_long)))),
+            Positioned(right: -8, top: -8, child: InkWell(onTap: busy ? null : () => setState(() => bills.remove(b)), child: const CircleAvatar(radius: 12, backgroundColor: Brand.err, child: Icon(Icons.close, size: 15, color: Colors.white))))])])),
+          const SizedBox(height: 16)],
         FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: col), onPressed: busy ? null : () => save(), icon: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.check), label: Text(busy ? 'Saving…' : widget.old == null ? 'DONE' : 'SAVE'))]))),
       if (last != null) ...[gap, Card(color: Brand.ok.withValues(alpha: .1), child: ListTile(leading: const Icon(Icons.check_circle, color: Brand.ok), title: const Text('Last added', style: TextStyle(fontWeight: FontWeight.w800)), subtitle: Text(last!)))],
     ]))]);
   }
+}
+
+/// A bill on an entry: just picked on this phone ([path]), already on the server ([id]), or both.
+class PtksBill { final String? path; String? id; PtksBill({this.path, this.id}); }
+
+/// Photo: full screen with zoom. PDF: in the phone's PDF app.
+Future<void> openPtksBill(BuildContext c, PtksBill b) async {
+  try {
+    var p = b.path ?? await Api.I.download('/files/${b.id}', 'Bill-${b.id}');
+    final f = File(p); final head = await f.openRead(0, 5).expand((x) => x).toList();
+    if (String.fromCharCodes(head) == '%PDF-') { if (!p.toLowerCase().endsWith('.pdf')) p = (await f.copy('$p.pdf')).path; await OpenFilex.open(p); return; }
+    if (c.mounted) await Navigator.push(c, MaterialPageRoute(builder: (_) => Scaffold(backgroundColor: Colors.black, appBar: AppBar(title: const Text('Bill')), body: Center(child: InteractiveViewer(maxScale: 6, child: Image.file(File(p)))))));
+  } catch (e) { if (c.mounted) toast(c, '$e', error: true); }
 }
 
 String ptksId() { final r = Random.secure(); final h = List.generate(32, (i) => i == 12 ? '4' : i == 16 ? '89ab'[r.nextInt(4)] : r.nextInt(16).toRadixString(16)).join();
@@ -155,9 +188,12 @@ class _BookState extends State<PtksBook> with AutomaticKeepAliveClientMixin {
   Future<void> _open(Map r) async {
     final a = await showModalBottomSheet<String>(context: context, builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
       ListTile(title: Text('${r['name']}', style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text([DateFormat('dd-MM-yyyy').format(DateTime.parse('${r['date']}')), inr(r['amount']), r['type'], r['remarks']].where((x) => x != null && '$x'.isNotEmpty).join(' · '))),
+      for (final (i, b) in (r['bills'] as List? ?? []).indexed) ListTile(leading: const Icon(Icons.receipt_long, color: Brand.ok), title: Text('View bill${(r['bills'] as List).length > 1 ? ' ${i + 1}' : ''}'), onTap: () => Navigator.pop(c, 'bill:$b')),
+      if (widget.book['bill_photos'] == true && r['side'] == 'OUT' && (r['bills'] as List? ?? []).isEmpty) ListTile(leading: const Icon(Icons.photo_camera_outlined, color: Brand.ok), title: const Text('Add bill photo'), onTap: () => Navigator.pop(c, 'edit')),
       ListTile(leading: const Icon(Icons.edit_outlined, color: Brand.blue), title: const Text('Edit'), onTap: () => Navigator.pop(c, 'edit')),
       ListTile(leading: const Icon(Icons.delete_outline, color: Brand.err), title: const Text('Delete'), onTap: () => Navigator.pop(c, 'delete')), const SizedBox(height: 8)])));
     if (a == null || !mounted) return;
+    if (a.startsWith('bill:')) { await openPtksBill(context, PtksBill(id: a.substring(5))); return; }
     if (a == 'edit') { if (await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => PtksEditPage(book: widget.book, row: r))) == true) await widget.onRefresh(); return; }
     final yes = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: const Text('Delete this entry?'), content: Text('${r['name']}, ${inr(r['amount'])}\nIt is removed from the Google Sheet too.'),
       actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('No')), TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Yes, delete', style: TextStyle(color: Brand.err)))]));
@@ -187,7 +223,7 @@ class _BookState extends State<PtksBook> with AutomaticKeepAliveClientMixin {
         Padding(padding: const EdgeInsets.only(top: 8), child: Text(byName ? '${people.length} ${people.length == 1 ? 'name' : 'names'}' : '${rows.length} entries', style: TextStyle(fontSize: 12, color: muted)))])))),
       SliverPadding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 28), sliver: SliverList.builder(itemCount: byName ? people.length : rows.length, itemBuilder: (c, i) {
         if (byName) { final g = people[i]; return Constrained(child: line('${g[0]}', '${g[3]} ${g[3] == 1 ? 'entry' : 'entries'}', g[2] as num, g[1] == 'IN', tap: () => setState(() { q.text = '${g[0]}'; side = g[1] as String; byName = false; }))); }
-        final r = rows[i]; return Constrained(child: line('${r['name']}', [DateFormat('dd-MM-yyyy').format(DateTime.parse('${r['date']}')), r['type'], r['remarks']].where((x) => x != null && '$x'.isNotEmpty).join(' · '), r['amount'] as num, r['side'] == 'IN', tap: () => _open(r))); }))]));
+        final r = rows[i]; return Constrained(child: line('${r['name']}', [DateFormat('dd-MM-yyyy').format(DateTime.parse('${r['date']}')), r['type'], r['remarks'], if ((r['bills'] as List? ?? []).isNotEmpty) '📎 Bill'].where((x) => x != null && '$x'.isNotEmpty).join(' · '), r['amount'] as num, r['side'] == 'IN', tap: () => _open(r))); }))]));
   }
 }
 

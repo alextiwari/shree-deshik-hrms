@@ -10,10 +10,10 @@ import 'package:sdi_employee/core/theme.dart';
 import 'package:sdi_employee/screens/ptks.dart';
 import 'package:sdi_employee/screens/common.dart';
 
-final book = {'total_in': 500000, 'total_out': 617539, 'balance': -117539, 'names_in': ['Sample Buyer Unit 1', 'Sample Buyer Unit 2'], 'names_out': ['Sample Tanker', 'Labour', 'Sample Traders'], 'types': ['Bathroom', 'Labour', 'Water Tanker'], 'months': [{'month': '2026-12', 'opening': -268479, 'tin': 150000, 'tout': 9000, 'closing': -127479}, {'month': '2026-11', 'opening': 0, 'tin': 0, 'tout': 19690, 'closing': -19690}], 'rows': [
+final book = {'bill_photos': true, 'total_in': 500000, 'total_out': 617539, 'balance': -117539, 'names_in': ['Sample Buyer Unit 1', 'Sample Buyer Unit 2'], 'names_out': ['Sample Tanker', 'Labour', 'Sample Traders'], 'types': ['Bathroom', 'Labour', 'Water Tanker'], 'months': [{'month': '2026-12', 'opening': -268479, 'tin': 150000, 'tout': 9000, 'closing': -127479}, {'month': '2026-11', 'opening': 0, 'tin': 0, 'tout': 19690, 'closing': -19690}], 'rows': [
   {'tab': 'Dec 2026', 'line': 9, 'date': '2026-12-24', 'side': 'IN', 'name': 'Sample Buyer Unit 1', 'amount': 150000, 'type': '', 'remarks': ''},
   {'tab': 'Dec 2026', 'line': 9, 'date': '2026-12-08', 'side': 'OUT', 'name': 'Sample Cleaner', 'amount': 9000, 'type': 'Cleaning', 'remarks': 'Site cleaning'},
-  {'tab': 'Dec 2026', 'line': 9, 'date': '2026-11-03', 'side': 'OUT', 'name': 'Sample Traders', 'amount': 19690, 'type': 'Bathroom', 'remarks': '6 WC, 15 jali'},
+  {'tab': 'Dec 2026', 'line': 9, 'date': '2026-11-03', 'side': 'OUT', 'name': 'Sample Traders', 'amount': 19690, 'type': 'Bathroom', 'remarks': '6 WC, 15 jali', 'bills': ['3f2504e0-4f89-41d3-9a0c-0305e82c3301']},
   {'tab': 'Dec 2026', 'line': 9, 'date': '2026-10-21', 'side': 'OUT', 'name': 'Sample Traders', 'amount': 60000, 'type': 'Bathroom', 'remarks': ''}]};
 final sent = <Map>[]; final paths = <String>[];
 Future<void> fonts() async {
@@ -76,5 +76,17 @@ void main() {
     await open(t); await t.tap(find.text('PRINT')); await t.pumpAndSettle(); expect(find.text('PRINT ALL MONTHS'), findsOneWidget); expect(find.text('December 2026'), findsOneWidget);
     if (autoUpdateGoldenFiles) await expectLater(find.byType(PtksPage), matchesGoldenFile('goldens/ptks_print.png'));
     await t.tap(find.byType(Checkbox).first); await t.pumpAndSettle(); expect(find.text('PRINT 1 SELECTED'), findsOneWidget);
+  });
+  testWidgets('bills: shown on the entry; edit keeps them, taking one off sends an empty list; none for a payment in', (t) async {
+    await open(t); expect(find.text('Bill photo'), findsOneWidget); await t.tap(find.text('PAYMENT IN').last); await t.pumpAndSettle(); expect(find.text('Bill photo'), findsNothing);
+    await t.tap(find.text('VIEW')); await t.pumpAndSettle(); expect(find.textContaining('📎 Bill'), findsOneWidget);
+    await t.tap(find.textContaining('6 WC')); await t.pumpAndSettle(); expect(find.text('View bill'), findsOneWidget); await t.tap(find.text('Edit')); await t.pumpAndSettle();
+    await t.ensureVisible(find.text('SAVE')); await t.pumpAndSettle(); await t.tap(find.text('SAVE')); await t.pumpAndSettle(); expect(sent.last['bills'], ['3f2504e0-4f89-41d3-9a0c-0305e82c3301']);
+    await t.pump(const Duration(seconds: 5)); await t.pumpAndSettle();
+    await t.tap(find.textContaining('6 WC')); await t.pumpAndSettle(); await t.tap(find.text('Edit')); await t.pumpAndSettle(); await t.ensureVisible(find.byIcon(Icons.close)); await t.pumpAndSettle(); await t.tap(find.byIcon(Icons.close)); await t.pumpAndSettle();
+    await t.ensureVisible(find.text('SAVE')); await t.pumpAndSettle(); await t.tap(find.text('SAVE')); await t.pumpAndSettle(); expect(sent.last['bills'], []);
+    await t.pump(const Duration(seconds: 5)); await t.pumpAndSettle();
+    await t.tap(find.text('Sample Cleaner')); await t.pumpAndSettle(); expect(find.text('Add bill photo'), findsOneWidget); await t.tap(find.text('Edit')); await t.pumpAndSettle(); await t.ensureVisible(find.text('SAVE')); await t.pumpAndSettle(); await t.tap(find.text('SAVE')); await t.pumpAndSettle();
+    expect(sent.last.containsKey('bills'), false, reason: 'no bill before, none now'); await t.pump(const Duration(seconds: 5)); await t.pumpAndSettle();
   });
 }
