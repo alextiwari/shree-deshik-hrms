@@ -19,29 +19,40 @@ export class AuthGuard implements CanActivate {
   constructor(private reflector: Reflector, private db: Db) {}
   async canActivate(ctx: ExecutionContext) {
     const isPublic = this.reflector.getAllAndOverride<boolean>(PUBLIC, [ctx.getHandler(), ctx.getClass()]);
-    if (isPublic) return true;
     const req = ctx.switchToHttp().getRequest();
+    if (isPublic) return true;
     const h: string = req.headers.authorization || '';
     const token = h.startsWith('Bearer ') ? h.slice(7) : (req.query?.access_token as string | undefined);
     if (!token) throw new UnauthorizedException('Login required');
     let sub: number;
     try { sub = Number((jwt.verify(token, config.jwtSecret, { issuer: 'sdi-hrms' }) as any).sub); } catch { throw new UnauthorizedException('Session expired, please log in again'); }
-    const u = await this.db.one(`SELECT u.id, u.email, u.is_active, u.employee_id, r.key role, e.department_id, e.site_id,
-      r.permissions || COALESCE((SELECT array_agg(DISTINCT x) FROM user_extra_roles ur JOIN roles r2 ON r2.id=ur.role_id, unnest(r2.permissions) x WHERE ur.user_id=u.id), '{}') permissions,
-      COALESCE((SELECT array_agg(r2.key ORDER BY r2.key) FROM user_extra_roles ur JOIN roles r2 ON r2.id=ur.role_id WHERE ur.user_id=u.id), '{}') extra_roles,
-      COALESCE((SELECT array_agg(p.permission) FROM user_permissions p WHERE p.user_id=u.id AND p.mode='grant' AND (p.expires_at IS NULL OR p.expires_at > now()) AND (p.starts_at IS NULL OR p.starts_at <= now())), '{}') grants,
-      COALESCE((SELECT array_agg(p.permission) FROM user_permissions p WHERE p.user_id=u.id AND p.mode='revoke' AND (p.expires_at IS NULL OR p.expires_at > now()) AND (p.starts_at IS NULL OR p.starts_at <= now())), '{}') revokes
-      FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [sub]);
-    if (u) u.permissions = effectivePermissions(u.permissions, u.grants, u.revokes);
-    if (!u || !u.is_active) throw new UnauthorizedException('Account disabled');
+    const u = await loadUser(this.db, sub);
+    if (!u) throw new UnauthorizedException('Account disabled');
     // Remember which app version / phone each person uses (Settings → Updates shows it). Written at most every 10 minutes.
     const build = Number(req.headers['x-app-build']) || null; const dname = (req.headers['x-device-name'] as string | undefined)?.slice(0, 80) ?? null;
-    if (build) this.db.q(`UPDATE users SET last_app_build=$2, last_device_name=COALESCE($3, last_device_name), last_seen_at=now() WHERE id=$1 AND (last_app_build IS DISTINCT FROM $2 OR last_seen_at IS NULL OR last_seen_at < now() - interval '10 minutes')`, [u.id, build, dname]).catch(() => {});
-    req.user = { userId: u.id, email: u.email, role: u.role, extraRoles: u.extra_roles, permissions: u.permissions, employeeId: u.employee_id, departmentId: u.department_id, siteId: u.site_id } as AuthUser;
+    if (build) this.db.q(`UPDATE users SET last_app_build=$2, last_device_name=COALESCE($3, last_device_name), last_seen_at=now() WHERE id=$1 AND (last_app_build IS DISTINCT FROM $2 OR last_seen_at IS NULL OR last_seen_at < now() - interval '10 minutes')`, [u.userId, build, dname]).catch(() => {});
+    req.user = u;
     const need = this.reflector.getAllAndOverride<string[]>(PERMS, [ctx.getHandler(), ctx.getClass()]);
     if (need?.length && !need.some(p => hasPermission(u.permissions, p))) throw new ForbiddenException('You do not have permission for this action');
     return true;
   }
+}
+/** The active user with all rights (roles, extra roles, personal grants); null when missing or switched off. */
+export async function loadUser(db: Db, sub: number): Promise<AuthUser | null> {
+  const u = await db.one(`SELECT u.id, u.email, u.is_active, u.employee_id, r.key role, e.department_id, e.site_id,
+    r.permissions || COALESCE((SELECT array_agg(DISTINCT x) FROM user_extra_roles ur JOIN roles r2 ON r2.id=ur.role_id, unnest(r2.permissions) x WHERE ur.user_id=u.id), '{}') permissions,
+    COALESCE((SELECT array_agg(r2.key ORDER BY r2.key) FROM user_extra_roles ur JOIN roles r2 ON r2.id=ur.role_id WHERE ur.user_id=u.id), '{}') extra_roles,
+    COALESCE((SELECT array_agg(p.permission) FROM user_permissions p WHERE p.user_id=u.id AND p.mode='grant' AND (p.expires_at IS NULL OR p.expires_at > now()) AND (p.starts_at IS NULL OR p.starts_at <= now())), '{}') grants,
+    COALESCE((SELECT array_agg(p.permission) FROM user_permissions p WHERE p.user_id=u.id AND p.mode='revoke' AND (p.expires_at IS NULL OR p.expires_at > now()) AND (p.starts_at IS NULL OR p.starts_at <= now())), '{}') revokes
+    FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [sub]);
+  if (!u || !u.is_active) return null;
+  u.permissions = effectivePermissions(u.permissions, u.grants, u.revokes);
+  return { userId: u.id, email: u.email, role: u.role, extraRoles: u.extra_roles, permissions: u.permissions, employeeId: u.employee_id, departmentId: u.department_id, siteId: u.site_id } as AuthUser;
+}
+/** For public routes that answer a little more when somebody is logged in. A wrong or old login is simply nobody. */
+export async function optionalUser(db: Db, req: any): Promise<AuthUser | null> {
+  const h: string = req?.headers?.authorization || ''; if (!h.startsWith('Bearer ')) return null;
+  try { return await loadUser(db, Number((jwt.verify(h.slice(7), config.jwtSecret, { issuer: 'sdi-hrms' }) as any).sub)); } catch { return null; }
 }
 export function can(u: AuthUser, p: string) { return hasPermission(u.permissions, p); }
 export function requireEmployee(u: AuthUser): number { if (!u.employeeId) throw new ForbiddenException('This account is not linked to an employee profile'); return u.employeeId; }
