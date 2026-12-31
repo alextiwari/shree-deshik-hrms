@@ -124,7 +124,7 @@ class _EntryState extends State<PtksEntry> with AutomaticKeepAliveClientMixin {
         TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d.,]'))], style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800), decoration: const InputDecoration(labelText: 'Amount', prefixIcon: Icon(Icons.currency_rupee))), gap,
         if (out) ...[_pick('Expense type', Icons.category_outlined, type, typeF, widget.book['types'] as List, touched: () => typeTouched = true), gap],
         TextField(controller: remarks, maxLines: 2, minLines: 1, decoration: InputDecoration(labelText: 'Remarks', prefixIcon: const Icon(Icons.notes), suffixIcon: MicButton(controller: remarks))), gap,
-        if (out) ...[
+        if (out && widget.book['bill_photos'] == true) ...[
           Row(children: [Expanded(child: OutlinedButton.icon(onPressed: busy || bills.length >= 5 ? null : _camera, icon: const Icon(Icons.photo_camera), label: const Text('Bill photo'))), const SizedBox(width: 10),
             Expanded(child: OutlinedButton.icon(onPressed: busy || bills.length >= 5 ? null : _gallery, icon: const Icon(Icons.upload_file), label: const Text('Gallery / PDF')))]),
           if (bills.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Wrap(spacing: 10, runSpacing: 10, children: [for (final b in bills) Stack(clipBehavior: Clip.none, children: [
@@ -189,7 +189,7 @@ class _BookState extends State<PtksBook> with AutomaticKeepAliveClientMixin {
     final a = await showModalBottomSheet<String>(context: context, builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
       ListTile(title: Text('${r['name']}', style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text([DateFormat('dd-MM-yyyy').format(DateTime.parse('${r['date']}')), inr(r['amount']), r['type'], r['remarks']].where((x) => x != null && '$x'.isNotEmpty).join(' · '))),
       for (final (i, b) in (r['bills'] as List? ?? []).indexed) ListTile(leading: const Icon(Icons.receipt_long, color: Brand.ok), title: Text('View bill${(r['bills'] as List).length > 1 ? ' ${i + 1}' : ''}'), onTap: () => Navigator.pop(c, 'bill:$b')),
-      if (r['side'] == 'OUT' && (r['bills'] as List? ?? []).isEmpty) ListTile(leading: const Icon(Icons.photo_camera_outlined, color: Brand.ok), title: const Text('Add bill photo'), onTap: () => Navigator.pop(c, 'edit')),
+      if (widget.book['bill_photos'] == true && r['side'] == 'OUT' && (r['bills'] as List? ?? []).isEmpty) ListTile(leading: const Icon(Icons.photo_camera_outlined, color: Brand.ok), title: const Text('Add bill photo'), onTap: () => Navigator.pop(c, 'edit')),
       ListTile(leading: const Icon(Icons.edit_outlined, color: Brand.blue), title: const Text('Edit'), onTap: () => Navigator.pop(c, 'edit')),
       ListTile(leading: const Icon(Icons.delete_outline, color: Brand.err), title: const Text('Delete'), onTap: () => Navigator.pop(c, 'delete')), const SizedBox(height: 8)])));
     if (a == null || !mounted) return;

@@ -10,7 +10,7 @@ import { PtksRow, ptksMonths, ptksPdf } from '../core/ptks-pdf';
 
 const KEY = 'ptks';
 const LINK = /^https:\/\/script\.google\.com\/(?:a\/macros\/[\w.-]+|macros)\/s\/[\w-]{20,200}\/exec$/;
-type Book = { rows: PtksRow[]; zeros: string[]; names_in: string[]; names_out: string[]; types: string[] };
+type Book = { bill_photos: boolean; rows: PtksRow[]; zeros: string[]; names_in: string[]; names_out: string[]; types: string[] };
 
 const adminOnly = (u: AuthUser) => { if (![u.role, ...(u.extraRoles ?? [])].some(r => r === 'admin' || r === 'super_admin')) throw new ForbiddenException('PTKS is only for Admin and Super Admin'); };
 /**
@@ -41,7 +41,7 @@ export class PtksController {
     if (!fresh && this.cache && Date.now() - this.cache.at < 30000) return this.cache.book;
     const r = await this.call({ action: 'list' });
     if (!r?.ok || !Array.isArray(r.rows)) throw new BadGatewayException(r?.message || 'The Google Sheet could not be read');
-    this.cache = { at: Date.now(), book: { rows: r.rows, zeros: r.zeros ?? [], names_in: r.names_in ?? [], names_out: r.names_out ?? [], types: r.types ?? [] } };
+    this.cache = { at: Date.now(), book: { bill_photos: r.bill_photos === true, rows: r.rows, zeros: r.zeros ?? [], names_in: r.names_in ?? [], names_out: r.names_out ?? [], types: r.types ?? [] } };
     return this.cache.book;
   }
 
@@ -67,7 +67,7 @@ export class PtksController {
     for (const r of b.rows) { if (r.side === 'IN') tin += r.amount; else tout += r.amount; }
     const rows = b.rows.map((r, i) => ({ r, i })).sort((x, y) => (x.r.date < y.r.date ? 1 : x.r.date > y.r.date ? -1 : y.i - x.i)).map(x => x.r);
     const round = (n: number) => Math.round(n * 100) / 100;
-    return { total_in: round(tin), total_out: round(tout), balance: round(tin - tout), rows, names_in: b.names_in, names_out: b.names_out, types: b.types,
+    return { total_in: round(tin), total_out: round(tout), balance: round(tin - tout), rows, names_in: b.names_in, names_out: b.names_out, types: b.types, bill_photos: b.bill_photos,
       months: ptksMonths(b.rows).reverse().map(({ rows: _, ...m }) => m) };
   }
 
@@ -88,6 +88,8 @@ export class PtksController {
   private async bills(b: any, side: string): Promise<{ bills?: string[] }> {
     if (b?.bills === undefined || side !== 'OUT') return {};
     if (!Array.isArray(b.bills) || b.bills.length > 5 || b.bills.some((x: any) => typeof x !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x))) throw new BadRequestException('bills: up to 5 uploaded bills');
+    // an older script in the sheet would drop the bill without a word
+    if (b.bills.length && !(await this.book()).bill_photos) throw new BadRequestException('The script in the Google Sheet must be updated before bills can be added');
     const n = await this.db.one(`SELECT count(*)::int n FROM files WHERE id = ANY($1::uuid[]) AND purpose='petty'`, [b.bills]);
     if (n.n !== new Set(b.bills).size) throw new BadRequestException('A bill photo is missing. Add it again');
     return { bills: b.bills };

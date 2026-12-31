@@ -5,7 +5,7 @@ import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 
 const API = process.env.API_URL || 'http://localhost:4000/api';
-const PW = process.env.DEMO_PASSWORD; const T = {}; let fake; const seen = [];
+const PW = process.env.DEMO_PASSWORD; const T = {}; let fake, billsOn = false; const seen = [];
 const URL_OK = 'https://script.google.com/macros/s/AKfycbTestTestTestTestTest/exec';
 const book = [{ tab: 'Nov 2026', line: 8, dated: true, date: '2026-11-03', side: 'OUT', name: 'Sample Traders', amount: 19690, type: 'Bathroom', remarks: '' }, { tab: 'Dec 2026', line: 18, dated: true, date: '2026-12-24', side: 'IN', name: 'Buyer One', amount: 150000, type: '', remarks: '' }, { tab: 'Dec 2025', line: 8, dated: true, date: '2025-12-03', side: 'OUT', name: 'Labour', amount: 200000, type: 'Labour', remarks: '' }];
 async function api(who, method, path, body) {
@@ -18,7 +18,7 @@ before(async () => {
   fake = http.createServer((q, s) => { let b = ''; q.on('data', c => b += c); q.on('end', () => { const x = JSON.parse(b); seen.push({ path: q.url, ...x });
     let a; if (x.key !== 'right-key') a = { ok: false, code: 'KEY', message: 'The key is wrong' };
     else if (x.action === 'ping') a = { ok: true, name: 'Test book' };
-    else if (x.action === 'list') a = { ok: true, rows: book, zeros: ['2026-11-30'], names_in: ['Buyer One'], names_out: ['Labour'], types: ['Labour'] };
+    else if (x.action === 'list') a = { ok: true, bill_photos: billsOn, rows: book, zeros: ['2026-11-30'], names_in: ['Buyer One'], names_out: ['Labour'], types: ['Labour'] };
     else if (x.action === 'edit' || x.action === 'delete') { const i = book.findIndex(r => r.line === x.old.line && r.tab === x.old.tab && r.name === x.old.name && r.amount === x.old.amount); if (i < 0) a = { ok: false, code: 'CHANGED', message: 'This entry was changed in the sheet' }; else { if (x.action === 'delete') book.splice(i, 1); else Object.assign(book[i], { name: x.name, amount: x.amount, ...(x.bills && { bills: x.bills }) }); a = { ok: true, tab: x.old.tab, line: x.old.line }; } }
     else if (!x.allow_duplicate && book.some(r => r.date === x.date && r.name === x.name && r.amount === x.amount)) a = { ok: false, code: 'DUPLICATE', message: 'Dec 2026, line 18' };
     else { book.push({ tab: 'Dec 2026', line: 19, dated: true, date: x.date, side: x.side, name: x.name, amount: x.amount, type: x.type ?? '', remarks: x.remarks ?? '', bills: x.bills ?? [] }); a = { ok: true, tab: 'Dec 2026', line: 19 }; }
@@ -76,6 +76,8 @@ test('bill photo: goes up, stays with the entry, only admins open it', async () 
   assert.equal((await up('admin', Buffer.from('not a picture at all'), 'a.jpg')).status, 400); assert.equal((await up('ravi', png, 'a.png')).status, 403);
   const id = ok(await up('admin', png, 'bill.png')).id;
   const e = { id: randomUUID(), side: 'OUT', date: '2026-12-31', name: 'With Bill', amount: 10, type: 'Other', bills: [id] };
+  assert.equal(ok(await api('admin', 'GET', '/ptks?fresh=1')).bill_photos, false); assert.match((await api('admin', 'POST', '/ptks/entry', e)).body.message, /script/, 'never dropped silently');
+  billsOn = true; assert.equal(ok(await api('admin', 'GET', '/ptks?fresh=1')).bill_photos, true);
   assert.equal((await api('admin', 'POST', '/ptks/entry', { ...e, bills: [randomUUID()] })).status, 400, 'an unknown bill'); assert.equal((await api('admin', 'POST', '/ptks/entry', { ...e, bills: 'x' })).status, 400);
   ok(await api('admin', 'POST', '/ptks/entry', e)); assert.deepEqual(ok(await api('admin', 'GET', '/ptks')).rows.find(r => r.name === 'With Bill').bills, [id]);
   const open = async who => (await fetch(`${API}/files/${id}`, { headers: { Authorization: `Bearer ${T[who]}` } })).status;
