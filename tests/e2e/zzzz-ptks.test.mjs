@@ -1,0 +1,60 @@
+// PTKS petty cash: the Google Sheet is the book; the server only passes lines on. Google is replaced by a small local server.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { randomUUID } from 'node:crypto';
+
+const API = process.env.API_URL || 'http://localhost:4000/api';
+const PW = process.env.DEMO_PASSWORD; const T = {}; let fake; const seen = [];
+const URL_OK = 'https://script.google.com/macros/s/AKfycbTestTestTestTestTest/exec';
+const book = [{ date: '2026-11-03', side: 'OUT', name: 'Sample Traders', amount: 19690, type: 'Bathroom', remarks: '' }, { date: '2026-12-24', side: 'IN', name: 'Buyer One', amount: 150000, type: '', remarks: '' }, { date: '2025-12-03', side: 'OUT', name: 'Labour', amount: 200000, type: 'Labour', remarks: '' }];
+async function api(who, method, path, body) {
+  const headers = {}; if (T[who]) headers.Authorization = `Bearer ${T[who]}`; if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const r = await fetch(API + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }); const txt = await r.text(); let json; try { json = JSON.parse(txt); } catch { json = txt; }
+  return { status: r.status, body: json };
+}
+const ok = r => { assert.ok(r.status >= 200 && r.status < 300, `${r.status} ${JSON.stringify(r.body).slice(0, 300)}`); return r.body; };
+before(async () => {
+  fake = http.createServer((q, s) => { let b = ''; q.on('data', c => b += c); q.on('end', () => { const x = JSON.parse(b); seen.push({ path: q.url, ...x });
+    let a; if (x.key !== 'right-key') a = { ok: false, code: 'KEY', message: 'The key is wrong' };
+    else if (x.action === 'ping') a = { ok: true, name: 'Test book' };
+    else if (x.action === 'list') a = { ok: true, rows: book, names_in: ['Buyer One'], names_out: ['Labour'], types: ['Labour'] };
+    else if (!x.allow_duplicate && book.some(r => r.date === x.date && r.name === x.name && r.amount === x.amount)) a = { ok: false, code: 'DUPLICATE', message: 'Dec 2026, line 18' };
+    else { book.push({ date: x.date, side: x.side, name: x.name, amount: x.amount, type: x.type ?? '', remarks: x.remarks ?? '' }); a = { ok: true, tab: 'Dec 2026', line: 19 }; }
+    s.end(JSON.stringify(a)); }); });
+  await new Promise(r => fake.listen(54396, '127.0.0.1', r));
+  for (const k of ['admin', 'ravi']) T[k] = ok(await api(null, 'POST', '/auth/login', { email: `${k}@shreedeshik.demo`, password: PW })).token;
+});
+after(() => { fake.closeAllConnections(); fake.close(); });
+
+test('connect: only a Google script link, only with the right key, only by who manages settings', async () => {
+  assert.equal((await api('admin', 'GET', '/ptks')).status, 503);
+  assert.equal((await api('admin', 'POST', '/ptks/settings', { url: 'http://127.0.0.1:54396/x', key: 'right-key' })).status, 400);
+  assert.equal((await api('admin', 'POST', '/ptks/settings', { url: URL_OK, key: 'wrong' })).status, 400);
+  assert.equal(ok(await api('admin', 'GET', '/ptks/settings')).connected, false, 'a wrong key is not saved');
+  assert.equal((await api('ravi', 'POST', '/ptks/settings', { url: URL_OK, key: 'right-key' })).status, 403);
+  const s = ok(await api('admin', 'POST', '/ptks/settings', { url: URL_OK, key: 'right-key' })); assert.equal(s.connected, true); assert.equal(s.sheet, 'Test book');
+  assert.ok(!JSON.stringify(s).includes('right-key'), 'the key never comes back');
+});
+
+test('book: totals, balance and newest first', async () => {
+  const b = ok(await api('admin', 'GET', '/ptks?fresh=1'));
+  assert.deepEqual([b.total_in, b.total_out, b.balance], [150000, 219690, -69690]); assert.deepEqual(b.rows.map(r => r.date), ['2026-12-24', '2026-11-03', '2025-12-03']);
+});
+
+test('entry goes to the sheet; a duplicate is asked first; bad input never reaches the sheet', async () => {
+  const e = { id: randomUUID(), side: 'IN', date: '2026-12-24', name: 'Buyer One', amount: 150000 };
+  const d = await api('admin', 'POST', '/ptks/entry', e); assert.equal(d.status, 409); assert.match(d.body.message, /line 18/);
+  assert.equal(ok(await api('admin', 'POST', '/ptks/entry', { ...e, allow_duplicate: true })).tab, 'Dec 2026');
+  assert.equal(ok(await api('admin', 'GET', '/ptks')).total_in, 300000, 'the new line is seen at once');
+  const n = seen.length;
+  for (const bad of [{ amount: 0 }, { amount: -5 }, { side: 'X' }, { date: '31-12-2026' }, { name: '' }, { name: '=IMPORTXML("x")' }, { remarks: '+1' }, { id: 'x' }]) assert.equal((await api('admin', 'POST', '/ptks/entry', { ...e, ...bad })).status, 400, JSON.stringify(bad));
+  assert.equal(seen.length, n);
+});
+
+test('others do not see it until the Admin gives the right', async () => {
+  assert.equal((await api('ravi', 'GET', '/ptks')).status, 403);
+  assert.equal((await api('ravi', 'POST', '/ptks/entry', {})).status, 403);
+  const roles = Object.fromEntries(ok(await api('admin', 'GET', '/roles')).map(r => [r.key, r.permissions]));
+  assert.ok(roles.admin.includes('petty.cash')); for (const k of ['founder', 'director', 'hr_manager', 'accountant', 'employee']) assert.equal(roles[k].includes('petty.cash'), false, k);
+});
