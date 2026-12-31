@@ -57,7 +57,7 @@ void main() {
     expect(sent.single['side'], 'IN'); expect(sent.single['name'], 'New Person'); expect(sent.single['amount'], 150000); expect(sent.single.containsKey('type'), false);
     await t.pump(const Duration(seconds: 5)); await t.pumpAndSettle();
   });
-  testWidgets('one tap on the date opens the calendar', (t) async { await open(t); await t.tap(find.byKey(const ValueKey('ptks_date'))); await t.pumpAndSettle(); expect(find.byType(DatePickerDialog), findsOneWidget); });
+  testWidgets('one tap on the date opens the calendar', (t) async { await open(t); await t.tap(find.byIcon(Icons.calendar_month).first); await t.pumpAndSettle(); expect(find.byType(DatePickerDialog), findsOneWidget); });
   testWidgets('view: search, totals of what is shown, name wise', (t) async {
     await open(t); await t.tap(find.text('VIEW')); await t.pumpAndSettle(); expect(find.text('4 entries'), findsOneWidget);
     if (autoUpdateGoldenFiles) await expectLater(find.byType(PtksPage), matchesGoldenFile('goldens/ptks_view.png'));
@@ -88,5 +88,24 @@ void main() {
     await t.pump(const Duration(seconds: 5)); await t.pumpAndSettle();
     await t.tap(find.text('Sample Cleaner')); await t.pumpAndSettle(); expect(find.text('Add bill photo'), findsOneWidget); await t.tap(find.text('Edit')); await t.pumpAndSettle(); await t.ensureVisible(find.text('SAVE')); await t.pumpAndSettle(); await t.tap(find.text('SAVE')); await t.pumpAndSettle();
     expect(sent.last.containsKey('bills'), false, reason: 'no bill before, none now'); await t.pump(const Duration(seconds: 5)); await t.pumpAndSettle();
+  });
+  test('typed dates: digits alone, with / or -, and wrong ones', () {
+    String type(String s) { var v = TextEditingValue.empty; for (final ch in s.split('')) { v = PtksDateFormatter().formatEditUpdate(v, TextEditingValue(text: v.text + ch)); } return v.text; }
+    for (final x in ['09062026', '9/6/2026', '9-6-2026', '09/06/2026', '9.6.2026', '09-06-2026999']) { expect(type(x), '09-06-2026', reason: x); }
+    expect(type('31122026'), '31-12-2026'); expect(PtksDateFormatter.parse('09-06-2026'), DateTime(2026, 6, 9)); expect(PtksDateFormatter.parse('31-02-2026'), isNull); expect(PtksDateFormatter.parse('09-06-20'), isNull);
+    expect(PtksDateFormatter.format('09-'), '09', reason: 'backspace works');
+  });
+  testWidgets('entry with a typed back date; a wrong date is not sent', (t) async {
+    await open(t); final f = find.descendant(of: find.byKey(const ValueKey('ptks_date')), matching: find.byType(TextField));
+    await t.enterText(field('Paid to'), 'Sample Tanker'); await t.enterText(field('Expense type'), 'Water Tanker'); await t.enterText(field('Amount'), '700');
+    await t.enterText(f, '31022026'); await t.pumpAndSettle(); expect(find.text('There is no such date'), findsOneWidget); await t.ensureVisible(find.text('DONE')); await t.pumpAndSettle(); await t.tap(find.text('DONE')); await t.pumpAndSettle(); expect(sent, isEmpty);
+    await t.pump(const Duration(seconds: 5)); await t.pumpAndSettle();
+    await t.enterText(f, '09062026'); await t.pumpAndSettle(); expect(find.text('09-06-2026'), findsOneWidget); expect(find.text('Tuesday'), findsOneWidget);
+    await t.ensureVisible(find.text('DONE')); await t.pumpAndSettle(); await t.tap(find.text('DONE')); await t.pumpAndSettle(); expect(sent.single['date'], '2026-06-09'); await t.pump(const Duration(seconds: 5)); await t.pumpAndSettle();
+  });
+  testWidgets('view: find by date, typed in the date box or in the search', (t) async {
+    await open(t); await t.tap(find.text('VIEW')); await t.pumpAndSettle(); final f = find.descendant(of: find.byKey(const ValueKey('ptks_day')), matching: find.byType(TextField));
+    await t.enterText(f, '03112026'); await t.pumpAndSettle(); expect(find.text('1 entries'), findsOneWidget); await t.tap(find.byTooltip('Clear date')); await t.pumpAndSettle(); expect(find.text('4 entries'), findsOneWidget);
+    for (final x in ['3/11/2026', '03-11-2026']) { await t.enterText(find.byType(TextField).first, x); await t.pumpAndSettle(); expect(find.text('1 entries'), findsOneWidget, reason: x); }
   });
 }

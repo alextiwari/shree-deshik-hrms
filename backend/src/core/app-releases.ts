@@ -25,6 +25,7 @@ export const DIVISIONS: Record<string, { name: string; has: (u: AuthUser) => boo
 export const APP_RELEASES: { build: number; divisions: string[] }[] = [
   { build: 136, divisions: ['admin'] },   // PTKS petty cash
   { build: 137, divisions: ['admin'] },   // PTKS bill photos
+  { build: 138, divisions: ['admin'] },   // PTKS: type the date, search by date
 ];
 
 /** The oldest build this person may still use: from the list above and from what the admin sent by hand. Builds not on the server yet do not count. */
