@@ -15,7 +15,7 @@ const ok = (r, m) => { assert.ok(r.status >= 200 && r.status < 300, `${m ?? ''} 
 const istDay = (plus = 0) => new Date(Date.now() + 330 * 60000 + plus * 864e5).toISOString().slice(0, 10);
 const dmy = d => d.split('-').reverse().join('/');
 const calls = []; const wa = []; const answers = {}; let refuse = false; let server; const uniq = String(Date.now()).slice(-6); let n = 0; const phone = () => '97' + uniq + String(10 + n++);
-const run = (now) => api('admin', 'POST', '/crm/presales/run', { now }).then(r => ok(r)); const noon = `${istDay()}T12:00:00+05:30`;
+const run = (now) => api('admin', 'POST', '/crm/presales/run', { now }).then(r => ok(r)); const noon = `${istDay(Date.now() > Date.parse(`${istDay()}T12:00:00+05:30`) ? 1 : 0)}T12:00:00+05:30`; // the next noon, so the test also works in the afternoon
 const lead = async (name, extra = {}) => ok(await api('admin', 'POST', '/crm/leads', { name, phone: phone(), source: 'Website', ...extra }));
 const full = async id => ok(await api('admin', 'GET', `/crm/leads/${id}`));
 const msgs = async (tab, id) => ok(await api('admin', 'GET', `/crm/presales/messages?tab=${tab}`)).filter(x => x.lead_id === id);

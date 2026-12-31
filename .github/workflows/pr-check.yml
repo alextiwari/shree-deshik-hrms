@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres: { image: "postgres:17", env: { POSTGRES_USER: hrms, POSTGRES_PASSWORD: hrms, POSTGRES_DB: hrms }, ports: ["54329:5432"], options: "--health-cmd pg_isready --health-interval 5s --health-retries 10" }
-    env: { DATABASE_URL: "postgres://hrms:hrms@127.0.0.1:54329/hrms", DEMO_PASSWORD: "CiDemoPass123", STORAGE_DIR: /tmp/sdi-storage, GEMINI_BASE: "http://127.0.0.1:54399" }
+    env: { DATABASE_URL: "postgres://hrms:hrms@127.0.0.1:54329/hrms", DEMO_PASSWORD: "CiDemoPass123", STORAGE_DIR: /tmp/sdi-storage, GEMINI_BASE: "http://127.0.0.1:54399", PTKS_SCRIPT_BASE: "http://127.0.0.1:54396" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -47,7 +47,7 @@ jobs:
         working-directory: android-app
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
         working-directory: android-app
-      - run: flutter test test/vastu_test.dart
+      - run: flutter test test/vastu_test.dart test/ptks_test.dart
         working-directory: android-app
       # Screens rendered with sample data – kept as an artifact to review the design (no signing key, nothing published).
       - name: App screenshots
@@ -55,7 +55,7 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p test/fonts && curl -sfL -o test/fonts/NotoSansDevanagari.ttf "https://github.com/google/fonts/raw/main/ofl/notosansdevanagari/NotoSansDevanagari%5Bwdth,wght%5D.ttf" || true
-          flutter test --update-goldens test/screens_test.dart
+          flutter test --update-goldens test/screens_test.dart test/ptks_test.dart
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: app-screenshots, path: android-app/test/goldens/*.png, if-no-files-found: ignore }
