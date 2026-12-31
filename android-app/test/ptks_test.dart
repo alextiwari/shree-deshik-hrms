@@ -100,7 +100,7 @@ void main() {
     await t.enterText(field('Paid to'), 'Sample Tanker'); await t.enterText(field('Expense type'), 'Water Tanker'); await t.enterText(field('Amount'), '700');
     await t.enterText(f, '31022026'); await t.pumpAndSettle(); expect(find.text('There is no such date'), findsOneWidget); await t.ensureVisible(find.text('DONE')); await t.pumpAndSettle(); await t.tap(find.text('DONE')); await t.pumpAndSettle(); expect(sent, isEmpty);
     await t.pump(const Duration(seconds: 5)); await t.pumpAndSettle();
-    await t.enterText(f, '09062026'); await t.pumpAndSettle(); expect(find.text('09-06-2026'), findsOneWidget); expect(find.text('Tuesday'), findsOneWidget);
+    await t.enterText(f, '09062026'); await t.pumpAndSettle(); expect(t.widget<TextField>(f).controller!.text, '09-06-2026'); expect(find.text('Tuesday'), findsOneWidget);
     await t.ensureVisible(find.text('DONE')); await t.pumpAndSettle(); await t.tap(find.text('DONE')); await t.pumpAndSettle(); expect(sent.single['date'], '2026-06-09'); await t.pump(const Duration(seconds: 5)); await t.pumpAndSettle();
   });
   testWidgets('view: find by date, typed in the date box or in the search', (t) async {
