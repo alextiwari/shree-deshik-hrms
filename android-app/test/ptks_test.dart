@@ -10,22 +10,22 @@ import 'package:sdi_employee/core/theme.dart';
 import 'package:sdi_employee/screens/ptks.dart';
 import 'package:sdi_employee/screens/common.dart';
 
-final book = {'total_in': 500000, 'total_out': 617539, 'balance': -117539, 'names_in': ['Sample Buyer Unit 1', 'Sample Buyer Unit 2'], 'names_out': ['Sample Tanker', 'Labour', 'Sample Traders'], 'types': ['Bathroom', 'Labour', 'Water Tanker'], 'rows': [
-  {'date': '2026-12-24', 'side': 'IN', 'name': 'Sample Buyer Unit 1', 'amount': 150000, 'type': '', 'remarks': ''},
-  {'date': '2026-12-08', 'side': 'OUT', 'name': 'Sample Cleaner', 'amount': 9000, 'type': 'Cleaning', 'remarks': 'Site cleaning'},
-  {'date': '2026-11-03', 'side': 'OUT', 'name': 'Sample Traders', 'amount': 19690, 'type': 'Bathroom', 'remarks': '6 WC, 15 jali'},
-  {'date': '2026-10-21', 'side': 'OUT', 'name': 'Sample Traders', 'amount': 60000, 'type': 'Bathroom', 'remarks': ''}]};
-final sent = <Map>[];
+final book = {'total_in': 500000, 'total_out': 617539, 'balance': -117539, 'names_in': ['Sample Buyer Unit 1', 'Sample Buyer Unit 2'], 'names_out': ['Sample Tanker', 'Labour', 'Sample Traders'], 'types': ['Bathroom', 'Labour', 'Water Tanker'], 'months': [{'month': '2026-12', 'opening': -268479, 'tin': 150000, 'tout': 9000, 'closing': -127479}, {'month': '2026-11', 'opening': 0, 'tin': 0, 'tout': 19690, 'closing': -19690}], 'rows': [
+  {'tab': 'Dec 2026', 'line': 9, 'date': '2026-12-24', 'side': 'IN', 'name': 'Sample Buyer Unit 1', 'amount': 150000, 'type': '', 'remarks': ''},
+  {'tab': 'Dec 2026', 'line': 9, 'date': '2026-12-08', 'side': 'OUT', 'name': 'Sample Cleaner', 'amount': 9000, 'type': 'Cleaning', 'remarks': 'Site cleaning'},
+  {'tab': 'Dec 2026', 'line': 9, 'date': '2026-11-03', 'side': 'OUT', 'name': 'Sample Traders', 'amount': 19690, 'type': 'Bathroom', 'remarks': '6 WC, 15 jali'},
+  {'tab': 'Dec 2026', 'line': 9, 'date': '2026-10-21', 'side': 'OUT', 'name': 'Sample Traders', 'amount': 60000, 'type': 'Bathroom', 'remarks': ''}]};
+final sent = <Map>[]; final paths = <String>[];
 Future<void> fonts() async {
   final dir = '${Platform.environment['FLUTTER_ROOT'] ?? ''}/bin/cache/artifacts/material_fonts';
   Future<void> fam(String n, List<String> fs) async { final l = FontLoader(n); for (final f in fs) { final x = File('$dir/$f'); if (x.existsSync()) l.addFont(Future.value(ByteData.view(x.readAsBytesSync().buffer))); } await l.load(); }
   await fam('Roboto', ['Roboto-Regular.ttf', 'Roboto-Medium.ttf', 'Roboto-Bold.ttf', 'Roboto-Black.ttf']); await fam('MaterialIcons', ['MaterialIcons-Regular.otf']);
 }
 Future<void> open(WidgetTester t) async {
-  t.view.physicalSize = const Size(1080, 2340); t.view.devicePixelRatio = 2.75; addTearDown(t.view.reset); sent.clear();
+  t.view.physicalSize = const Size(1080, 2340); t.view.devicePixelRatio = 2.75; addTearDown(t.view.reset); sent.clear(); paths.clear();
   await t.runAsync(fonts); Api.I.token = 'x';
   Api.I.client = MockClient((q) async { http.Response j(Object o, [int s = 200]) => http.Response.bytes(utf8.encode(jsonEncode(o)), s);
-    if (q.method == 'POST') { final b = jsonDecode(q.body) as Map; sent.add(b); return b['amount'] == 777 && b['allow_duplicate'] != true ? j({'message': 'DUPLICATE: Dec 2026, line 18'}, 409) : j({'tab': 'Dec 2026', 'line': 19}); }
+    if (q.method == 'POST') { final b = jsonDecode(q.body) as Map; sent.add(b); paths.add(q.url.path); return b['amount'] == 777 && b['allow_duplicate'] != true ? j({'message': 'DUPLICATE: Dec 2026, line 18'}, 409) : j({'tab': 'Dec 2026', 'line': 19}); }
     return j(book); });
   await t.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: Brand.theme(Brightness.light), home: const PtksPage())); await t.pumpAndSettle();
 }
@@ -63,5 +63,18 @@ void main() {
     if (autoUpdateGoldenFiles) await expectLater(find.byType(PtksPage), matchesGoldenFile('goldens/ptks_view.png'));
     await t.enterText(find.byType(TextField).first, 'traders'); await t.pumpAndSettle(); expect(find.text('2 entries'), findsOneWidget); expect(find.textContaining('79,690'), findsWidgets);
     await t.tap(find.text('Name wise')); await t.pumpAndSettle(); expect(find.text('1 name'), findsOneWidget);
+  });
+  testWidgets('an entry can be changed and deleted; the shown line goes along as proof', (t) async {
+    await open(t); await t.tap(find.text('VIEW')); await t.pumpAndSettle(); await t.tap(find.text('Sample Cleaner')); await t.pumpAndSettle(); await t.tap(find.text('Edit')); await t.pumpAndSettle();
+    expect(find.widgetWithText(TextField, '9000'), findsOneWidget); await t.enterText(field('Amount'), '9500'); await t.pumpAndSettle(); await t.ensureVisible(find.text('SAVE')); await t.pumpAndSettle(); await t.tap(find.text('SAVE')); await t.pumpAndSettle();
+    expect(paths.single, '/api/ptks/entry/edit'); expect(sent.single['amount'], 9500); expect(sent.single['old']['amount'], 9000); expect(sent.single['old']['line'], 9); expect(find.text('Edit entry'), findsNothing);
+    await t.pump(const Duration(seconds: 5)); await t.pumpAndSettle();
+    await t.tap(find.text('Sample Cleaner')); await t.pumpAndSettle(); await t.tap(find.text('Delete')); await t.pumpAndSettle(); expect(sent.length, 1, reason: 'asks first'); await t.tap(find.text('Yes, delete')); await t.pumpAndSettle();
+    expect(paths.last, '/api/ptks/entry/delete'); expect(sent.last['old']['name'], 'Sample Cleaner'); await t.pump(const Duration(seconds: 5)); await t.pumpAndSettle();
+  });
+  testWidgets('print: all, or the ticked months', (t) async {
+    await open(t); await t.tap(find.text('PRINT')); await t.pumpAndSettle(); expect(find.text('PRINT ALL MONTHS'), findsOneWidget); expect(find.text('December 2026'), findsOneWidget);
+    if (autoUpdateGoldenFiles) await expectLater(find.byType(PtksPage), matchesGoldenFile('goldens/ptks_print.png'));
+    await t.tap(find.byType(Checkbox).first); await t.pumpAndSettle(); expect(find.text('PRINT 1 SELECTED'), findsOneWidget);
   });
 }

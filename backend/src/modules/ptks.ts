@@ -1,14 +1,14 @@
-import { BadGatewayException, BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Post, Query, ServiceUnavailableException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Post, Query, Res, ServiceUnavailableException } from '@nestjs/common';
 import { Db } from '../core/db';
 import { Audit } from '../core/audit';
 import { AuthUser, User } from '../core/auth';
 import { pick } from '../core/validate';
 import { encrypt, decrypt } from '../core/crypto';
+import { PtksRow, ptksMonths, ptksPdf } from '../core/ptks-pdf';
 
 const KEY = 'ptks';
 const LINK = /^https:\/\/script\.google\.com\/(?:a\/macros\/[\w.-]+|macros)\/s\/[\w-]{20,200}\/exec$/;
-type Row = { date: string; side: 'IN' | 'OUT'; name: string; amount: number; type: string; remarks: string };
-type Book = { rows: Row[]; names_in: string[]; names_out: string[]; types: string[] };
+type Book = { rows: PtksRow[]; zeros: string[]; names_in: string[]; names_out: string[]; types: string[] };
 
 const adminOnly = (u: AuthUser) => { if (![u.role, ...(u.extraRoles ?? [])].some(r => r === 'admin' || r === 'super_admin')) throw new ForbiddenException('PTKS is only for Admin and Super Admin'); };
 /**
@@ -39,7 +39,7 @@ export class PtksController {
     if (!fresh && this.cache && Date.now() - this.cache.at < 30000) return this.cache.book;
     const r = await this.call({ action: 'list' });
     if (!r?.ok || !Array.isArray(r.rows)) throw new BadGatewayException(r?.message || 'The Google Sheet could not be read');
-    this.cache = { at: Date.now(), book: { rows: r.rows, names_in: r.names_in ?? [], names_out: r.names_out ?? [], types: r.types ?? [] } };
+    this.cache = { at: Date.now(), book: { rows: r.rows, zeros: r.zeros ?? [], names_in: r.names_in ?? [], names_out: r.names_out ?? [], types: r.types ?? [] } };
     return this.cache.book;
   }
 
@@ -65,20 +65,45 @@ export class PtksController {
     for (const r of b.rows) { if (r.side === 'IN') tin += r.amount; else tout += r.amount; }
     const rows = b.rows.map((r, i) => ({ r, i })).sort((x, y) => (x.r.date < y.r.date ? 1 : x.r.date > y.r.date ? -1 : y.i - x.i)).map(x => x.r);
     const round = (n: number) => Math.round(n * 100) / 100;
-    return { total_in: round(tin), total_out: round(tout), balance: round(tin - tout), rows, names_in: b.names_in, names_out: b.names_out, types: b.types };
+    return { total_in: round(tin), total_out: round(tout), balance: round(tin - tout), rows, names_in: b.names_in, names_out: b.names_out, types: b.types,
+      months: ptksMonths(b.rows).reverse().map(({ rows: _, ...m }) => m) };
   }
 
-  @Post('entry') async add(@Body() b: any, @User() me: AuthUser) {
-    adminOnly(me);
+  /** A4 PDF: one month, some months (2026-06,2026-07) or the whole book; every month on its own page. */
+  @Get('print.pdf') async print(@User() me: AuthUser, @Res() res: any, @Query('months') months?: string) {
+    adminOnly(me); const b = await this.book(true); const all = ptksMonths(b.rows); const want = !months || months === 'all' ? null : months.split(',');
+    if (want?.some(m => !/^\d{4}-(0[1-9]|1[0-2])$/.test(m))) throw new BadRequestException('months must be all or YYYY-MM');
+    const pick = want ? all.filter(m => want.includes(m.month)) : all; if (!pick.length) throw new BadRequestException('There is no entry in this month');
+    const pdf = await ptksPdf('AYODHYA VILLA PETTY CASH', pick, b.zeros);
+    res.setHeader('Content-Type', 'application/pdf'); res.setHeader('Content-Disposition', `inline; filename="Petty-Cash-${want ? want.join('_').slice(0, 60) : 'All'}.pdf"`); res.send(pdf);
+  }
+
+  private fields(b: any) {
     const d = pick(b, { id: { type: 'uuid', required: true }, side: { type: 'string', required: true, enum: ['IN', 'OUT'] }, date: { type: 'date', required: true }, name: { type: 'string', required: true, maxLen: 120 },
       amount: { type: 'money', required: true, min: 0.01, max: 1e9 }, type: { type: 'string', maxLen: 60 }, remarks: { type: 'string', maxLen: 300 }, allow_duplicate: 'bool' });
     // a text that starts like a formula would run inside the sheet
     for (const k of ['name', 'type', 'remarks']) if (d[k] && /^[=+\-@']/.test(d[k])) throw new BadRequestException(`${k} cannot start with ${d[k][0]}`);
-    const r = await this.call({ action: 'add', ...d });
+    return d;
+  }
+  /** What the app showed: the sheet changes the line only when it still holds exactly this. */
+  private old(b: any) { return pick(b?.old, { tab: { type: 'string', required: true, maxLen: 20 }, line: { type: 'int', required: true, min: 8 }, side: { type: 'string', required: true, enum: ['IN', 'OUT'] }, date: { type: 'date', required: true }, name: 'string', amount: { type: 'number', required: true } }); }
+  private async send(body: any) {
+    const r = await this.call(body); this.cache = null;
     if (r?.code === 'DUPLICATE') throw new ConflictException({ message: `DUPLICATE: ${r.message}`, code: 'DUPLICATE' });
-    if (!r?.ok) throw new BadRequestException(r?.message || 'The entry was not added');
-    this.cache = null;
-    await this.audit.log(me, 'create', 'ptks_entry', d.id, null, { side: d.side, date: d.date, name: d.name, amount: d.amount, type: d.type, remarks: d.remarks, tab: r.tab, line: r.line });
+    if (!r?.ok) throw new BadRequestException(r?.message || 'The sheet was not changed');
     return { tab: r.tab, line: r.line };
+  }
+
+  @Post('entry') async add(@Body() b: any, @User() me: AuthUser) {
+    adminOnly(me); const d = this.fields(b); const r = await this.send({ action: 'add', ...d });
+    await this.audit.log(me, 'create', 'ptks_entry', d.id, null, { ...d, ...r }); return r;
+  }
+  @Post('entry/edit') async edit(@Body() b: any, @User() me: AuthUser) {
+    adminOnly(me); const d = this.fields(b), old = this.old(b); const r = await this.send({ action: 'edit', ...d, old });
+    await this.audit.log(me, 'update', 'ptks_entry', d.id, old, { ...d, ...r }); return r;
+  }
+  @Post('entry/delete') async remove(@Body() b: any, @User() me: AuthUser) {
+    adminOnly(me); const { id } = pick(b, { id: { type: 'uuid', required: true } }), old = this.old(b); const r = await this.send({ action: 'delete', id, old });
+    await this.audit.log(me, 'delete', 'ptks_entry', id, old, null); return r;
   }
 }
