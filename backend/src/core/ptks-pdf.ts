@@ -1,7 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { pdfFonts } from './doclang';
 
-export type PtksRow = { date: string; tab: string; line: number; dated: boolean; side: 'IN' | 'OUT'; name: string; amount: number; type: string; remarks: string };
+export type PtksRow = { date: string; tab: string; line: number; dated: boolean; side: 'IN' | 'OUT'; name: string; amount: number; type: string; remarks: string; bills?: string[] };
 const NAVY = '#1C335C', GREEN = '#1A6B4D', RED = '#9E2929', ORANGE = '#CC660D', YELLOW = '#FFD966', LIGHT = '#EAF0FA', LINE = '#C5CCD6';
 export const money = (n: number) => (Math.round(n * 100) / 100).toLocaleString('en-IN');
 const dmy = (d: string) => d.split('-').reverse().join('-');

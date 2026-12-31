@@ -19,9 +19,9 @@ before(async () => {
     let a; if (x.key !== 'right-key') a = { ok: false, code: 'KEY', message: 'The key is wrong' };
     else if (x.action === 'ping') a = { ok: true, name: 'Test book' };
     else if (x.action === 'list') a = { ok: true, rows: book, zeros: ['2026-11-30'], names_in: ['Buyer One'], names_out: ['Labour'], types: ['Labour'] };
-    else if (x.action === 'edit' || x.action === 'delete') { const i = book.findIndex(r => r.line === x.old.line && r.tab === x.old.tab && r.name === x.old.name && r.amount === x.old.amount); if (i < 0) a = { ok: false, code: 'CHANGED', message: 'This entry was changed in the sheet' }; else { if (x.action === 'delete') book.splice(i, 1); else Object.assign(book[i], { name: x.name, amount: x.amount }); a = { ok: true, tab: x.old.tab, line: x.old.line }; } }
+    else if (x.action === 'edit' || x.action === 'delete') { const i = book.findIndex(r => r.line === x.old.line && r.tab === x.old.tab && r.name === x.old.name && r.amount === x.old.amount); if (i < 0) a = { ok: false, code: 'CHANGED', message: 'This entry was changed in the sheet' }; else { if (x.action === 'delete') book.splice(i, 1); else Object.assign(book[i], { name: x.name, amount: x.amount, ...(x.bills && { bills: x.bills }) }); a = { ok: true, tab: x.old.tab, line: x.old.line }; } }
     else if (!x.allow_duplicate && book.some(r => r.date === x.date && r.name === x.name && r.amount === x.amount)) a = { ok: false, code: 'DUPLICATE', message: 'Dec 2026, line 18' };
-    else { book.push({ tab: 'Dec 2026', line: 19, dated: true, date: x.date, side: x.side, name: x.name, amount: x.amount, type: x.type ?? '', remarks: x.remarks ?? '' }); a = { ok: true, tab: 'Dec 2026', line: 19 }; }
+    else { book.push({ tab: 'Dec 2026', line: 19, dated: true, date: x.date, side: x.side, name: x.name, amount: x.amount, type: x.type ?? '', remarks: x.remarks ?? '', bills: x.bills ?? [] }); a = { ok: true, tab: 'Dec 2026', line: 19 }; }
     s.end(JSON.stringify(a)); }); });
   await new Promise(r => fake.listen(54396, '127.0.0.1', r));
   for (const k of ['admin', 'ravi']) T[k] = ok(await api(null, 'POST', '/auth/login', { email: `${k}@shreedeshik.demo`, password: PW })).token;
@@ -70,10 +70,23 @@ test('print: A4 PDF of one month, several, or all', async () => {
   assert.equal((await pdf('admin', '?months=2026-05')).status, 400); assert.equal((await pdf('admin', '?months=abc')).status, 400); assert.equal((await pdf('ravi', '?months=all')).status, 403);
 });
 
+test('bill photo: goes up, stays with the entry, only admins open it', async () => {
+  const up = async (who, buf, name) => { const f = new FormData(); f.append('file', new Blob([buf]), name); const r = await fetch(`${API}/ptks/bill`, { method: 'POST', headers: { Authorization: `Bearer ${T[who]}` }, body: f }); return { status: r.status, body: await r.json() }; };
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  assert.equal((await up('admin', Buffer.from('not a picture at all'), 'a.jpg')).status, 400); assert.equal((await up('ravi', png, 'a.png')).status, 403);
+  const id = ok(await up('admin', png, 'bill.png')).id;
+  const e = { id: randomUUID(), side: 'OUT', date: '2026-12-31', name: 'With Bill', amount: 10, type: 'Other', bills: [id] };
+  assert.equal((await api('admin', 'POST', '/ptks/entry', { ...e, bills: [randomUUID()] })).status, 400, 'an unknown bill'); assert.equal((await api('admin', 'POST', '/ptks/entry', { ...e, bills: 'x' })).status, 400);
+  ok(await api('admin', 'POST', '/ptks/entry', e)); assert.deepEqual(ok(await api('admin', 'GET', '/ptks')).rows.find(r => r.name === 'With Bill').bills, [id]);
+  const open = async who => (await fetch(`${API}/files/${id}`, { headers: { Authorization: `Bearer ${T[who]}` } })).status;
+  assert.equal(await open('admin'), 200); assert.equal(await open('ravi'), 403);
+  T.accounts = ok(await api(null, 'POST', '/auth/login', { email: 'accounts@shreedeshik.demo', password: PW })).token; assert.equal(await open('accounts'), 403);
+});
+
 test('only Admin and Super Admin: nobody else, not even Founder, Director, HR or Accounts', async () => {
   let n = 0; for (const k of ['ravi', 'hr', 'accounts', 'site', 'pm', 'founder', 'director']) {
     const l = await api(null, 'POST', '/auth/login', { email: `${k}@shreedeshik.demo`, password: PW }); if (l.status >= 300) continue; T[k] = l.body.token; n++;
-    for (const [m, p, b] of [['GET', '/ptks'], ['POST', '/ptks/entry', {}], ['POST', '/ptks/entry/edit', {}], ['POST', '/ptks/entry/delete', {}], ['GET', '/ptks/settings'], ['POST', '/ptks/settings', {}]]) assert.equal((await api(k, m, p, b)).status, 403, `${k} ${p}`);
+    for (const [m, p, b] of [['GET', '/ptks'], ['POST', '/ptks/entry', {}], ['POST', '/ptks/entry/edit', {}], ['POST', '/ptks/entry/delete', {}], ['POST', '/ptks/bill', {}], ['GET', '/ptks/settings'], ['POST', '/ptks/settings', {}]]) assert.equal((await api(k, m, p, b)).status, 403, `${k} ${p}`);
   }
   assert.ok(n >= 5);
 });

@@ -7,11 +7,11 @@ import { config } from './config';
 import { AuthUser, can } from './auth';
 import { sniffAudio } from '@sdi/audio-studio';
 
-export type Purpose = 'receipt' | 'selfie' | 'audio' | 'logo' | 'favicon' | 'document' | 'payslip' | 'task' | 'asset_invoice' | 'resume' | 'photo' | 'material' | 'crm' | 'project' | 'loan' | 'construction' | 'accounts' | 'marketing' | 'model3d';
+export type Purpose = 'receipt' | 'selfie' | 'audio' | 'logo' | 'favicon' | 'document' | 'payslip' | 'task' | 'asset_invoice' | 'resume' | 'photo' | 'material' | 'crm' | 'project' | 'loan' | 'construction' | 'accounts' | 'marketing' | 'model3d' | 'petty';
 const IMG = ['image/jpeg', 'image/png', 'image/webp'];
 const ALLOWED: Record<Purpose, string[]> = {
   marketing: [...IMG, 'application/pdf'],
-  receipt: [...IMG, 'application/pdf'], selfie: IMG, photo: IMG, audio: ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/webm'],
+  petty: [...IMG, 'application/pdf'], receipt: [...IMG, 'application/pdf'], selfie: IMG, photo: IMG, audio: ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/webm'],
   logo: IMG, favicon: ['image/png', 'image/x-icon'], document: [...IMG, 'application/pdf'], payslip: ['application/pdf'],
   task: [...IMG, 'application/pdf'], asset_invoice: [...IMG, 'application/pdf'], resume: ['application/pdf'], material: [...IMG, 'application/pdf'], crm: [...IMG, 'application/pdf'], project: [...IMG, 'application/pdf', 'video/mp4'], model3d: ['model/gltf-binary', 'model/gltf+json'], loan: [...IMG, 'application/pdf'], construction: [...IMG, 'application/pdf'], accounts: [...IMG, 'application/pdf'],
 };
@@ -102,6 +102,8 @@ export class Files {
       if (!ok && f.purpose === 'photo') ok = !!(await this.db.one(`SELECT 1 FROM employees e WHERE e.photo_file_id=$1 AND e.status <> 'exited'
           AND to_char(e.date_of_birth,'MM-DD') = to_char((now() AT TIME ZONE 'Asia/Kolkata')::date,'MM-DD')
           AND COALESCE((SELECT (value->>'announce')::boolean FROM system_settings WHERE key='birthdays'), true)`, [id]));
+      // PTKS petty cash bills: like the book itself, only Admin and Super Admin
+      if (f.purpose === 'petty') ok = [user.role, ...(user.extraRoles ?? [])].some(r => r === 'admin' || r === 'super_admin');
       if (!ok) throw new ForbiddenException('You are not allowed to open this file');
     }
     const full = path.join(config.storageDir, f.stored_name);
