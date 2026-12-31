@@ -17,6 +17,8 @@ List<String> myRoles = [];
 List<String> myHidden = [];
 /// Site work only for people whose (main or extra) role is a site role, e.g. Site Manager / Site Supervisor / Site Engineer.
 bool get isSiteRole => myRoles.any((r) => r.toLowerCase().contains('site'));
+/// Admin / Super Admin by role (main or extra), not by a right; hidden while previewing another role.
+bool get isAdminRole => (RolePreview.active.value == null ? myRoles : [RolePreview.active.value!]).any((r) => r == 'admin' || r == 'super_admin');
 bool canDo(List<String> any) => myPerms.contains('*') || any.any(myPerms.contains);
 /// Admin's "View as a role": the app shows the menus of another role (only menus – the server still answers with the admin's own rights).
 class RolePreview {

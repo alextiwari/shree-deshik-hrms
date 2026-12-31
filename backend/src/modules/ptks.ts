@@ -1,7 +1,7 @@
-import { BadGatewayException, BadRequestException, Body, ConflictException, Controller, Get, Post, Query, ServiceUnavailableException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Post, Query, ServiceUnavailableException } from '@nestjs/common';
 import { Db } from '../core/db';
 import { Audit } from '../core/audit';
-import { AuthUser, Perm, User } from '../core/auth';
+import { AuthUser, User } from '../core/auth';
 import { pick } from '../core/validate';
 import { encrypt, decrypt } from '../core/crypto';
 
@@ -10,9 +10,11 @@ const LINK = /^https:\/\/script\.google\.com\/(?:a\/macros\/[\w.-]+|macros)\/s\/
 type Row = { date: string; side: 'IN' | 'OUT'; name: string; amount: number; type: string; remarks: string };
 type Book = { rows: Row[]; names_in: string[]; names_out: string[]; types: string[] };
 
+const adminOnly = (u: AuthUser) => { if (![u.role, ...(u.extraRoles ?? [])].some(r => r === 'admin' || r === 'super_admin')) throw new ForbiddenException('PTKS is only for Admin and Super Admin'); };
 /**
  * PTKS – petty cash book (mobile app). The Google Sheet is the only book: the app reads it and adds lines to it through the
  * Apps Script inside that sheet, so an entry made in the sheet and one made in the app are always the same data.
+ * Only Admin and Super Admin: it goes by the role, not by a right, so it cannot be given to anybody else.
  * The script link and its key are stored here (key encrypted); phones never get them.
  */
 @Controller('ptks')
@@ -41,10 +43,11 @@ export class PtksController {
     return this.cache.book;
   }
 
-  @Perm('settings.manage') @Get('settings') async getSettings() { const s = await this.settings(); return { connected: !!(s.url && s.key_enc), url: s.url ?? null, sheet: s.sheet ?? null }; }
+  @Get('settings') async getSettings(@User() me: AuthUser) { adminOnly(me); const s = await this.settings(); return { connected: !!(s.url && s.key_enc), url: s.url ?? null, sheet: s.sheet ?? null }; }
 
   /** Saved only after the sheet has answered with this link and key. */
-  @Perm('settings.manage') @Post('settings') async saveSettings(@Body() b: any, @User() me: AuthUser) {
+  @Post('settings') async saveSettings(@Body() b: any, @User() me: AuthUser) {
+    adminOnly(me);
     const d = pick(b, { url: { type: 'string', required: true }, key: { type: 'string', required: true, maxLen: 200 } });
     if (!LINK.test(d.url)) throw new BadRequestException('Paste the Web app link. It starts with https://script.google.com/macros/s/ and ends with /exec');
     const r = await this.call({ action: 'ping' }, { url: d.url, key: d.key });
@@ -52,11 +55,12 @@ export class PtksController {
     const before = await this.settings();
     await this.db.q('INSERT INTO system_settings(key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value=$2', [KEY, { url: d.url, key_enc: encrypt(d.key), sheet: r.name ?? null }]);
     await this.audit.log(me, 'update', 'ptks_settings', null, { url: before.url }, { url: d.url }); this.cache = null;
-    return this.getSettings();
+    return this.getSettings(me);
   }
 
   /** Whole book, newest first, with the totals. balance < 0 = more was spent than received. */
-  @Perm('petty.cash') @Get() async list(@Query('fresh') fresh?: string) {
+  @Get() async list(@User() me: AuthUser, @Query('fresh') fresh?: string) {
+    adminOnly(me);
     const b = await this.book(fresh === '1'); let tin = 0, tout = 0;
     for (const r of b.rows) { if (r.side === 'IN') tin += r.amount; else tout += r.amount; }
     const rows = b.rows.map((r, i) => ({ r, i })).sort((x, y) => (x.r.date < y.r.date ? 1 : x.r.date > y.r.date ? -1 : y.i - x.i)).map(x => x.r);
@@ -64,7 +68,8 @@ export class PtksController {
     return { total_in: round(tin), total_out: round(tout), balance: round(tin - tout), rows, names_in: b.names_in, names_out: b.names_out, types: b.types };
   }
 
-  @Perm('petty.cash') @Post('entry') async add(@Body() b: any, @User() me: AuthUser) {
+  @Post('entry') async add(@Body() b: any, @User() me: AuthUser) {
+    adminOnly(me);
     const d = pick(b, { id: { type: 'uuid', required: true }, side: { type: 'string', required: true, enum: ['IN', 'OUT'] }, date: { type: 'date', required: true }, name: { type: 'string', required: true, maxLen: 120 },
       amount: { type: 'money', required: true, min: 0.01, max: 1e9 }, type: { type: 'string', maxLen: 60 }, remarks: { type: 'string', maxLen: 300 }, allow_duplicate: 'bool' });
     // a text that starts like a formula would run inside the sheet

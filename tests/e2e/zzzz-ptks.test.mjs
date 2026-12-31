@@ -27,7 +27,7 @@ before(async () => {
 });
 after(() => { fake.closeAllConnections(); fake.close(); });
 
-test('connect: only a Google script link, only with the right key, only by who manages settings', async () => {
+test('connect: only a Google script link, only with the right key, only by an admin', async () => {
   assert.equal((await api('admin', 'GET', '/ptks')).status, 503);
   assert.equal((await api('admin', 'POST', '/ptks/settings', { url: 'http://127.0.0.1:54396/x', key: 'right-key' })).status, 400);
   assert.equal((await api('admin', 'POST', '/ptks/settings', { url: URL_OK, key: 'wrong' })).status, 400);
@@ -52,9 +52,10 @@ test('entry goes to the sheet; a duplicate is asked first; bad input never reach
   assert.equal(seen.length, n);
 });
 
-test('others do not see it until the Admin gives the right', async () => {
-  assert.equal((await api('ravi', 'GET', '/ptks')).status, 403);
-  assert.equal((await api('ravi', 'POST', '/ptks/entry', {})).status, 403);
-  const roles = Object.fromEntries(ok(await api('admin', 'GET', '/roles')).map(r => [r.key, r.permissions]));
-  assert.ok(roles.admin.includes('petty.cash')); for (const k of ['founder', 'director', 'hr_manager', 'accountant', 'employee']) assert.equal(roles[k].includes('petty.cash'), false, k);
+test('only Admin and Super Admin: nobody else, not even Founder, Director, HR or Accounts', async () => {
+  let n = 0; for (const k of ['ravi', 'hr', 'accounts', 'site', 'pm', 'founder', 'director']) {
+    const l = await api(null, 'POST', '/auth/login', { email: `${k}@shreedeshik.demo`, password: PW }); if (l.status >= 300) continue; T[k] = l.body.token; n++;
+    for (const [m, p, b] of [['GET', '/ptks'], ['POST', '/ptks/entry', {}], ['GET', '/ptks/settings'], ['POST', '/ptks/settings', {}]]) assert.equal((await api(k, m, p, b)).status, 403, `${k} ${p}`);
+  }
+  assert.ok(n >= 5);
 });

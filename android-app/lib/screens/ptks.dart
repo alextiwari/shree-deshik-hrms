@@ -22,13 +22,13 @@ class _PtksState extends State<PtksPage> {
   @override Widget build(BuildContext c) => DefaultTabController(length: 2, child: Scaffold(
     appBar: AppBar(title: const Text('PTKS'), actions: [
       IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: loading ? null : () => load(fresh: true)),
-      if (canDo(['settings.manage'])) IconButton(tooltip: 'Google Sheet link', icon: const Icon(Icons.link), onPressed: connect)],
+      if (isAdminRole) IconButton(tooltip: 'Google Sheet link', icon: const Icon(Icons.link), onPressed: connect)],
       bottom: const TabBar(tabs: [Tab(text: 'NEW ENTRY'), Tab(text: 'VIEW')])),
     body: d == null
       ? Center(child: loading ? const CircularProgressIndicator() : Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Icon(Icons.cloud_off, size: 40, color: Colors.grey), const SizedBox(height: 10), Text(error ?? '', textAlign: TextAlign.center), const SizedBox(height: 14),
           FilledButton(onPressed: () => load(fresh: true), child: const Text('Try again')),
-          if (canDo(['settings.manage'])) TextButton(onPressed: connect, child: const Text('Connect Google Sheet'))])))
+          if (isAdminRole) TextButton(onPressed: connect, child: const Text('Connect Google Sheet'))])))
       : Column(children: [
           if (loading) const LinearProgressIndicator(minHeight: 2),
           Expanded(child: TabBarView(children: [PtksEntry(book: d!, onAdded: () => load(fresh: true)), PtksBook(book: d!, onRefresh: () => load(fresh: true))]))])));

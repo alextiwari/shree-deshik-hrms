@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:sdi_employee/core/api.dart';
 import 'package:sdi_employee/core/theme.dart';
 import 'package:sdi_employee/screens/ptks.dart';
+import 'package:sdi_employee/screens/common.dart';
 
 final book = {'total_in': 500000, 'total_out': 617539, 'balance': -117539, 'names_in': ['Sample Buyer Unit 1', 'Sample Buyer Unit 2'], 'names_out': ['Sample Tanker', 'Labour', 'Sample Traders'], 'types': ['Bathroom', 'Labour', 'Water Tanker'], 'rows': [
   {'date': '2026-12-24', 'side': 'IN', 'name': 'Sample Buyer Unit 1', 'amount': 150000, 'type': '', 'remarks': ''},
@@ -30,6 +31,12 @@ Future<void> open(WidgetTester t) async {
 }
 Finder field(String l) => find.widgetWithText(TextField, l);
 void main() {
+  test('icon only for Admin and Super Admin, whatever rights others have', () {
+    addTearDown(() { myRoles = []; myPerms = []; });
+    for (final r in ['founder', 'director', 'hr_manager', 'accountant', 'site_manager', 'employee']) { myRoles = [r]; myPerms = ['*']; expect(isAdminRole, false, reason: r); }
+    for (final r in ['admin', 'super_admin']) { myRoles = [r]; expect(isAdminRole, true); }
+    myRoles = ['employee', 'admin']; expect(isAdminRole, true);
+  });
   testWidgets('an expense: name picked, type fills itself, duplicate is asked, sent once per entry', (t) async {
     await open(t); expect(find.text('PENDING TO PAY'), findsOneWidget);
     await t.enterText(field('Paid to'), 'trader'); await t.pumpAndSettle(); await t.tap(find.widgetWithText(ListTile, 'Sample Traders')); await t.pumpAndSettle();
